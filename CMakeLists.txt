@@ -206,7 +206,7 @@ target_compile_options(reshadefx PRIVATE -w)
 add_executable(odysseyvk
   src/main.cpp
   src/profjuego.cpp
-  src/util.cpp ${PLAT_PLATAFORMA}
+  src/util.cpp ${PLAT_PLATAFORMA} ${PLAT}/entorno.cpp
   src/ajuste.cpp
   src/sha3.c
   ${PLAT_LENS}

@@ -50,6 +50,32 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## Otros escritorios de Linux: qué funciona, dicho por el programa (v1.18)
+
+- Rodolfo: «tambien prepara o revisa que tan bien corren en linux otros entornos de escritorio como gnome».
+- **Lo revisado**: el programa se hizo sobre KDE Plasma y cinco piezas solo hablan con KDE: las ventanas
+  (`org_kde_plasma_window_management`), la captura (`zkde_screencast_unstable_v1`), los atajos (KGlobalAccel), el modo del
+  panel (`kscreen-doctor`) y el portapapeles (Klipper, con `wl-copy` de respaldo). La capa de encima (`zwlr_layer_shell_v1`)
+  la tienen casi todos los compositores menos GNOME.
+- **MEDIDO** dentro de gamescope 3.17 sin pantalla, que no es KWin: `odysseyvk serve` se salía con «el compositor no ofrece
+  org_kde_plasma_window_management» y, con la unidad de systemd (`Restart=on-failure`, 4 s), eso era un reinicio sin fin
+  y sin decirle nada al usuario. El panel de ajustes sí abre allí.
+- **Lo hecho**:
+  - `odysseyvk entorno` (`src/entorno.h`, `src/linux/entorno.cpp`): mira las interfaces que anuncia el compositor, los
+    nombres del bus del usuario y tres programas, y dice cosa por cosa si funciona, si va a medias o si no, y qué ofrece
+    ese compositor que se podría usar en su lugar. Solo mira;
+  - el servicio, donde hay compositor pero no puede saber qué ventanas hay: escribe esa tabla en su registro, avisa una
+    vez por escritorio con una notificación y sale con 3; la unidad lleva `RestartPreventExitStatus=3`. Sin compositor
+    (la sesión arrancando) sigue saliendo con 1 y se reintenta;
+  - `docs/ESCRITORIOS.md`: de qué depende cada cosa, qué queda en cada escritorio, lo medido y qué habría que escribir.
+- **Probado**: `tools/prueba_entorno.cpp` (15 comprobaciones, con listas escritas: KDE, sin nada de KDE, wlroots, la de
+  gamescope, KGlobalAccel sin KWin, sin compositor); en este KDE da diez de diez; dentro de gamescope, como GNOME: la
+  tabla, el servicio sale con 3 las tres veces y manda un solo aviso (recogido con un `notify-send` de prueba, no salió
+  al escritorio); y systemd, con una unidad de un solo uso: con 3 no reinicia (0 reinicios) y con 1 sí (3 en 4 s).
+- **Lo que no está probado**: ningún escritorio de verdad que no sea KDE (aquí no hay otro instalado). La tabla por
+  escritorio de la guía sale de qué protocolos publica cada compositor (wayland.app), no de haberlo corrido. Y no se
+  escribió ninguna pieza nueva para otros escritorios: fuera de KDE sigue sin haber servicio, captura ni atajos.
+
 ## Hacia macOS: lo que comparte con Linux, aparte (v1.18)
 
 - Rodolfo: «tambien prepara para mac, te puedo dar acceso a un pc windows, pero para mac solo tendremos maquina virtual».

@@ -13,6 +13,9 @@ Type=simple
 ExecStart=@BINDIR@/odysseyvk serve
 Restart=on-failure
 RestartSec=4
+# (v1.18) Con 3 sale cuando el escritorio no es KDE Plasma: ahí no sabe qué ventanas hay y volver a intentarlo no
+# cambia nada. Lo dice en el registro y con un aviso; `odysseyvk entorno` da el detalle.
+RestartPreventExitStatus=3
 # Sin volcado de memoria. El visor es hijo de este servicio: cuando reventaba, systemd-coredump
 # se ponía a recoger un core de 300 MB y recién después waitpid le avisaba al hub de que el hijo
 # había muerto. Medido el 23-nov: 22 segundos con el monitor en modo 3D y nadie dibujando nada.

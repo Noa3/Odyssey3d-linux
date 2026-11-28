@@ -21,6 +21,7 @@
 #include "frenojuego.h"
 #include "versiones.h"   /* (v1.18) volver a una version anterior */
 #include "pantallas.h"   /* (v1.18) las pantallas conectadas */
+#include "entorno.h"     /* (v1.18) que ofrece este escritorio y que funciona en el */
 #include "marca.h"       /* (v1.18) SpatialHub y ShaderHub */
 #include "idioma.h"
 #include "wm.h"
@@ -82,6 +83,7 @@ static const char *kUsage =
     "  odysseyvk play ARCHIVO        reproducir un video side-by-side en 3D sin gafas\n"
     "  odysseyvk test                patron de calibracion (disparidades, barras RGB) sobre el panel\n"
     "  odysseyvk doctor              diagnostico: lente, scaler, camara IR, panel, permisos\n"
+    "  odysseyvk entorno             que ofrece este escritorio (KDE, GNOME, Sway...) y que funciona en el\n"
     "  odysseyvk weave               escribe un PNG con la trama calculada (sin tocar el panel)\n"
     "  odysseyvk attrs               atributos de trama calculados (para validar el modelo)\n"
     "  odysseyvk texto-detect PPM    que considera texto el apoyo de los rotulos (foto del --volcado)\n"
@@ -5502,6 +5504,24 @@ static int cmdServe(int argc, char **argv) {
   std::string err;
   if (!wm.open(&err)) {
     std::fprintf(stderr, "[serve] %s\n", err.c_str());
+    /* (v1.18) Rodolfo: «revisa que tan bien corren en linux otros entornos de escritorio como gnome». Si hay compositor
+       pero no es KWin, volver a intentarlo no cambia nada: MEDIDO dentro de gamescope, systemd relanzaba el servicio cada
+       4 segundos sin fin. Se dice que funciona aqui y que no, se avisa una vez por escritorio y se sale con 3, que la
+       unidad no reintenta (RestartPreventExitStatus). Sin compositor (la sesion aun arrancando) sigue saliendo con 1 */
+    const entorno::Visto visto = entorno::mira();
+    if (visto.wayland && !entorno::servicioPuede(visto)) {
+      std::fputs(entorno::texto(visto, entorno::evalua(visto)).c_str(), stderr);
+      const std::string marcaAviso = rutaEstadoOdyssey("entorno-avisado");
+      std::string ya;
+      readSmallFile(marcaAviso, ya);
+      const std::string este = visto.escritorio.empty() ? "?" : visto.escritorio;
+      if (strTrim(ya) != este) {
+        avisoEscritorio(idioma::tr("OdysseyVK no puede poner el 3D solo en este escritorio"),
+                        idioma::tr("Aquí no hay cómo saber qué ventanas están a pantalla completa: solo está hecho para KDE. El visor se puede lanzar a mano; «odysseyvk entorno» dice qué funciona."));
+        std::ofstream(marcaAviso) << este << "\n";
+      }
+      return 3;
+    }
     return 1;
   }
   /* Arrancar con el monitor en modo 3D y sin ningun visor vivo significa que la sesion anterior se
@@ -7529,6 +7549,13 @@ int main(int argc, char **argv) {
   if (cmd == "actualizar") return cmdActualizar(argc - 2, argv + 2);
   if (cmd == "desinstalar") return cmdDesinstalar(argc - 2, argv + 2);
   if (cmd == "volver") return cmdVolver(argc - 2, argv + 2);
+  if (cmd == "entorno") {   /* (v1.18) que ofrece este escritorio y que funciona en el (entorno.h) */
+    ensureWaylandEnv();
+    const char *prueba = std::getenv("ODYSSEYVK_ENTORNO_PRUEBA");
+    const entorno::Visto visto = prueba ? entorno::deTexto(prueba) : entorno::mira();
+    std::fputs(entorno::texto(visto, entorno::evalua(visto)).c_str(), stdout);
+    return 0;
+  }
   if (cmd == "pantallas") {   /* (v1.18) las pantallas conectadas y cual hace 3D (pantallas.h) */
     const std::vector<pantallas::Pantalla> v = pantallas::lista();
     if (v.empty()) std::printf("no se sabe de ninguna pantalla conectada\n");
