@@ -13,6 +13,7 @@
 #ifdef HAVE_WAYLAND_WM
 #include "overlay.h"
 #endif
+#include "plataforma.h"
 #include "glutil.h"
 #ifdef HAVE_OPENCV
 #include "trackfeed.h"
@@ -1558,13 +1559,7 @@ static void cerrarPanelDeAjustes() {
   long pid = 0;
   if (std::fscanf(f, "%ld", &pid) != 1) pid = 0;
   std::fclose(f);
-  if (pid <= 1) return;
-  char comm[64] = {0};
-  if (FILE *c = std::fopen(("/proc/" + std::to_string(pid) + "/comm").c_str(), "re")) {
-    if (!std::fgets(comm, sizeof comm, c)) comm[0] = 0;
-    std::fclose(c);
-  }
-  if (std::strncmp(comm, "odysseyvk", 9) == 0) ::kill((pid_t)pid, SIGTERM);
+  if (plat::procesoVivo(pid, "odysseyvk")) ::kill((pid_t)pid, SIGTERM);
 }
 
 static void sacarDePantallaCompleta(const std::string &uuid) {
@@ -5823,13 +5818,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             long pidP = 0;
             if (std::fscanf(fp, "%ld", &pidP) != 1) pidP = 0;
             std::fclose(fp);
-            char comm[64] = {0};
-            if (pidP > 1)
-              if (FILE *c = std::fopen(("/proc/" + std::to_string(pidP) + "/comm").c_str(), "re")) {
-                if (!std::fgets(comm, sizeof comm, c)) comm[0] = 0;
-                std::fclose(c);
-              }
-            panelVivo = std::strncmp(comm, "odysseyvk", 9) == 0;
+            panelVivo = plat::procesoVivo(pidP, "odysseyvk");
           }
         }
         if (fija || !ui.hud.overlayVisible() || cerca || hsP.menuRendimiento || hsP.menuNormal || hsP.panel || panelVivo) usada = now;

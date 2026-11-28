@@ -35,6 +35,7 @@ extern char **environ;
 #include "versiones.h"   /* (v1.18) volver a una version anterior */
 #include "pantallas.h"   /* (v1.18) las pantallas conectadas y cual hace 3D */
 #include "puerto3d.h"    /* (v1.18) el pedido de portar el 3D de un monitor */
+#include "plataforma.h"  /* (v1.18) lo que se le pide al sistema, por su interfaz */
 #include "integraciones.h"
 #include "paramspropios.h"   /* (v1.18) los parametros que añade el usuario en Integraciones */
 #include "mako.h"   /* (v1.18) MAKO FG: su boton de instalar, junto a ENABLE_MAKO */
@@ -3863,17 +3864,7 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
     } else {
       std::string e2;
       copiarAlPortapapeles(texto, &e2);
-      const pid_t pid = ::fork();
-      if (pid == 0) {
-        ::setsid();
-        if (::fork() != 0) ::_exit(0);
-        const int nulo = ::open("/dev/null", O_RDWR);
-        if (nulo >= 0) ::dup2(nulo, 0), ::dup2(nulo, 1), ::dup2(nulo, 2);
-        ::execlp("xdg-open", "xdg-open", u.c_str(), (char *)nullptr);
-        ::_exit(127);
-      }
-      int stt = 0;
-      if (pid > 0) ::waitpid(pid, &stt, 0);
+      plat::abrirDireccion(u);   /* por la interfaz de la plataforma (plataforma.h) */
     }
     if (aviso) *aviso = idioma::tr("pedido abierto en GitHub: léelo, añade lo que sepas y envíalo (quedó copiado)");
     return true;

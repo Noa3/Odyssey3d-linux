@@ -1,5 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 project(odysseyvk C CXX)
+
+# (v1.18) La plataforma. Lo que habla con el escritorio y con los aparatos va detras de una interfaz de src/ (wm.h,
+# capture.h, overlay.h, atajos.h, notify.h, bandeja.h, mpris.h, camera.h, lens.h, scaler.h, ircam.h, plataforma.h) y su
+# implementacion vive en su carpeta: src/linux es la unica hecha. Para otra plataforma hace falta una carpeta hermana con
+# esos mismos ficheros (docs/PORT-WINDOWS.md dice que va en cada uno y lo que aun esta mezclado en el codigo comun).
+if (UNIX AND NOT APPLE)
+  set(PLAT src/linux)
+else()
+  message(FATAL_ERROR "Solo esta hecha la plataforma de Linux (src/linux). Para esta hacen falta las implementaciones de "
+                      "wm, capture, overlay, atajos, notify, bandeja, mpris, camera, lens, scaler, ircam y plataforma: "
+                      "ver docs/PORT-WINDOWS.md")
+endif()
 file(READ "${CMAKE_SOURCE_DIR}/VERSION" ODYSSEYVK_VERSION_STRING)
 string(STRIP "${ODYSSEYVK_VERSION_STRING}" ODYSSEYVK_VERSION_STRING)
 # Si cambia el archivo VERSION, hay que volver a configurar: si no, el binario sigue llevando la
@@ -186,14 +198,14 @@ target_compile_options(reshadefx PRIVATE -w)
 add_executable(odysseyvk
   src/main.cpp
   src/profjuego.cpp
-  src/util.cpp
+  src/util.cpp ${PLAT}/plataforma.cpp
   src/ajuste.cpp
   src/sha3.c
-  src/lens.cpp
-  src/scaler.cpp
-  src/ircam.cpp
+  ${PLAT}/lens.cpp
+  ${PLAT}/scaler.cpp
+  ${PLAT}/ircam.cpp
   src/calib.cpp
-  src/camera.cpp
+  ${PLAT}/camera.cpp
   src/panel.cpp
   src/glutil.cpp
   src/pngsave.cpp
@@ -208,8 +220,8 @@ add_executable(odysseyvk
   src/vkui.cpp
   src/session.cpp
   src/vkview.cpp
-  src/mpris.cpp
-  src/atajos.cpp
+  ${PLAT}/mpris.cpp
+  ${PLAT}/atajos.cpp
   src/barra.cpp
   src/preferencias.cpp
   src/monitor.cpp
@@ -232,9 +244,9 @@ add_dependencies(odysseyvk shaders fuentes)
 target_compile_definitions(odysseyvk PRIVATE ODYSSEYVK_VERSION="${ODYSSEYVK_VERSION_STRING}")
 
 if(WAYLAND_CLIENT_FOUND)
-  target_sources(odysseyvk PRIVATE src/wm.cpp src/overlay.cpp ${PROTO_GEN})
+  target_sources(odysseyvk PRIVATE ${PLAT}/wm.cpp ${PLAT}/overlay.cpp ${PROTO_GEN})
   if(PIPEWIRE_FOUND)
-    target_sources(odysseyvk PRIVATE src/capture.cpp)
+    target_sources(odysseyvk PRIVATE ${PLAT}/capture.cpp)
     target_compile_definitions(odysseyvk PRIVATE HAVE_CAPTURE=1)
   endif()
   target_compile_definitions(odysseyvk PRIVATE HAVE_WAYLAND_WM=1)
@@ -261,7 +273,7 @@ if(PIPEWIRE_FOUND)
   target_compile_definitions(odysseyvk PRIVATE HAVE_PIPEWIRE=1)
 endif()
 if(LIBSYSTEMD_FOUND)
-  target_sources(odysseyvk PRIVATE src/notify.cpp src/bandeja.cpp)
+  target_sources(odysseyvk PRIVATE ${PLAT}/notify.cpp ${PLAT}/bandeja.cpp)
   target_include_directories(odysseyvk PRIVATE ${LIBSYSTEMD_INCLUDE_DIRS})
   target_link_libraries(odysseyvk PRIVATE ${LIBSYSTEMD_LIBRARIES})
   target_compile_definitions(odysseyvk PRIVATE HAVE_SDBUS=1)
@@ -323,7 +335,7 @@ option(ODYSSEYVK_UI "Ventana de ajustes por Qt (proceso aparte, habla con el vis
 if(ODYSSEYVK_UI)
   find_package(Qt6 COMPONENTS Widgets QUIET)
   if(Qt6_FOUND)
-    add_executable(odysseyvk-ajustes src/ui_ajustes.cpp src/ajuste.cpp src/util.cpp src/camera.cpp)
+    add_executable(odysseyvk-ajustes src/ui_ajustes.cpp src/ajuste.cpp src/util.cpp ${PLAT}/plataforma.cpp ${PLAT}/camera.cpp)
     target_include_directories(odysseyvk-ajustes PRIVATE src)
     target_link_libraries(odysseyvk-ajustes PRIVATE Qt6::Widgets)
     add_dependencies(odysseyvk-ajustes odysseyvk)   # primero el visor: la ventana sin visor no tiene nada que manejar
@@ -365,8 +377,8 @@ install(TARGETS odysseyvk RUNTIME DESTINATION bin)
 # xkbcommon, sd-bus): sin onnxruntime, OpenCV, mpv ni ffmpeg, que cargaban ~45 ms en cada apertura. Quien abre el
 # panel lo usa si esta junto a `odysseyvk`; si no, `odysseyvk ajustes`.
 if(WAYLAND_CLIENT_FOUND)
-  add_executable(odysseyvk-panel src/panel_main.cpp src/panel_ajustes.cpp src/overlay.cpp src/vkui.cpp src/preferencias.cpp src/monitor.cpp
-                 src/integraciones.cpp src/mako.cpp src/wm.cpp src/ajuste.cpp src/idioma.cpp src/util.cpp src/atajos.cpp src/pngsave.cpp
+  add_executable(odysseyvk-panel src/panel_main.cpp src/panel_ajustes.cpp ${PLAT}/overlay.cpp src/vkui.cpp src/preferencias.cpp src/monitor.cpp
+                 src/integraciones.cpp src/mako.cpp ${PLAT}/wm.cpp src/ajuste.cpp src/idioma.cpp src/util.cpp ${PLAT}/plataforma.cpp ${PLAT}/atajos.cpp src/pngsave.cpp
                  src/efectos.cpp
                  ${PROTO_GEN})
   add_dependencies(odysseyvk-panel fuentes)

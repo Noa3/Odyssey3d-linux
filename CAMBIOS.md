@@ -50,6 +50,29 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## Hacia Windows: la parte de plataforma, separada (v1.18, primer paso)
+
+- Rodolfo: «ve la viabilidad de portar a windows», y a la propuesta de separar la parte de plataforma como primer paso:
+  «Sí, prepáralo».
+- **Lo medido**: de 52 800 líneas de `src/`, 61 ficheros (17 500 líneas) no tocan nada del sistema; once eran
+  implementaciones puras de Linux detrás de una interfaz que ya existía; el resto está mezclado.
+- **Lo hecho**, sin cambiar nada de lo que hace el programa:
+  - esas once implementaciones (`wm`, `capture`, `overlay`, `atajos`, `notify`, `bandeja`, `mpris`, `camera`, `lens`,
+    `scaler`, `ircam`) pasan a `src/linux/`; sus cabeceras se quedan en `src/`, que son el contrato;
+  - `src/plataforma.h` (con `src/linux/plataforma.cpp`): las primitivas sueltas del sistema (el propio ejecutable, lanzar
+    un programa que vive por su cuenta, abrir una dirección, saber si un proceso sigue vivo). Lo usan ya el pedido de
+    portar el 3D y, en el visor, el saber si el panel sigue abierto y el cerrarlo;
+  - `CMakeLists.txt` elige la carpeta (`PLAT`) y fuera de Linux se detiene diciendo qué falta;
+  - `docs/PORT-WINDOWS.md`: qué hace cada interfaz, qué sería en Windows, lo que aún llama al sistema desde el código
+    común (contado) y el orden propuesto.
+- **Probado**: compila sin avisos; todas las pruebas (y `tools/prueba_plataforma.cpp`, el contrato nuevo: 6
+  comprobaciones); `prueba_scaler` con su ruta nueva; y en la pantalla de Rodolfo, con el servicio y el visor de esta
+  compilación: una sesión de ShaderHub en DP-7 (captura, efectos, atajos, velo, el panel abierto con un clic y la
+  pastilla que no se oculta) y una sesión 3D con Cyberpunk (lente, scaler y cámara arrancan, 165 cuadros por segundo, y al
+  cerrar todo vuelve a 2D).
+- **Lo que no está hecho**: nada de Windows (ni una línea, ni se puede compilar aquí); y `plataforma.h` solo cubre tres
+  sitios: el resto de las llamadas al sistema del código común siguen donde estaban, listadas en la guía.
+
 ## ShaderHub: los cuadros entran directos también en NVIDIA, a cualquier tamaño (v1.18)
 
 - Rodolfo: «y sigue con lo que comentaste» (lo que quedaba: importar bien los cuadros en NVIDIA, un juego de verdad en

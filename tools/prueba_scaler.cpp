@@ -1,6 +1,6 @@
 /* tools/prueba_scaler.cpp — (v1.16, de la PR #2 de Noa3) lo que Scaler::set3d da por bueno o por fallo segun lo que
    responda SG_IO, sin monitor: el ioctl se cambia por uno de mentira y el «dispositivo» es /dev/null.
-     c++ -std=c++17 -Isrc tools/prueba_scaler.cpp src/scaler.cpp -Wl,--wrap=ioctl -o prueba-scaler && ./prueba-scaler
+     c++ -std=c++17 -Isrc tools/prueba_scaler.cpp src/linux/scaler.cpp -Wl,--wrap=ioctl -o prueba-scaler && ./prueba-scaler
    Un fallo del monitor (status), del adaptador (host) o del conductor (driver) tiene que salir como fallo; los bytes
    que no tomo (resid) se apuntan pero no lo tumban (ver scaler.cpp). */
 #include "scaler.h"
