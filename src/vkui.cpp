@@ -988,9 +988,14 @@ void Hud::dibujaPastilla2D(int vw, const float accent[3], const float ink[4], co
   const bool hayFg = g.mako && !g.exe.empty();
   const std::string tFg = hayFg && g.puesta ? "FG x" + std::to_string(g.multiplicador) : std::string("FG");
   const float wEfx = 10.0f + 18.0f + 8.0f + textWidth(tEfx, tam) + 12.0f;
+  /* Rodolfo: «que el rendimiento ahi tambien sea del volor que es en el otro modo, y que abajo diga (no depth) o sin
+     profundidad»: el boton, en el ambar del modo rendimiento del 3D (el de la paleta), y debajo de su nombre lo que hace */
+  const std::string tRend = idioma::tr("Rendimiento"), tRend2 = idioma::tr("sin profundidad");
+  const float tam2 = 9.5f;
+  const float wRend = 10.0f + 18.0f + 8.0f + std::max(textWidth(tRend, tam), textWidth(tRend2, tam2)) + 12.0f;
   const float wFlecha = 26.0f, wFgC = 10.0f + 18.0f + 8.0f + std::max(textWidth("FG x4", tam), textWidth(tFg, tam)) + 10.0f;
   const float wFg = wFlecha + wFgC + wFlecha;
-  const float pw = aire + alto + 12.0f + wEfx + 12.0f + wFg + (st_.engranaje ? 14.0f + 30.0f : 0.0f) + aire;
+  const float pw = aire + alto + 12.0f + wEfx + 12.0f + wRend + 12.0f + wFg + (st_.engranaje ? 14.0f + 30.0f : 0.0f) + aire;
   const float x0 = (float)vw - pw, y0 = 0.0f, y = y0 + (ph - alto) * 0.5f;
   panelW_ = pw, panelH_ = ph;
   pillPanel_ = {x0, y0, pw, ph};
@@ -1017,8 +1022,22 @@ void Hud::dibujaPastilla2D(int vw, const float accent[3], const float ink[4], co
     icono({p2dEfectos_.x + 10.0f, p2dEfectos_.y + 7.0f, 18.0f, 18.0f}, icoEfectos_, c, c1, c2, on || h ? 1.0f : 0.80f);
     text(tEfx, p2dEfectos_.x + 36.0f, p2dEfectos_.y + (alto - tam) * 0.5f - 1.0f, tam, c, c1, c2, on || h ? 1.0f : 0.85f);
   }
+  /* (v1.18) el modo rendimiento: sin profundidad (shaderhub.h). Encendido, del color de la pastilla, como los efectos */
+  p2dRend_ = {p2dEfectos_.x + wEfx + 12.0f, y, wRend, alto};
+  {
+    const bool h = p2dRend_.inside(mx_, my_), on = st_.p2dRendimiento;
+    const float t = h ? 1.10f : 1.0f;
+    const float ambar[3] = {0xDE / 255.0f, 0xAA / 255.0f, 0x7C / 255.0f};   /* el acento de la paleta del rendimiento (vkui.h) */
+    if (on) mask9(p2dRend_, 0, 4.0f, std::min(1.0f, ambar[0] * t), std::min(1.0f, ambar[1] * t), std::min(1.0f, ambar[2] * t), 0.95f);
+    else gris(p2dRend_, h);
+    const float c = on ? 0.08f : ink[0], c1 = on ? 0.09f : ink[1], c2 = on ? 0.11f : ink[2];
+    icono({p2dRend_.x + 10.0f, p2dRend_.y + 7.0f, 18.0f, 18.0f}, icoRayo_, on ? c : ambar[0], on ? c1 : ambar[1], on ? c2 : ambar[2],
+          on || h ? 1.0f : 0.80f);
+    text(tRend, p2dRend_.x + 36.0f, p2dRend_.y + 3.0f, tam, c, c1, c2, on || h ? 1.0f : 0.85f);
+    text(tRend2, p2dRend_.x + 36.0f, p2dRend_.y + 18.5f, tam2, c, c1, c2, on ? 0.80f : h ? 0.75f : 0.60f);
+  }
   /* la generacion de cuadros */
-  const Rect fg{p2dEfectos_.x + wEfx + 12.0f, y, wFg, alto};
+  const Rect fg{p2dRend_.x + wRend + 12.0f, y, wFg, alto};
   gris(fg, false);
   if (hayFg) {
     p2dFgMenos_ = {fg.x, y, wFlecha, alto};
@@ -1382,7 +1401,7 @@ void Hud::begin(int w, int h, float altoLogico) {
   for (int k = 0; k < 4; k++) rendTrack_[k] = rendFila_[k] = {-10.0f, -10.0f, 0.0f, 0.0f};
   btnRed_ = {-10.0f, -10.0f, 0.0f, 0.0f};   /* ya no hay boton de red */
   cuadroFps_ = menuFg_ = {-10.0f, -10.0f, 0.0f, 0.0f};   /* (v1.18) */
-  p2dCerrar_ = p2dEfectos_ = p2dFg_ = p2dFgMenos_ = p2dFgMas_ = {-10.0f, -10.0f, 0.0f, 0.0f};   /* (v1.18) */
+  p2dCerrar_ = p2dEfectos_ = p2dRend_ = p2dFg_ = p2dFgMenos_ = p2dFgMas_ = {-10.0f, -10.0f, 0.0f, 0.0f};   /* (v1.18) */
   /* (v1.17) la pastilla oculta: el cuadrito de los FPS se queda, en la esquina */
   if (!st_.overlayOn && !st_.panel && cuadroFps()) {
     fuente_ = hayBarlow_ ? 1 : 0;
@@ -2354,7 +2373,9 @@ void Hud::dibujaPanel(int vw, int vh) {
         icono({t.x + (t.w - 56.0f * s) * 0.5f, t.y + 64.0f * s, 56.0f * s, 56.0f * s}, *iconoPest[i], puesta ? accent[0] : hex(0xC9D0D7u, 0),
               puesta ? accent[1] : hex(0xC9D0D7u, 1), puesta ? accent[2] : hex(0xC9D0D7u, 2), (puesta || hov ? 1.0f : 0.85f) * tenueT);
       /* en gris, la nota dice por que: solo se abre en el escritorio */
-      const std::string nota = gris ? std::string(idioma::tr("En el escritorio"))
+      /* (v1.18) y la del 3D en una pantalla que no lo tiene: que es un monitor 2D (Rodolfo: «en lo de 3d pon 2D monitor
+         abajo») */
+      const std::string nota = gris ? std::string(idioma::tr(st_.sin3D && i == 0 ? "Monitor 2D" : "En el escritorio"))
                                     : ((size_t)i < st_.pestanasNota.size() ? st_.pestanasNota[(size_t)i] : std::string());
       if (!nota.empty()) {
         const float w = std::min(t.w - 12.0f * s, textWidth(nota, 13.0f * s));
@@ -2365,10 +2386,14 @@ void Hud::dibujaPanel(int vw, int vh) {
     panelTeselas_.assign(st_.teselas.size(), fuera);
     panelTeselaFlecha_.assign(st_.teselas.size(), fuera);
     panelMenuAncla_ = fuera;
-    for (size_t k = 0; k < st_.teselas.size() && k < 6; k++) {
+    /* (v1.18) la mitad a cada lado, centradas en el alto de las tres de siempre: con seis, tres y tres como antes; en un
+       monitor 2D son cuatro (sin las del 3D), dos y dos */
+    const size_t nTes = std::min<size_t>(st_.teselas.size(), 6), porLado = std::max<size_t>(1, (nTes + 1) / 2);
+    const float bajaTes = (float)(3 - std::min<size_t>(3, porLado)) * 34.0f * s;
+    for (size_t k = 0; k < nTes; k++) {
       const Hud::State::Tesela &te = st_.teselas[k];
-      const float tx = k < 3 ? izqC : izqC + (anchoC - 200.0f) * s;
-      const Rect t{tx, arriba + (float)(k % 3) * 68.0f * s, 200.0f * s, 64.0f * s};
+      const float tx = k < porLado ? izqC : izqC + (anchoC - 200.0f) * s;
+      const Rect t{tx, arriba + bajaTes + (float)(k % porLado) * 68.0f * s, 200.0f * s, 64.0f * s};
       panelTeselas_[k] = t;
       const bool hov = t.inside(mx_, my_) && !te.id.empty() && !te.apagada;
       /* (v1.16) la de la Version hace lo de la flecha que habia junto al aspa: su flecha en ambar con una version nueva,
@@ -2384,8 +2409,10 @@ void Hud::dibujaPanel(int vw, int vh) {
         ha = hov && !st_.menuIdioma;
         anclaActualizar = t;
       }
-      icono({t.x + 16.0f * s, t.y + 22.0f * s, 20.0f * s, 20.0f * s}, iconoTesela(te.icono), nueva ? hex(0xDEAA7Cu, 0) : hex(0xC9D0D7u, 0),
-            nueva ? hex(0xDEAA7Cu, 1) : hex(0xC9D0D7u, 1), nueva ? hex(0xDEAA7Cu, 2) : hex(0xC9D0D7u, 2), hov || nueva ? 1.0f : 0.85f);
+      /* (v1.18) la del modo rendimiento de ShaderHub, encendida, en el ambar del rendimiento, como su boton de la pastilla */
+      const bool ambarT = nueva || (te.id == "shaderhub_rendimiento" && te.puesta);
+      icono({t.x + 16.0f * s, t.y + 22.0f * s, 20.0f * s, 20.0f * s}, iconoTesela(te.icono), ambarT ? hex(0xDEAA7Cu, 0) : hex(0xC9D0D7u, 0),
+            ambarT ? hex(0xDEAA7Cu, 1) : hex(0xC9D0D7u, 1), ambarT ? hex(0xDEAA7Cu, 2) : hex(0xC9D0D7u, 2), hov || ambarT ? 1.0f : 0.85f);
       /* (v1.17) con menu (el cuadrito de los FPS): una flechita a la derecha que lo abre */
       const float wFlecha = te.menu ? 30.0f * s : 0.0f;
       if (te.menu) {
@@ -2398,8 +2425,10 @@ void Hud::dibujaPanel(int vw, int vh) {
         if (st_.teselaMenu == (int)k) panelMenuAncla_ = t;
       }
       textoCabe(te.titulo, t.x + 48.0f * s, t.y + 13.0f * s, 12.0f * s, t.w - 56.0f * s - wFlecha, dim[0], dim[1], dim[2], 1.0f);
-      textoCabe(te.valor, t.x + 48.0f * s, t.y + 31.0f * s, 15.0f * s, t.w - 56.0f * s - wFlecha, te.puesta ? accent[0] : ink[0],
-                te.puesta ? accent[1] : ink[1], te.puesta ? accent[2] : ink[2], 1.0f);
+      const bool ambarV = te.id == "shaderhub_rendimiento" && te.puesta;
+      textoCabe(te.valor, t.x + 48.0f * s, t.y + 31.0f * s, 15.0f * s, t.w - 56.0f * s - wFlecha,
+                ambarV ? hex(0xDEAA7Cu, 0) : te.puesta ? accent[0] : ink[0], ambarV ? hex(0xDEAA7Cu, 1) : te.puesta ? accent[1] : ink[1],
+                ambarV ? hex(0xDEAA7Cu, 2) : te.puesta ? accent[2] : ink[2], 1.0f);
       if (te.id == "menu_idioma") panelIdioma_ = t;   /* la lista de idiomas cuelga de ella */
       if (te.apagada) relleno(t, 6.0f * s, pal_.ventana, 0.62f);   /* (v1.18) tenue: lo del 3D en una pantalla sin 3D */
     }
@@ -3336,6 +3365,7 @@ const Hud::Rect &Hud::iconoTesela(int k) const {
     case 6: return icoGlobo_;
     case 7: return icoCubo_;
     case 8: return icoEngranaje_;
+    case 9: return icoRayo_;
     default: return icoAnillo_;
   }
 }
@@ -3667,6 +3697,7 @@ Hud::Hit Hud::hit(float mxa, float mya) const {
   if (st_.pastilla2D) {   /* (v1.18) la pastilla sin 3D */
     if (p2dCerrar_.inside(mx, my)) return HitP2dCerrar;
     if (p2dEfectos_.inside(mx, my)) return HitP2dEfectos;
+    if (p2dRend_.inside(mx, my)) return HitP2dRend;
     if (p2dFgMenos_.inside(mx, my)) return HitP2dFgMenos;
     if (p2dFgMas_.inside(mx, my)) return HitP2dFgMas;
     if (p2dFg_.inside(mx, my)) return HitP2dFg;

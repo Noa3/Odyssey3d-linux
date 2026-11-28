@@ -187,6 +187,8 @@ public:
        todo lo de los shaders y el framegen»): en vez de lo del 3D lleva el aspa (cerrarla), el interruptor de los Efectos,
        la generacion de cuadros (menos, encender o apagar, mas) y el engranaje. El visor corre sin trama, lente ni rastreo */
     bool pastilla2D = false;
+    /* (v1.18) el modo rendimiento de ShaderHub (shaderhub.h): su boton de la pastilla sin 3D, encendido */
+    bool p2dRendimiento = false;
     /* (v1.18) el efecto que se esta arrastrando por su agarre (su fila, -1 = ninguno): donde caeria lo dice destinoFila() */
     int moviendoFila = -1;
     std::vector<std::string> pestanasNota;
@@ -376,6 +378,7 @@ public:
     HitEngranaje,      /* el engranaje de la pastilla: abre el panel de ajustes */
     HitP2dCerrar,      /* (v1.18) la pastilla sin 3D: su aspa, */
     HitP2dEfectos,     /* el interruptor de los efectos */
+    HitP2dRend,        /* el modo rendimiento: sin profundidad (shaderhub.h) */
     HitP2dFg,          /* y la generacion de cuadros: encenderla o apagarla, */
     HitP2dFgMenos,     /* un multiplicador menos */
     HitP2dFgMas,       /* o uno mas */
@@ -650,7 +653,7 @@ private:
   Rect askPanel_, askSbs_, askTop_, askFlat_, askConv_, askDont_, askClose_, askAyuda_;
   Rect askActualizar_, askLuego_, askNoAvisar_;
   Rect chkRecordar_, btnNormal_, btnDividido_, btnSuave_, btnEngranaje_;
-  Rect p2dCerrar_, p2dEfectos_, p2dFg_, p2dFgMenos_, p2dFgMas_;   /* (v1.18) la pastilla sin 3D */
+  Rect p2dCerrar_, p2dEfectos_, p2dRend_, p2dFg_, p2dFgMenos_, p2dFgMas_;   /* (v1.18) la pastilla sin 3D */
   void dibujaPastilla2D(int vw, const float accent[3], const float ink[4], const float dim[4]);
   Rect btnPre_[3];   /* los preajustes del menu del rayo */
   /* el boton del rayo de la pastilla, su menu desplegado y las pistas de sus cuatro deslizadores */

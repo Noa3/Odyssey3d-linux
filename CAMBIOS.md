@@ -50,6 +50,52 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## ShaderHub: la profundidad solo cuando hace falta, y un modo rendimiento sin ella (v1.18)
+
+- Rodolfo: «la profundidad gasta mucho rendimiento en el modo no 3d?, si lo hace considera un modo rendimiento en shaderhub
+  sin elka»; con el botón hecho: «que el rendimiento ahi tambien sea del volor que es en el otro modo, y que abajo diga
+  (no depth) o sin profundidad»; «en lo de 3d pon 2D monitor abajo, y quita del modo 2d los ajustes 3d»; «esconde los
+  efectos que usan profundidad en ese modo, mencionalo»; y «mira las dos cosas que no has probado tambien».
+- **MEDIDO** con Cyberpunk a 3840x2160 en ShaderHub (el menú, a 163 cuadros por segundo; el juego en la RTX 4090 y la red
+  de profundidad en la RTX 5080, como en su `serve.conf`), en tandas de 22 s:
+  - sin ningún efecto que lea la profundidad no corría nada en cada cuadro, pero la red se cargaba igual al arrancar:
+    640 MB de memoria de su tarjeta (736 contra 95) y 0,7 s del arranque;
+  - con MXAO (lee la profundidad): el visor pasa de un núcleo entero a entre 1,2 y 1,4; la red ocupa del 9 al 17 % de la
+    RTX 5080; y la tarjeta del juego sube de un 38 % a un 45-47 % y de 85 a unos 215 W. Casi todo eso es el efecto mismo
+    (6 pases a 3840x2160 en cada cuadro), no la red: con la red en la tarjeta del juego en vez de en la otra, la diferencia
+    fue de dos puntos. Por CPU (sin red), 8,5 ms por mapa;
+  - los cuadros del juego no se movieron en ninguna tanda (el menú no llena la tarjeta y va al tope del refresco): **no se
+    midió cuánto le quita a un juego que sí la llena**;
+  - **y un fallo**: al quitar el efecto la red seguía corriendo hasta cerrar la sesión (34 ms por mapa, un tercio de
+    núcleo, un 16 % de su tarjeta). `CadenaEfectos::conProfundidad` no miraba que la cadena estuviera vacía.
+- **Lo hecho**:
+  - el fallo, arreglado (`src/efectos_vk.h`);
+  - en ShaderHub la red ya no se carga al arrancar: se carga la primera vez que un efecto puesto lee la profundidad
+    (medido: 683 y 709 ms, una vez);
+  - **modo rendimiento de ShaderHub** (`shaderhub_rendimiento = si` en serve.conf, `src/shaderhub.h`): los efectos que
+    leen la profundidad no corren y la red ni se carga ni corre. Se pone y se quita en marcha con el botón
+    «Rendimiento» de la pastilla de ShaderHub (en el ámbar del modo rendimiento del 3D, con «sin profundidad» debajo),
+    con su tesela de Ajustes o con su interruptor;
+  - con ese modo puesto, en un monitor 2D la pestaña Efectos no enseña los que leen la profundidad, ni en la lista ni
+    entre los que se pueden añadir, y un renglón lo dice («39 efectos que usan la profundidad están ocultos (2 de tu
+    lista). Vuelven al quitar el modo rendimiento.»). No se quitan de los ajustes: al quitar el modo, vuelven;
+  - en un monitor 2D, el panel ya no enseña lo del 3D: la tesela 3D dice «Monitor 2D», salen las teselas de la
+    profundidad de DLSS, el HUD del juego y seguir la cabeza (queda la del rendimiento, y son cuatro, dos a cada lado), y
+    de Ajustes salen lo del visor 3D, la profundidad de DLSS, el HUD en el plano, el VRR durante el 3D, el tope de
+    arrastre, el tope de la capa y el seguimiento de la cabeza.
+- **Probado**: `tools/prueba_shaderhub.cpp` (6 comprobaciones); y con Cyberpunk y el servicio y el visor de esta
+  compilación: la red sin cargar hasta poner MXAO; el modo rendimiento puesto y quitado desde serve.conf (MXAO deja de
+  correr, la red se para y el visor vuelve a un núcleo; al quitarlo, vuelven); puesto con un clic de verdad en el botón de
+  la pastilla, por el velo y sin que el juego pierda el foco; y en el panel de verdad, puesto y quitado con su
+  interruptor y con su tesela. La pastilla y el panel, pintados y mirados en los dos modos.
+- **Las dos cosas que faltaban, probadas** con Cyberpunk debajo:
+  - el modo, puesto y quitado con dos clics de verdad seguidos en el botón de la pastilla (MXAO deja de correr y vuelve);
+  - la profundidad del juego llega a los efectos en ShaderHub: con MXAO puesto y `tools/simula-capa.py` haciendo de la
+    capa de DLSS, el visor dijo «la profundidad del juego (la de DLSS, 1920x1080 D32_SFLOAT, Z invertida) en lugar de la
+    red», la red dejó su tarjeta (del 13 al 3 %) y el mapa bajó a 7,6 ms; al callar el simulador, volvió la red. Con el
+    simulador, no con un juego con DLSS en marcha: el menú de Cyberpunk no la da.
+- **Lo que no está probado**: el coste con un juego que llene la tarjeta.
+
 ## Otros escritorios de Linux: qué funciona, dicho por el programa (v1.18)
 
 - Rodolfo: «tambien prepara o revisa que tan bien corren en linux otros entornos de escritorio como gnome».

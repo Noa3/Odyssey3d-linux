@@ -36,6 +36,7 @@ extern char **environ;
 #include "pantallas.h"   /* (v1.18) las pantallas conectadas y cual hace 3D */
 #include "puerto3d.h"    /* (v1.18) el pedido de portar el 3D de un monitor */
 #include "plataforma.h"  /* (v1.18) lo que se le pide al sistema, por su interfaz */
+#include "shaderhub.h"    /* (v1.18) el modo rendimiento de ShaderHub */
 #include "integraciones.h"
 #include "paramspropios.h"   /* (v1.18) los parametros que añade el usuario en Integraciones */
 #include "mako.h"   /* (v1.18) MAKO FG: su boton de instalar, junto a ENABLE_MAKO */
@@ -1178,11 +1179,12 @@ void filasRendimiento(Hud::State &st, const Valores &v, std::vector<std::string>
   };
   Hud::ItemPanel s;
   s.tipo = Hud::ItemPanel::Seccion, s.rotulo = idioma::tr("VISOR 3D");
-  pon(s, "");
+  if (!st.sin3D) pon(s, "");   /* (v1.18) en un monitor 2D no sale lo del visor 3D */
   const auto hub = ajuste::leerEstadoHub();
   const auto ses = hub.find("sesion");
   const bool abierta = ses != hub.end() && !ses->second.empty() && ses->second != "ninguna";
-  if (!abierta) {
+  if (st.sin3D) {
+  } else if (!abierta) {
     Hud::ItemPanel n;
     n.tipo = Hud::ItemPanel::Nota, n.rotulo = idioma::tr("No hay ningún vídeo ni juego en 3D ahora mismo.");
     pon(n, "");
@@ -2587,14 +2589,38 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     return;
   }
   lado = 1;
+  /* (v1.18) Rodolfo: «esconde los efectos que usan profundidad en ese modo, mencionalo». En un monitor 2D con el modo
+     rendimiento de ShaderHub (shaderhub.h) los efectos que leen la profundidad no corren: aqui no salen, ni en la lista
+     ni entre los que se pueden añadir, y un renglon dice cuantos son y como vuelven. No se quitan de los ajustes */
+  const bool sinProf = st.sin3D && shaderhub::rendimiento();
+  std::set<std::string> deProf;   /* los de la carpeta que leen la profundidad (se mira una vez: tambien agrupa los de añadir) */
+  for (const auto &[n, r] : disp)
+    if (efectos::usaProfundidad(r)) deProf.insert(n);
+  int ocultosLista = 0, ocultosAnadir = 0;
+  if (sinProf) {
+    for (const efectos::Efecto &e : a.lista) ocultosLista += deProf.count(e.nombre) ? 1 : 0;
+    for (const std::string &n : deProf) {
+      bool ya = false;
+      for (const efectos::Efecto &e : a.lista) ya = ya || e.nombre == n;
+      ocultosAnadir += ya ? 0 : 1;
+    }
+  }
   Hud::ItemPanel m;
   m.tipo = Hud::ItemPanel::Interruptor, m.rotulo = idioma::tr("Efectos"), m.valor = a.puestos;
-  m.nota = idioma::tr("Corren en el visor 3D sobre cada cuadro del juego, antes del 3D, con su profundidad");
+  m.nota = st.sin3D ? idioma::tr("Corren en el visor sobre cada cuadro del juego")
+                    : idioma::tr("Corren en el visor 3D sobre cada cuadro del juego, antes del 3D, con su profundidad");
   m.ayuda = carpeta;
   m.propio = !app.empty() && a.propio;
   m.pildora = true;
   m.sitioAspa = true;   /* (v1.18) alineado con los de los efectos, que llevan su aspita */
   pon(m, "efx:puestos");
+  if (sinProf && ocultosLista + ocultosAnadir > 0) {
+    Hud::ItemPanel oc;
+    oc.tipo = Hud::ItemPanel::Info, oc.rotulo = idioma::tr("Modo rendimiento: sin profundidad");
+    oc.nota = idioma::trf("{} efectos que usan la profundidad están ocultos ({} de tu lista). Vuelven al quitar el modo rendimiento.",
+                          {std::to_string(ocultosLista + ocultosAnadir), std::to_string(ocultosLista)});
+    pon(oc, "");
+  }
   const std::set<std::string> &abiertas = seccionesAbiertas();
   /* (v1.18) el recien quitado: su renglon en gris con el aspa armada, donde estaba */
   const bool quitado = hayQuitado(app) && fileExists(g_efxQuitado.ruta);
@@ -2610,6 +2636,7 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     if (quitado && i == std::min(g_efxQuitado.puesto, a.lista.size())) ponQuitado();
     if (i == a.lista.size()) break;
     const efectos::Efecto &e = a.lista[i];
+    if (sinProf && deProf.count(e.nombre)) continue;   /* (v1.18) oculto en el modo rendimiento de ShaderHub */
     const auto it = disp.find(e.nombre);
     efectos::Descripcion d;
     if (it != disp.end()) d = efectos::describir(it->second);
@@ -2681,14 +2708,16 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
   Hud::ItemPanel dsp;
   dsp.tipo = Hud::ItemPanel::Desplegable, dsp.elegido = -1, dsp.valorTexto = idioma::tr("Elige uno…");
   /* (v1.18) en dos grupos, los que usan la profundidad y los que no, en la tarjeta entera (ver ItemPanel::grupos) */
-  dsp.grupos = {idioma::tr("Usan la profundidad"), idioma::tr("Sin profundidad")};
+  if (!sinProf) dsp.grupos = {idioma::tr("Usan la profundidad"), idioma::tr("Sin profundidad")};
   std::string idd = "lista:efx-anadir";
   for (const auto &[n, r] : disp) {
     bool ya = false;
     for (const efectos::Efecto &e : a.lista) ya = ya || e.nombre == n;
     if (ya) continue;
+    const bool prof = deProf.count(n) > 0;
+    if (sinProf && prof) continue;   /* (v1.18) en el modo rendimiento de ShaderHub solo se ofrecen los que no la leen */
     dsp.opciones.push_back(n), dsp.ayudas.push_back(""), dsp.estadosOpc.push_back(0);
-    dsp.grupoOpc.push_back(efectos::usaProfundidad(r) ? 0 : 1);
+    dsp.grupoOpc.push_back(sinProf ? 0 : prof ? 0 : 1);
     idd += '\x1f' + std::string("efx:anadir:") + n;
   }
   pon(dsp, idd);
@@ -3231,10 +3260,19 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
                                   : idioma::trf("Actualizar a {}", {st.actualizacion}),
          false, 5},
         {"menu_idioma", idioma::tr("Idioma"), idioma::nombre(idioma::actual()), false, 6}};
-    /* (v1.18) en una pantalla sin 3D, las del 3D van apagadas */
-    if (st.sin3D)
-      for (Hud::State::Tesela &t : st.teselas)
-        if (t.id == "profundidad_dlss" || t.id == "hud_plano" || t.id == "rastreo") t.apagada = true;
+    /* (v1.18) en una pantalla sin 3D, las del 3D no salen (Rodolfo: «quita del modo 2d los ajustes 3d»; antes iban
+       apagadas) y en su sitio va la del modo rendimiento de ShaderHub (shaderhub.h): quedan cuatro, dos a cada lado */
+    if (st.sin3D) {
+      st.teselas.erase(std::remove_if(st.teselas.begin(), st.teselas.end(),
+                                      [](const Hud::State::Tesela &t) {
+                                        return t.id == "profundidad_dlss" || t.id == "hud_plano" || t.id == "rastreo";
+                                      }),
+                       st.teselas.end());
+      const bool rd = shaderhub::rendimiento();
+      st.teselas.insert(st.teselas.begin(),
+                        Hud::State::Tesela{"shaderhub_rendimiento", idioma::tr("Rendimiento"),
+                                           rd ? std::string(idioma::tr("Sin profundidad")) : onOff(false), rd, 9});
+    }
     /* (v1.17) la del cuadrito de los FPS lleva su menu de lo que se vigila; si hay algo, lo dice */
     for (Hud::State::Tesela &t : st.teselas)
       if (t.id == "fps_juego") {
@@ -3256,6 +3294,11 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
     /* Ajustes (antes Programa, v0.95): arriba el rendimiento (el visor 3D, la red y las tarjetas), luego
        la version, la actualizacion, otros y el desinstalador */
     filasRendimiento(st, v, ids);
+    /* (v1.18) Rodolfo: «quita del modo 2d los ajustes 3d». En una pantalla sin 3D no salen los que solo valen para el
+       3D: la profundidad de DLSS y el HUD en el plano, el VRR durante el 3D, el tope de arrastre, el tope de la capa y
+       el seguimiento de la cabeza (ni, en filasRendimiento, lo del visor 3D). Se quedan el cuadro de FPS y la
+       prioridad del visor, que valen igual para ShaderHub */
+    const bool con3D = !st.sin3D;
     /* (v1.13) JUEGOS CON DLSS: la profundidad del juego, su HUD en el plano y el cuadrito de FPS («que en los
        settings se puedan desactivar», Rodolfo) */
     {
@@ -3266,12 +3309,12 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       pd.tipo = Hud::ItemPanel::Interruptor, pd.rotulo = idioma::tr("Usar la profundidad de DLSS");
       pd.valor = v.profDlss;
       pd.ayuda = idioma::tr("Con ODYSSEYVK=1 en las opciones de lanzamiento del juego, el 3D toma la profundidad exacta que el juego le da a DLSS en vez de la red. Se aplica al momento; el modo Rendimiento no la usa nunca.");
-      pon(pd, "profundidad_dlss");
+      if (con3D) pon(pd, "profundidad_dlss");
       Hud::ItemPanel hp;
       hp.tipo = Hud::ItemPanel::Interruptor, hp.rotulo = idioma::tr("HUD del juego en el plano de la pantalla");
       hp.valor = v.hudPlano;
       hp.ayuda = idioma::tr("El minimapa, la munición, los textos y los menús del juego se quedan quietos en la pantalla, sin relieve.");
-      pon(hp, "hud_plano");
+      if (con3D) pon(hp, "hud_plano");
       Hud::ItemPanel fj;
       fj.tipo = Hud::ItemPanel::Interruptor, fj.rotulo = idioma::tr("Cuadro de FPS junto a la pastilla");
       fj.valor = v.fpsJuego;
@@ -3285,7 +3328,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       Hud::ItemPanel fl;
       fl.tipo = Hud::ItemPanel::Seccion, fl.rotulo = idioma::tr("FLUIDEZ");
       pon(fl, "");
-      if (!sinRedPuesto) {
+      if (!sinRedPuesto && con3D) {
         Hud::ItemPanel vr;
         vr.tipo = Hud::ItemPanel::Interruptor, vr.rotulo = idioma::tr("Frecuencia variable (VRR) durante el 3D");
         vr.valor = v.vrrEn3d;
@@ -3297,7 +3340,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       t.tipo = Hud::ItemPanel::Interruptor, t.rotulo = idioma::tr("Tope de arrastre");
       t.ayuda = idioma::tr("Donde la imagen se mueve, ningún punto se queda más de 1/16 de la escala por detrás del mapa nuevo: lo que se mueve no deja estela");
       t.valor = v.expTope;
-      pon(t, "exp_tope_arrastre");
+      if (con3D) pon(t, "exp_tope_arrastre");
       /* la prioridad del visor en la tarjeta (salio de Experimental en la 1.12): con un juego llenando la
          tarjeta, el cuadro 3D no espera su turno */
       Hud::ItemPanel pr;
@@ -3314,17 +3357,17 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       tc.frac = (float)v.capaTope / 240.0f;
       tc.valorTexto = v.capaTope > 0 ? std::to_string(v.capaTope) + " fps" : std::string(idioma::tr("sin tope"));
       tc.textoFraccion = textoTopeCapa;
-      pon(tc, "capa_fps_tope");
+      if (con3D) pon(tc, "capa_fps_tope");
     }
     /* SEGUIMIENTO DE LA CABEZA (26-nov, «manda anticipar la cabeza a Ajustes»): salio de Experimental */
     {
       Hud::ItemPanel sc;
       sc.tipo = Hud::ItemPanel::Seccion, sc.rotulo = idioma::tr("SEGUIMIENTO DE LA CABEZA");
-      pon(sc, "");
+      if (con3D) pon(sc, "");
       Hud::ItemPanel c;
       c.tipo = Hud::ItemPanel::Interruptor, c.rotulo = idioma::tr("Seguir la cabeza con la cámara");
       c.ayuda = idioma::tr("Desde el siguiente vídeo"), c.valor = v.rastreo;
-      pon(c, "rastreo");
+      if (con3D) pon(c, "rastreo");
       Hud::ItemPanel a;
       a.tipo = Hud::ItemPanel::Deslizador, a.rotulo = idioma::tr("Anticipar la cabeza");
       a.ayuda = idioma::tr("La trama apunta a donde estarán los ojos dentro de estos milisegundos · 0 = apagado") + std::string(". ") + idioma::tr("Al mover la cabeza, la cámara y la trama llegan tarde unos milisegundos; con esto la trama se calcula para donde estarán los ojos, siguiendo su velocidad. Any2Odyssey usa 25 ms; de más, la trama se pasa al frenar.");
@@ -3332,7 +3375,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       a.valorTexto = std::to_string(v.expAnticipacion) + " ms";
       a.textoFraccion = textoAnticipacion;
       a.fracDefecto = 0.0f;   /* (v1.16, PR #1) su flechita: a 0 ms, apagado */
-      if (v.rastreo) pon(a, "exp_anticipacion");   /* (v1.18) sin seguir la cabeza no hay nada que anticipar */
+      if (v.rastreo && con3D) pon(a, "exp_anticipacion");   /* (v1.18) sin seguir la cabeza no hay nada que anticipar */
     }
     Hud::ItemPanel s;
     /* PROGRAMA (v1.12): la version y lo de GitHub en UNA fila con su boton (antes «Instalada», «En
@@ -3388,6 +3431,13 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
     s3.ayuda = idioma::tr("Si el 3D de tu monitor no funciona o aún no está soportado: todo pasa a ShaderHub (2D), sin lente ni trama");
     s3.valor = pantallas::forzado2D();
     pon(s3, "sin_3d");
+    /* (v1.18) Rodolfo: «la profundidad gasta mucho rendimiento en el modo no 3d?, si lo hace considera un modo rendimiento
+       en shaderhub sin elka». `shaderhub_rendimiento = si` en serve.conf (shaderhub.h): lo mismo que el boton de su pastilla */
+    Hud::ItemPanel sr;
+    sr.tipo = Hud::ItemPanel::Interruptor, sr.rotulo = idioma::tr("ShaderHub en modo rendimiento (sin profundidad)");
+    sr.ayuda = idioma::tr("Los efectos que leen la profundidad no corren y su red no se carga: la tarjeta queda para el juego");
+    sr.valor = shaderhub::rendimiento();
+    pon(sr, "shaderhub_rendimiento");
     Hud::ItemPanel sw;
     sw.tipo = Hud::ItemPanel::Interruptor, sw.rotulo = idioma::tr("Mostrar OdysseyVK en la bandeja del sistema");
     sw.ayuda = idioma::tr("El icono junto al reloj y las notificaciones: clic abre estos ajustes, clic central los juegos");
@@ -3580,6 +3630,7 @@ static void llenarSinArrastre(Hud::State &st, const Valores &v, const std::vecto
   for (size_t k = 0; k < st.items.size() && k < ids.size(); k++) {
     bool fuera = false;
     for (const char *e : kEnTesela) fuera = fuera || ids[k] == e;
+    fuera = fuera || (st.sin3D && ids[k] == "shaderhub_rendimiento");   /* (v1.18) en un monitor 2D va en su tesela */
     if (!fuera) items.push_back(st.items[k]), nids.push_back(ids[k]);
   }
   /* los rotulos de seccion sin filas debajo (salvo los plegables, que plegados no las tienen) */
@@ -3810,6 +3861,12 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
     if (!fija("actualizaciones", v.avisarActualizaciones ? "no" : "si")) return false;
     if (aviso) *aviso = idioma::tr(v.avisarActualizaciones ? "no se avisará de versiones nuevas; el botón junto al aspa las sigue marcando"
                                                            : "se avisará con una tarjeta en la orilla de la pantalla");
+    return true;
+  }
+  if (id == "shaderhub_rendimiento") {   /* (v1.18) ShaderHub sin profundidad: shaderhub.h */
+    const bool ahora = shaderhub::rendimiento();
+    if (!fija("shaderhub_rendimiento", ahora ? "no" : "si")) return false;
+    if (aviso) *aviso = idioma::tr(ahora ? "ShaderHub: la profundidad vuelve para los efectos que la usan" : "ShaderHub en modo rendimiento: sin profundidad");
     return true;
   }
   if (id == "sin_3d") {   /* (v1.18) el monitor 3D, tratado como una pantalla normal */

@@ -482,6 +482,20 @@ static bool deTexto(const std::string &s, Descripcion &d) {
   return true;
 }
 
+int apagarLosDeProfundidad(Ajustes &a, std::string *cuales) {
+  const std::map<std::string, std::string> hay = disponibles();
+  int n = 0;
+  for (Efecto &e : a.lista) {
+    if (!e.activo) continue;
+    const auto it = hay.find(e.nombre);
+    if (it == hay.end() || !usaProfundidad(it->second)) continue;
+    e.activo = false;
+    n++;
+    if (cuales) *cuales += (cuales->empty() ? "" : ", ") + e.nombre;
+  }
+  return n;
+}
+
 bool usaProfundidad(const std::string &ruta) {
   static std::mutex m;
   static std::map<std::string, std::pair<long long, bool>> memoria;

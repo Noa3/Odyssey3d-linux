@@ -52,8 +52,10 @@ public:
   /* la imagen de la salida (para la prueba, que la lee) */
   VkImage imagenSalida() const { return salidaEnB_ ? b_.img : a_.img; }
   /* (v1.18) algun efecto de la cadena lee la profundidad: con un mapa nuevo hay que volver a pasarla aunque la fuente sea
-     la misma (un juego en pausa, una foto) */
-  bool conProfundidad() const { return conProf_; }
+     la misma (un juego en pausa, una foto). Sin cadena (los efectos apagados) no: MEDIDO el 28-nov en ShaderHub, al
+     quitar MXAO la marca se quedaba puesta y la red de profundidad seguia corriendo para nadie (34 ms por mapa, un
+     tercio de nucleo y un 16 % de su tarjeta) hasta cerrar la sesion */
+  bool conProfundidad() const { return conProf_ && !cadena_.empty(); }
   /* para el registro: lo que corre y lo que no */
   std::string resumen() const;
 

@@ -14,6 +14,7 @@
 #include "overlay.h"
 #endif
 #include "plataforma.h"
+#include "shaderhub.h"   /* (v1.18) el modo rendimiento de ShaderHub */
 #include "glutil.h"
 #ifdef HAVE_OPENCV
 #include "trackfeed.h"
@@ -1366,6 +1367,7 @@ void applyHit(VkUi &ui, Hud::Hit hit) {
       ui.quit = true;
       break;
     case Hud::HitP2dEfectos: atajoHub(ui, "efectos", "pastilla"); break;
+    case Hud::HitP2dRend: atajoHub(ui, "rendimiento-sh", "pastilla"); break;
     case Hud::HitP2dFg: atajoHub(ui, "fg", "pastilla"); break;
     case Hud::HitP2dFgMenos: atajoHub(ui, "fg-", "pastilla"); break;
     case Hud::HitP2dFgMas: atajoHub(ui, "fg+", "pastilla"); break;
@@ -1452,6 +1454,20 @@ static void atajoHub(VkUi &ui, const std::string &accion, const char *origen) {
                                               : idioma::trf("Generación x{}", {std::to_string(g.multiplicador)});
     ui.extraHasta = glfwGetTime() + 3.0;
     tag = "generacion";
+  }
+  /* (v1.18) el modo rendimiento de ShaderHub (shaderhub.h): se apunta en serve.conf; el visor lo nota en medio segundo
+     (deja fuera los efectos que leen la profundidad y para la red) y el interruptor de Ajustes dice lo mismo */
+  else if (accion == "rendimiento-sh") {
+    const bool a = !shaderhub::rendimiento();
+    std::string err;
+    const bool ok = ajuste::fijarEnServeConf("shaderhub_rendimiento", a ? "si" : "no", &err);
+    ui.extraInfo = ok ? std::string(idioma::tr(a ? "Modo rendimiento: sin profundidad" : "Profundidad disponible para los efectos"))
+                      : idioma::trf("no se pudo guardar: {}", {err});
+    ui.extraHasta = glfwGetTime() + 3.0;
+    std::printf("[shaderhub] modo rendimiento %s (%s)%s\n", a ? "puesto: sin profundidad" : "quitado", origen,
+                ok ? "" : (" · no se pudo guardar: " + err).c_str());
+    std::fflush(stdout);
+    return;
   }
   /* (v1.18) Inicio: el interruptor general de los efectos que valen para el juego (los suyos, o los de todos), como el de
      su pestana; el visor lo nota en medio segundo y la pastilla lo dice */
@@ -2566,6 +2582,12 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   [[maybe_unused]] long long cuentaFuente = 0;   /* sin la red no se lee */
   bool apoyoAuto = true;      /* el plano de apoyo lo sigue la red; Ctrl+Shift+3/4 lo vuelve manual */
   [[maybe_unused]] int profundidadVista = ui.hud.state().depth;   /* sin la red no se lee */
+  /* (v1.18) ShaderHub (shaderhub.h): la red de profundidad no se carga al arrancar, sino la primera vez que un efecto
+     puesto la lee (convPendiente); y con su modo rendimiento (shRend), ni se carga ni corre y esos efectos quedan fuera */
+  const bool esShaderHub = kind == SourceKind::Capture && opts.no3d && opts.noLens && opts.noScaler;
+  bool shRend = esShaderHub && shaderhub::rendimiento();
+  ui.hud.state().p2dRendimiento = shRend;
+  [[maybe_unused]] bool convPendiente = false;
 #ifdef HAVE_ORT
   DepthNet red;
   /* el modo rendimiento (rama experimental): cuanto se exageran, sin red, la ganancia del relieve, los
@@ -2592,6 +2614,12 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   double exParalaje = numEntorno("ODYSSEYVK_SIN_RED_PARALAJE", pf.paralaje, 1.0f, 4.0f);
   std::vector<uint8_t> chico, mapa;
   bool convActivo = opts.conver;
+  if (esShaderHub && convActivo) {
+    convActivo = false, convPendiente = true;
+    std::printf("[conversor] ShaderHub: la red de profundidad no se carga hasta que un efecto puesto la lea%s\n",
+                shRend ? " (y en modo rendimiento, ni asi)" : "");
+    std::fflush(stdout);
+  }
   /* video dividido suavizado desde el arranque: el conversor ve solo la imagen izquierda */
   wv.setMediaFuente(opts.suave && opts.conver);
   /* cantos finos (v0.89), de fabrica. `cantos = viejo` en serve.conf (ODYSSEYVK_CANTOS=viejo) vuelve
@@ -3530,9 +3558,19 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         const bool esJuego = forzado || ui.esJuego == 1;
         const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado)) : ui.appJuego;
         const long long f = esJuego ? efectos::firma(app) : 0;
-        if ((esJuego ? 1 : ui.esJuego) != juegoEf || f != firmaEf || app != appEf) {
-          juegoEf = esJuego ? 1 : ui.esJuego, firmaEf = f, appEf = app;
-          const efectos::Ajustes aj = esJuego ? efectos::cargar(app) : efectos::Ajustes{};
+        /* (v1.18) el modo rendimiento de ShaderHub, que se puede cambiar en marcha (su boton, o Ajustes) */
+        static int rendEf = -1;
+        const bool rendAhora = esShaderHub && shaderhub::rendimiento();
+        if ((esJuego ? 1 : ui.esJuego) != juegoEf || f != firmaEf || app != appEf || (rendAhora ? 1 : 0) != rendEf) {
+          juegoEf = esJuego ? 1 : ui.esJuego, firmaEf = f, appEf = app, rendEf = rendAhora ? 1 : 0;
+          shRend = rendAhora;
+          ui.hud.state().p2dRendimiento = rendAhora;
+          efectos::Ajustes aj = esJuego ? efectos::cargar(app) : efectos::Ajustes{};
+          std::string fuera;
+          if (rendAhora && efectos::apagarLosDeProfundidad(aj, &fuera) > 0) {
+            std::printf("[efectos] modo rendimiento de ShaderHub: no corren los que leen la profundidad (%s)\n", fuera.c_str());
+            std::fflush(stdout);
+          }
           ui.hud.state().efectosPuestos = esJuego && aj.puestos;   /* (v1.18) lo dice el interruptor de la pastilla sin 3D */
           /* (v1.18) la vista previa ya no los enciende: con el interruptor general apagado, a los dos lados de la raya sale
              el juego sin efectos (Rodolfo: «el boton de encendido general no hace nada»: con la vista puesta la cadena
@@ -4325,9 +4363,10 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         for (const char *p = guion; *p;) {
           double x = 0, y = 0;
           int n = 0;
-          if (*p == 'e' || *p == 'f' || *p == 'g' || *p == 'c') {   /* un boton de la pastilla, este donde este: «e» el
-                                                                         engranaje · «f» los efectos, «g» la generacion y «c»
-                                                                         el aspa de la de ShaderHub */
+          if (*p == 'e' || *p == 'f' || *p == 'g' || *p == 'c' || *p == 'r') {   /* un boton de la pastilla, este donde
+                                                                         este: «e» el engranaje · «f» los efectos, «r» el
+                                                                         rendimiento, «g» la generacion y «c» el aspa de la
+                                                                         de ShaderHub */
             puntos.push_back({-1.0, (double)*p});
             ++p;
           } else {
@@ -4344,7 +4383,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             pointerScale(win, &ui, kx, ky);
             if (ui.hud.pillBounds(&px, &py, &pw, &ph))
               for (float fx = px; fx < px + pw && x < 0.0; fx += 4.0f)
-                if (ui.hud.hit(fx, py + ph * 0.5f) == (y == 'f' ? Hud::HitP2dEfectos : y == 'g' ? Hud::HitP2dFg : y == 'c' ? Hud::HitP2dCerrar : Hud::HitEngranaje))
+                if (ui.hud.hit(fx, py + ph * 0.5f) == (y == 'f' ? Hud::HitP2dEfectos : y == 'r' ? Hud::HitP2dRend : y == 'g' ? Hud::HitP2dFg : y == 'c' ? Hud::HitP2dCerrar : Hud::HitEngranaje))
                   x = (fx + 6.0f) / kx, y = (py + ph * 0.5f) / ky;
           }
           std::printf("[raton] prueba: clic en %.0f,%.0f por el velo\n", x, y);
@@ -5175,7 +5214,23 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
        hay dos vistas que sacar) y la tarjeta se queda para el juego. Se dice al parar y al volver */
     bool redHaceFalta = true;
     if (ui.hud.state().pastilla2D) {
-      redHaceFalta = wv.efectosConProfundidad();
+      redHaceFalta = !shRend && wv.efectosConProfundidad();
+      if (redHaceFalta && convPendiente) {   /* la primera vez que hace falta: se carga ahora */
+        convPendiente = false;
+        std::string e;
+        const double t0 = glfwGetTime();
+        if (!arrancarRed(convGpu, &e) || !wv.prepareConverter(red.size(), &e)) {
+          std::fprintf(stderr, "[conversor] ShaderHub: la red de profundidad no abrio (%s): los efectos que la leen la veran lejos "
+                               "en todo el cuadro\n", e.c_str());
+          std::fflush(stderr);
+        } else {
+          convActivo = true;
+          if (red.device() == "CPU" && opts.convEach < 10) cadaConv = 10;   /* como al arrancar: por CPU tarda ~150 ms */
+          std::printf("[conversor] ShaderHub: un efecto puesto lee la profundidad: la red se carga ahora (%.0f ms, con %s, cada "
+                      "%d cuadros)\n", (glfwGetTime() - t0) * 1000.0, red.device().c_str(), cadaConv);
+          std::fflush(stdout);
+        }
+      }
       static int dicha = -1;
       if (convActivo && dicha != (redHaceFalta ? 1 : 0)) {
         dicha = redHaceFalta ? 1 : 0;

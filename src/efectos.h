@@ -99,6 +99,9 @@ struct Descripcion {
    ReShade.fxh declara la textura DEPTH para todos, asi que el modulo no sirve. Sin compilar: rapido para las 139 de la
    lista de añadir. MEDIDO en la carpeta de Rodolfo: 39 de 139 */
 bool usaProfundidad(const std::string &ruta);
+/* (v1.18) el modo rendimiento de ShaderHub (shaderhub.h): apaga, en esos ajustes ya leidos, los efectos puestos que leen
+   la profundidad. Devuelve cuantos y, en *cuales, sus nombres. No guarda nada: es lo que se le da a la cadena */
+int apagarLosDeProfundidad(Ajustes &a, std::string *cuales = nullptr);
 /* compila el .fx (sin SPIR-V) y saca sus controles; se guarda por ruta y hora de cambio */
 Descripcion describir(const std::string &ruta);
 /* el valor de un control: el de los ajustes o, si no lo dicen, el del .fx */

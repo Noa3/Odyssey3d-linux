@@ -22,6 +22,7 @@
 #include "versiones.h"   /* (v1.18) volver a una version anterior */
 #include "pantallas.h"   /* (v1.18) las pantallas conectadas */
 #include "entorno.h"     /* (v1.18) que ofrece este escritorio y que funciona en el */
+#include "shaderhub.h"   /* (v1.18) el modo rendimiento de ShaderHub */
 #include "marca.h"       /* (v1.18) SpatialHub y ShaderHub */
 #include "idioma.h"
 #include "wm.h"
@@ -3734,6 +3735,7 @@ static int cmdHudSelfTest(int argc, char **argv) {
     hud.state().pastilla2D = true;
     hud.state().engranaje = true;
     hud.state().efectosPuestos = p2[0] == '1';
+    hud.state().p2dRendimiento = shaderhub::rendimiento();   /* (v1.18) su boton: ODYSSEYVK_SHADERHUB_RENDIMIENTO=1 */
     if (const char *c = std::strchr(p2, ',')) {
       hud.state().fg.mako = true, hud.state().fg.exe = "Juego.exe";
       hud.state().fg.puesta = std::atoi(c + 1) >= 2;
