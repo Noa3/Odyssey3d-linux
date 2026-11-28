@@ -4,13 +4,21 @@ project(odysseyvk C CXX)
 # (v1.18) La plataforma. Lo que habla con el escritorio y con los aparatos va detras de una interfaz de src/ (wm.h,
 # capture.h, overlay.h, atajos.h, notify.h, bandeja.h, mpris.h, camera.h, lens.h, scaler.h, ircam.h, plataforma.h) y su
 # implementacion vive en su carpeta: src/linux es la unica hecha. Para otra plataforma hace falta una carpeta hermana con
-# esos mismos ficheros (docs/PORT-WINDOWS.md dice que va en cada uno y lo que aun esta mezclado en el codigo comun).
-if (UNIX AND NOT APPLE)
+# esos mismos ficheros (docs/PORT-WINDOWS.md y docs/PORT-MAC.md dicen que va en cada uno y lo que aun esta mezclado en
+# el codigo comun). Lo que Linux y macOS comparten por ser POSIX esta en src/posix: de la lente, todo menos dar con su
+# puerto; de plataforma.h, lanzar un programa suelto. Por eso esas dos piezas son una lista y no un fichero.
+if (APPLE)
+  message(FATAL_ERROR "La plataforma de macOS no esta hecha. De src/posix le sirven lens.cpp y plataforma.cpp; faltan en "
+                      "src/mac: wm, capture, overlay, atajos, notify, bandeja, mpris, camera, lens_puerto, scaler, ircam y "
+                      "plataforma. Ver docs/PORT-MAC.md")
+elseif (UNIX)
   set(PLAT src/linux)
+  set(PLAT_PLATAFORMA ${PLAT}/plataforma.cpp src/posix/plataforma.cpp)
+  set(PLAT_LENS ${PLAT}/lens_puerto.cpp src/posix/lens.cpp)
 else()
-  message(FATAL_ERROR "Solo esta hecha la plataforma de Linux (src/linux). Para esta hacen falta las implementaciones de "
-                      "wm, capture, overlay, atajos, notify, bandeja, mpris, camera, lens, scaler, ircam y plataforma: "
-                      "ver docs/PORT-WINDOWS.md")
+  message(FATAL_ERROR "Solo esta hecha la plataforma de Linux (src/linux y src/posix). Para esta hacen falta las "
+                      "implementaciones de wm, capture, overlay, atajos, notify, bandeja, mpris, camera, lens, scaler, "
+                      "ircam y plataforma: ver docs/PORT-WINDOWS.md")
 endif()
 file(READ "${CMAKE_SOURCE_DIR}/VERSION" ODYSSEYVK_VERSION_STRING)
 string(STRIP "${ODYSSEYVK_VERSION_STRING}" ODYSSEYVK_VERSION_STRING)
@@ -198,10 +206,10 @@ target_compile_options(reshadefx PRIVATE -w)
 add_executable(odysseyvk
   src/main.cpp
   src/profjuego.cpp
-  src/util.cpp ${PLAT}/plataforma.cpp
+  src/util.cpp ${PLAT_PLATAFORMA}
   src/ajuste.cpp
   src/sha3.c
-  ${PLAT}/lens.cpp
+  ${PLAT_LENS}
   ${PLAT}/scaler.cpp
   ${PLAT}/ircam.cpp
   src/calib.cpp
@@ -335,7 +343,7 @@ option(ODYSSEYVK_UI "Ventana de ajustes por Qt (proceso aparte, habla con el vis
 if(ODYSSEYVK_UI)
   find_package(Qt6 COMPONENTS Widgets QUIET)
   if(Qt6_FOUND)
-    add_executable(odysseyvk-ajustes src/ui_ajustes.cpp src/ajuste.cpp src/util.cpp ${PLAT}/plataforma.cpp ${PLAT}/camera.cpp)
+    add_executable(odysseyvk-ajustes src/ui_ajustes.cpp src/ajuste.cpp src/util.cpp ${PLAT_PLATAFORMA} ${PLAT}/camera.cpp)
     target_include_directories(odysseyvk-ajustes PRIVATE src)
     target_link_libraries(odysseyvk-ajustes PRIVATE Qt6::Widgets)
     add_dependencies(odysseyvk-ajustes odysseyvk)   # primero el visor: la ventana sin visor no tiene nada que manejar
@@ -378,7 +386,7 @@ install(TARGETS odysseyvk RUNTIME DESTINATION bin)
 # panel lo usa si esta junto a `odysseyvk`; si no, `odysseyvk ajustes`.
 if(WAYLAND_CLIENT_FOUND)
   add_executable(odysseyvk-panel src/panel_main.cpp src/panel_ajustes.cpp ${PLAT}/overlay.cpp src/vkui.cpp src/preferencias.cpp src/monitor.cpp
-                 src/integraciones.cpp src/mako.cpp ${PLAT}/wm.cpp src/ajuste.cpp src/idioma.cpp src/util.cpp ${PLAT}/plataforma.cpp ${PLAT}/atajos.cpp src/pngsave.cpp
+                 src/integraciones.cpp src/mako.cpp ${PLAT}/wm.cpp src/ajuste.cpp src/idioma.cpp src/util.cpp ${PLAT_PLATAFORMA} ${PLAT}/atajos.cpp src/pngsave.cpp
                  src/efectos.cpp
                  ${PROTO_GEN})
   add_dependencies(odysseyvk-panel fuentes)

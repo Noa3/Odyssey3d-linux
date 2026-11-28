@@ -99,7 +99,7 @@ Caben todas. La nota del Facetracking gasta 306 px y deja 498 px (completo) / 32
   no cambia nada. Solo la ruta Vulkan lo aplica.
 - **No cierra ni abre la sesión**, no cambia la pantalla, la red ni el formato del vídeo.
 - **Formatos estéreo del otro cliente** (los 16 modos de su `Docs/DirectStereo.md`) sin implementar.
-- **Corrección que aplica a los dos modos**: `src/linux/lens.cpp:203,209` manda `0x07` fijo donde iría el
+- **Corrección que aplica a los dos modos**: `src/posix/lens.cpp:180,186` manda `0x07` fijo donde iría el
   byte 14 del `SEChipID`; sigue pendiente.
 
 ## 7. Cómo se comprueba con la mano

@@ -1,6 +1,6 @@
 /* prueba_plataforma.cpp — lo que promete plataforma.h, con la implementacion de esta plataforma. Sirve igual para la de
    otra: es el contrato. No abre ninguna direccion (abrirDireccion es lanzarSuelto con el programa del sistema).
-   g++ -std=c++17 -O1 -Isrc tools/prueba_plataforma.cpp src/linux/plataforma.cpp -o /tmp/plataforma && /tmp/plataforma CARPETA */
+   g++ -std=c++17 -O1 -Isrc tools/prueba_plataforma.cpp src/linux/plataforma.cpp src/posix/plataforma.cpp -o /tmp/plataforma && /tmp/plataforma CARPETA */
 #include "plataforma.h"
 
 #include <chrono>

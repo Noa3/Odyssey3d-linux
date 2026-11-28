@@ -9,6 +9,7 @@ el escritorio y con los aparatos está separada y contada, para que un port sepa
 |---|---|---|
 | `src/*.h` de plataforma | Las interfaces: `wm.h`, `capture.h`, `overlay.h`, `atajos.h`, `notify.h`, `bandeja.h`, `mpris.h`, `camera.h`, `lens.h`, `scaler.h`, `ircam.h`, `plataforma.h` | Se quedan como están: son el contrato |
 | `src/linux/` | Sus implementaciones de Linux (12 ficheros) | Una carpeta hermana (`src/windows/`) con los mismos nombres |
+| `src/posix/` | Lo que Linux comparte con macOS: casi toda la lente y el lanzar programas ([PORT-MAC.md](PORT-MAC.md)) | No sirve en Windows: allí `lens` y `plataforma` van enteros |
 | El resto de `src/` | Código común | Parte no toca el sistema; parte todavía lo llama por su cuenta (abajo) |
 
 `CMakeLists.txt` elige la carpeta con `PLAT` y, fuera de Linux, se detiene diciendo qué implementaciones faltan.

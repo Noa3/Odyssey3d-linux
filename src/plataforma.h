@@ -2,8 +2,10 @@
    Rodolfo: «ve la viabilidad de portar a windows», «Sí, prepáralo». Es el primer paso: que el codigo comun deje de llamar
    al sistema por su cuenta. Aqui van las primitivas sueltas (procesos, direcciones, el propio ejecutable); las piezas
    grandes ya tenian su interfaz en src/ (wm.h, capture.h, overlay.h, atajos.h, notify.h, bandeja.h, mpris.h, camera.h,
-   lens.h, scaler.h, ircam.h) y su implementacion de Linux esta en src/linux. La de aqui: src/linux/plataforma.cpp.
-   Lo que aun llama al sistema desde el codigo comun esta contado en docs/PORT-WINDOWS.md: se ira pasando por aqui. */
+   lens.h, scaler.h, ircam.h) y su implementacion de Linux esta en src/linux. La de aqui: src/linux/plataforma.cpp y,
+   lo que es POSIX y sirve igual en macOS (lanzarSuelto), src/posix/plataforma.cpp.
+   Lo que aun llama al sistema desde el codigo comun esta contado en docs/PORT-WINDOWS.md (y lo de macOS, en
+   docs/PORT-MAC.md): se ira pasando por aqui. */
 #pragma once
 
 #include <string>

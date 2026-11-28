@@ -15,7 +15,8 @@ public:
   Lens() = default;
   ~Lens();
 
-  /* Devuelve la ruta del puerto (/dev/ttyACM0) buscándolo por VID/PID en sysfs. */
+  /* Devuelve la ruta del puerto (/dev/ttyACM0) buscándolo por VID/PID en sysfs. Es lo único de la lente que es de
+     cada plataforma (src/linux/lens_puerto.cpp); lo demás es POSIX (src/posix/lens.cpp). */
   static std::string findPort();
 
   bool open(const std::string &port);

@@ -50,6 +50,27 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## Hacia macOS: lo que comparte con Linux, aparte (v1.18)
+
+- Rodolfo: «tambien prepara para mac, te puedo dar acceso a un pc windows, pero para mac solo tendremos maquina virtual».
+- **Lo medido**: macOS es POSIX, así que parte de lo de Linux le sirve sin tocar. De `src/linux`, dos piezas eran casi
+  enteras POSIX: la lente (264 líneas, de las que solo dar con el puerto, 19, miraba `/sys`) y el lanzar un programa
+  suelto de `plataforma.h`. Las otras diez dependen de Wayland, PipeWire, D-Bus, V4L2 o SCSI de Linux.
+- **Lo hecho**, sin cambiar nada de lo que hace el programa:
+  - `src/posix/` con lo compartido: `lens.cpp` (abrir el puerto serie y el protocolo de la placa) y `plataforma.cpp`
+    (`lanzarSuelto`). En `src/linux` quedan `lens_puerto.cpp` (`Lens::findPort`) y el resto de `plataforma.cpp`;
+  - `CMakeLists.txt` distingue macOS y se detiene diciendo qué le sirve ya y qué le falta;
+  - `docs/PORT-MAC.md`: qué sería cada pieza en macOS y su dificultad, lo que el código común da por hecho y allí no
+    existe (contado), Vulkan sobre MoltenVK, los permisos, y dónde se puede probar cada cosa.
+- **Sobre probar en una máquina virtual** (buscado, no medido): un macOS invitado en un PC no tiene Metal salvo con un
+  proyecto de la comunidad sin probar, y sin Metal el visor no arranca; sirve para compilar y para las pruebas sin
+  tarjeta. La licencia de macOS solo permite virtualizarlo en ordenadores de Apple. Las máquinas de macOS de GitHub
+  Actions son Mac de verdad y gratis en un repositorio público: dan lo mismo (compilar y pruebas) sin ese problema.
+- **Probado**: compila sin avisos; todas las pruebas (`prueba_plataforma` con los dos ficheros); y `odysseyvk ctl lens
+  info` con esta compilación contra la placa de verdad: da con `/dev/ttyACM0` y lee sus datos (solo consulta).
+- **Lo que no está hecho**: nada de macOS (ni una línea, ni se puede compilar aquí). El scaler y la cámara de infrarrojos
+  en macOS son los dos puntos que nadie ha medido; puede que el 3D del monitor no se pueda encender desde un Mac.
+
 ## Hacia Windows: la parte de plataforma, separada (v1.18, primer paso)
 
 - Rodolfo: «ve la viabilidad de portar a windows», y a la propuesta de separar la parte de plataforma como primer paso:

@@ -1,3 +1,6 @@
+/* lens.cpp (POSIX) — el protocolo de la placa de la lente por su puerto serie: ver lens.h.
+   (v1.18) Rodolfo: «tambien prepara para mac». Abrir el puerto con termios y hablarle es igual en Linux y en macOS;
+   lo que cambia es dar con el: Lens::findPort esta en la carpeta de cada plataforma (src/linux/lens_puerto.cpp). */
 #include "lens.h"
 #include "sha3.h"
 #include "util.h"
@@ -6,7 +9,6 @@
 #include <array>
 #include <chrono>
 #include <cstring>
-#include <filesystem>
 #include <thread>
 
 #include <fcntl.h>
@@ -15,36 +17,11 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 
-namespace fs = std::filesystem;
-
-static const uint16_t FPC_VID = 0x354B;
-static const uint16_t FPC_PID = 0x0116;
-
 /* Constante fija del protocolo SR+AUTH (la misma para todos los aparatos de esta clase). */
 static const uint8_t AUTH_K16[16] = {0xdb, 0xa4, 0x44, 0xfb, 0x61, 0xc9, 0x06, 0xf2,
                                      0xe7, 0x4c, 0x45, 0xa0, 0xf9, 0xb3, 0x6d, 0x8d};
 
 Lens::~Lens() { close(); }
-
-std::string Lens::findPort() {
-  std::error_code ec;
-  fs::path base("/sys/class/tty");
-  if (!fs::is_directory(base, ec)) return {};
-  for (const auto &e : fs::directory_iterator(base, ec)) {
-    std::string name = e.path().filename().string();
-    if (name.rfind("ttyACM", 0) != 0) continue;
-    std::error_code ec2;
-    fs::path dev = fs::canonical(e.path() / "device", ec2);
-    for (int depth = 0; depth < 8 && dev != fs::path("/"); depth++, dev = dev.parent_path()) {
-      std::string vid, pid;
-      if (!readSmallFile((dev / "idVendor").string(), vid) || !readSmallFile((dev / "idProduct").string(), pid))
-        continue;
-      if (strLower(strTrim(vid)) == usbIdToHex(FPC_VID) && strLower(strTrim(pid)) == usbIdToHex(FPC_PID))
-        return "/dev/" + name;
-    }
-  }
-  return {};
-}
 
 bool Lens::open(const std::string &port) {
   port_ = port;
