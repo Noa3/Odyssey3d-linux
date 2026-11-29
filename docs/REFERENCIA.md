@@ -225,7 +225,13 @@ y se cambia solo. Decide con los primeros 3 s y, si sale normal, sigue mirando (
 dividido que empieza con un anuncio o con una entrada en 2D se cambia en cuanto llega la imagen dividida
 (una ventana clara, o dos seguidas); si el modo se cambia a mano, deja de mirar. Compara las dos mitades
 del cuadro —la imagen y su detalle fino, sin las bandas negras— y se midió con vídeos 3D lado a lado y
-normales de YouTube (las cifras, en `src/tipovideo.h` y en CAMBIOS.md). Las
+normales de YouTube (las cifras, en `src/tipovideo.h` y en CAMBIOS.md). Un dividido «completo» (cada imagen a
+su tamaño: un vídeo de 32:9, que a pantalla completa sale entre franjas negras) se reconoce por esas franjas
+a los 3 s y cada vista se agranda hasta llenar la pantalla a su proporción; antes salía el doble de ancha
+(un círculo, ovalado). `ODYSSEYVK_PROPORCION=0` lo deja como antes y un número de 1 a 2 lo pone a mano.
+Cuando el vídeo va al ritmo de una película (de 23 a 25,4 cuadros por segundo), en la pastilla sale el botón
+**Movie Mode**: puesto, el visor dibuja al ritmo de la película en vez de a cada refresco del monitor (y
+cuando mueves la cabeza, para que la trama siga a los ojos). Las
 aplicaciones marcadas como 2D y los juegos siguen su camino.
 
 La pastilla de arriba a la derecha, del alto de la barra de título del panel, se queda mientras dura el 3D: un botón

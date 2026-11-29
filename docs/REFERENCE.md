@@ -217,7 +217,13 @@ and switches by itself. It decides on the first 3 s and, if that says normal, ke
 a split video that starts with an ad or a 2D intro is switched as soon as the split picture arrives (one
 clear window, or two in a row); once the mode is changed by hand it stops looking. It compares the two
 halves of the frame — the picture and its fine detail, without the black bars — and was measured on
-side-by-side 3D and normal YouTube videos (figures in `src/tipovideo.h` and CAMBIOS.md). Apps marked as 2D and games keep their own way.
+side-by-side 3D and normal YouTube videos (figures in `src/tipovideo.h` and CAMBIOS.md). A "full" split video
+(each picture at its own size: a 32:9 video, which goes fullscreen between black bars) is recognised by those
+bars after 3 s and each view is enlarged to fill the screen at its true proportion; before, it came out twice
+as wide (a circle looked oval). `ODYSSEYVK_PROPORCION=0` leaves it as before and a number from 1 to 2 sets it
+by hand. When the video runs at a film's pace (23 to 25.4 frames per second) a **Movie Mode** button shows
+on the pill: with it on, the viewer draws at the film's pace instead of on every monitor refresh (and when you
+move your head, so the weave keeps following the eyes). Apps marked as 2D and games keep their own way.
 
 The pill in the top-right corner, as tall as the panel's title bar, stays while the 3D is on: a round power button
 (3D on/off), the **Neural | Performance** switch (depth with the network or from the image on the CPU, switched on

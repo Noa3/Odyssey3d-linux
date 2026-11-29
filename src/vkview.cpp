@@ -30,6 +30,9 @@
 #ifdef HAVE_ORT
 #include "depth.h"
 #include "tipovideo.h"   /* (v1.18) el tipo de video: ya no se mira una sola vez */
+#include "proporcion.h"  /* (v1.18) el dividido completo, a su proporcion */
+#include "recuadro.h"    /* (v1.18) la miniatura del reproductor al pasar por la barra de tiempos */
+#include "cadencia.h"    /* (v1.18) el ritmo del video: «Movie Mode» */
 #include "hoyos.h"
 #include <condition_variable>
 #endif
@@ -154,6 +157,7 @@ struct VkUi {
   bool convFuera = false;    /* el boton de video dividido de la pastilla: apagar, no alternar */
   int modoPedido = 0;        /* los botones de icono: 1 normal · 2 dividido · 3 dividido suavizado (0 = nada) */
   bool modoTocado = false;   /* (v1.18) el modo se eligio con un boton o una tecla: el detector del tipo de video ya no opina */
+  bool peli = false;         /* (v1.18) «Movie Mode»: el visor dibuja al ritmo de la pelicula (ver el bucle) */
   int preajustePedido = -1;  /* un preajuste del modo rendimiento (pastilla u orden `preajuste`): 0..2 */
   int focoPedido = 0;        /* el menu del chip «AI»: 1 = Auto, 2 = Manual (lo atiende el bucle) */
   /* el cursor de los juegos (rama experimental). Con un juego debajo, la pastilla puesta a mano le quita
@@ -248,6 +252,7 @@ static bool g_cantosFinos = true;   /* v0.89: el mapa va tal cual y el sombreado
 static double g_fpsVisto = 0.0, g_mapaMs = 0.0;   /* para el `estado`: lo ensena la pestana de rendimiento */
 /* (v1.16) y para la vista de depuracion del panel: los mapas hechos (de ahi, los mapas por segundo) y lo de la red sola */
 static long long g_mapasHechos = 0;
+static Cadencia g_cadencia;   /* (v1.18) el ritmo del video que llega: «Movie Mode» */
 static double g_redMs = 0.0;
 static std::string g_modeloEnUso;   /* el .onnx que tiene abierto el conversor, para los avisos */
 /* (v1.13) la profundidad de DLSS, para el `estado` (la ventana de ajustes) y el cuadrito junto a la pastilla: los
@@ -1165,6 +1170,14 @@ void applyHit(VkUi &ui, Hud::Hit hit) {
     case Hud::HitDepth:
     case Hud::HitPopout:
       ui.dragging = hit;
+      break;
+    case Hud::HitPeli:
+      /* (v1.18) «Movie Mode»: se pone o se quita; lo que hace esta en el bucle del visor, donde se dibuja */
+      ui.peli = !ui.peli;
+      ui.extraInfo = ui.peli ? idioma::tr("Movie Mode: el visor dibuja al ritmo de la película") : idioma::tr("Movie Mode quitado: el visor vuelve a su ritmo");
+      ui.extraHasta = glfwGetTime() + 5.0;
+      std::printf("[pelicula] Movie Mode %s\n", ui.peli ? "puesto: el visor dibuja al ritmo del video" : "quitado");
+      std::fflush(stdout);
       break;
     case Hud::HitModoRed:
       ui.modoRedPedido = st.rendimiento ? 2 : 1;   /* el interruptor Neural | Rendimiento pasa al otro extremo */
@@ -3432,6 +3445,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         if (tok == "dividido") hit = Hud::HitModoDividido, tiene = true;
         if (tok == "suave") hit = Hud::HitModoSuave, tiene = true;
         if (tok == "rayo") hit = Hud::HitRendimientoMenu, tiene = true;   /* el boton del rayo (rama experimental) */
+        if (tok == "peli") hit = Hud::HitPeli, tiene = true;   /* (v1.18) «Movie Mode» */
         if (tok == "modo") hit = Hud::HitModoRed, tiene = true;   /* (v1.12) el interruptor Neural | Rendimiento */
         float ax = 0, ay = 0, aw = 0, ah = 0;
         ui.hud.pillBounds(&ax, &ay, &aw, &ah);
@@ -4781,7 +4795,8 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         const int m0 = it == sc.end() ? 0 : std::atoi(it->second.c_str());
         const int m = m0 >= 2 && m0 <= 4 ? m0 : 2;
         const bool activa = ia != sc.end() ? ia->second == "si" : (m0 >= 2 && m0 <= 4);
-        const int quiere = activa && seguroNoJuego(ui) ? m : 0;
+        /* (v1.18) con «Movie Mode» no se genera ningun cuadro: el video, a sus 24, como la pelicula */
+        const int quiere = activa && seguroNoJuego(ui) && !ui.peli ? m : 0;
         if (quiere != fgVideoMult) {
           std::printf("[fg-video] %s\n", quiere ? ("x" + std::to_string(quiere)).c_str() : "apagada");
           std::fflush(stdout);
@@ -4822,6 +4837,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       tirFuenteUlt = tirTrabajo0;
       tirFuenteN++;
       cuentaFuente++;
+      g_cadencia.cuadro(now);   /* (v1.18) el ritmo del video: «Movie Mode» */
       if (ev.fase == EvalTarjeta::Midiendo) ev.fuente++;   /* (v1.18) la medida de la tarjeta de la red */
     }
 
@@ -4969,7 +4985,27 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       }();
       wv.setFranjaEntera(kFranjaEntera);
       static DetectorBarra detector;
+      /* (v1.18) y si el dividido es «completo» (cada imagen a su tamano, con franjas): proporcion.h.
+         ODYSSEYVK_PROPORCION=0 lo deja como antes; un numero de 1 a 2 lo pone a mano, sin mirar (2 = un 32:9) */
+      static DetectorProporcion proporcion;
+      static const float kProporcionFija = [] {
+        const char *e = entornoOdyssey("ODYSSEYVK_PROPORCION");
+        const double v = e ? std::atof(e) : 0.0;
+        return (float)((v >= 1.0 && v <= 2.0) ? v : 0.0);
+      }();
+      static const bool kProporcion = [] {
+        const char *e = entornoOdyssey("ODYSSEYVK_PROPORCION");
+        return kProporcionFija == 0.0f && !(e && (e[0] == '0' || e[0] == 'n' || e[0] == 'N'));
+      }();
       static std::vector<uint8_t> chica;
+      /* (v1.18) y el recuadro que el reproductor pinta encima de la barra (la miniatura al pasar por los tiempos):
+         recuadro.h. ODYSSEYVK_RECUADRO=0 lo deja como antes */
+      static DetectorRecuadro recuadro;
+      static bool habiaRecuadro = false;
+      static const bool kRecuadro = [] {
+        const char *e = entornoOdyssey("ODYSSEYVK_RECUADRO");
+        return !(e && (e[0] == '0' || e[0] == 'n' || e[0] == 'N'));
+      }();
       static int cuentaBarra = 0, guardados = 0;
       static double ultimoAnalisis = -1.0, ultimoGuardado = -1.0, parteDesde = -1.0;
       static bool barraFallo = false, avisoNoDividido = false, habiaBarra = false;
@@ -4987,6 +5023,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       const bool fuenteDividida = wv.mediaFuente() || (!ui.convInfo && !wv.converterOn());
       const bool dividido = kBarra && (st.weaveOn || wv.mediaFuente()) && !st.ask && fuenteDividida &&
                             !ui.tune.topBottom && opts.mapaFijo.empty();
+      if (dividido && kProporcionFija > 0.0f) wv.setProporcion(kProporcionFija);
       if (!dividido) {
         if (habiaBarra) {
           habiaBarra = false;
@@ -4994,11 +5031,19 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           std::fflush(stdout);
         }
         detector.olvidar();
+        if (proporcion.completo) {
+          std::printf("[proporcion] ya no es video dividido: cada vista vuelve a su tamano de siempre\n");
+          std::fflush(stdout);
+        }
+        proporcion.olvidar();
+        wv.setProporcion(0.0f);
+        recuadro.olvidar(), habiaRecuadro = false;
+        wv.setRecuadro(0.0f, 0.0f, 0.0f, 0.0f);
         cuentaBarra = 0;
         parteDesde = -1.0;
         wv.setFilas2D(0.0f, 0.0f);
       } else if (!barraFallo && wv.hasSource() &&
-                 ((newSource && ++cuentaBarra >= 6) || now - ultimoAnalisis >= 0.2)) {
+                 ((newSource && ++cuentaBarra >= (habiaRecuadro ? 2 : 6)) || now - ultimoAnalisis >= 0.2)) {
         /* (con `hasSource`: el reloj de 0,2 s no espera a un cuadro nuevo, y antes del primer cuadro
            no hay nada que bajar) */
         cuentaBarra = 0;
@@ -5008,8 +5053,43 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           const int lado = wv.converterSize();
           fallosBarra = 0;
           DetectorBarra::Medida med;
+          /* (v1.18) primero el recuadro del reproductor: se le dice a la trama y se borra de la copia, para que sus
+             filas no pasen por barra. Con el puesto se mira mas seguido (arriba): se mueve con el raton */
+          if (kRecuadro) {
+            const Recuadro rc = recuadro.analizar(chica.data(), lado);
+            if (rc.hay) {
+              /* un punto mas por cada lado, y por abajo sitio para la hora que lleva debajo */
+              const float m = 1.0f / (float)lado;
+              wv.setRecuadro(rc.x0 - m, rc.y0 - m, rc.x1 + m, rc.y1 + 0.032f);
+              Recuadro borrar = rc;
+              borrar.y1 += 0.032f;
+              DetectorRecuadro::limpiar(chica, lado, borrar);
+            } else {
+              wv.setRecuadro(0.0f, 0.0f, 0.0f, 0.0f);
+            }
+            if (rc.hay != habiaRecuadro) {
+              habiaRecuadro = rc.hay;
+              if (rc.hay)
+                std::printf("[recuadro] el reproductor pinto una miniatura sobre el video dividido (de %.1f a %.1f %% del ancho y de "
+                            "%.1f a %.1f %% del alto): se quita de las dos vistas y se pone tal cual\n",
+                            100.0 * rc.x0, 100.0 * rc.x1, 100.0 * rc.y0, 100.0 * rc.y1);
+              else
+                std::printf("[recuadro] se fue\n");
+              std::fflush(stdout);
+            }
+          }
           const Filas2D f = detector.analizar(chica.data(), lado, lado, now, &med);
           wv.setFilas2D(f.arriba, f.abajo);
+          if (kProporcion && proporcion.analizar(chica.data(), lado, fbH > 0 ? (float)fbW / (float)fbH : 16.0f / 9.0f, now)) {
+            wv.setProporcion(proporcion.cuanto);
+            if (proporcion.completo)
+              std::printf("[proporcion] video dividido completo (la imagen ocupa el %.0f %% del alto, entre franjas): cada vista se "
+                          "agranda %.2f veces para verse a su proporcion\n",
+                          100.0 * proporcion.altoPropuesto, proporcion.cuanto);
+            else
+              std::printf("[proporcion] las franjas se llenaron de imagen: cada vista vuelve a su tamano de siempre\n");
+            std::fflush(stdout);
+          }
           const bool hay = f.arriba > 0.0f || f.abajo > 0.0f;
           const bool cambio = hay != habiaBarra;
           if (cambio) {
@@ -6217,6 +6297,48 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         wv.setEye(puesto);
     }
 
+    /* (v1.18) «Movie Mode». Rodolfo: «Cuando detectes que un video va a 24 cuadros por segundo, significa que es una
+       pelicula. Quiero que automaticamente añadas al hub un boton que diga Movie Mode, para que [...] pongas todo el
+       visor a los 24 frames, igual que la pelicula».
+       El boton sale solo en la pastilla cuando el video lleva el ritmo de una pelicula (cadencia.h) y no es un juego.
+       Puesto, la generacion de cuadros de los videos se apaga (arriba, donde se mira su ajuste: con ella un video de 24
+       sale a 48, 72 o 96, que es justo lo contrario) y el visor deja de dibujar a cada refresco del monitor y dibuja cuando hay algo nuevo que ensenar: un
+       cuadro del video (24 por segundo), la pastilla a la vista o moviendose, o la
+       cabeza en otro sitio (la trama va con los ojos: si se mueven mas de medio milimetro se vuelve a tejer, que si no
+       el 3D se cruzaria al moverse). Y diez veces por segundo pase lo que pase. Con el simulador del haz (ShaderBeam),
+       que necesita todos los refrescos, no se toca nada */
+    bool dibujar = true;
+    {
+      Hud::State &sp = ui.hud.state();
+      if (g_cadencia.mirar(now)) {
+        std::printf("[pelicula] el video %s (%.2f cuadros por segundo, el %.0f %% a su paso)\n",
+                    g_cadencia.pelicula ? "va al ritmo de una pelicula: sale el boton Movie Mode" : "ya no va al ritmo de una pelicula", g_cadencia.fps,
+                    100.0 * g_cadencia.alPaso);
+        std::fflush(stdout);
+      }
+      sp.peliVisible = (g_cadencia.pelicula || ui.peli) && !sobreJuego(ui);
+      sp.peli = ui.peli;
+      static EyePose ojoDibujado{};
+      static double ultimoDibujo = -1.0;
+      static bool peliAntes = false;
+      if (ui.peli && !wv.hazPuesto()) {
+        const EyePose ojo = ui.ojoBase;
+        const bool cabeza = std::fabs(ojo.x - ojoDibujado.x) > 0.05 || std::fabs(ojo.y - ojoDibujado.y) > 0.05 || std::fabs(ojo.z - ojoDibujado.z) > 0.4;
+        /* (un mapa de profundidad nuevo no dibuja por su cuenta: sale con el siguiente cuadro del video, a lo sumo 42 ms
+           despues; MEDIDO en el compositor aparte con un video de 24: dibujando tambien con cada mapa salian 30 por
+           segundo, y sin eso, los 24) */
+        dibujar = newSource || cabeza || sp.overlayOn || ui.hud.animando() || ui.inputChanged || ui.modoPedido || !peliAntes || ultimoDibujo < 0.0 ||
+                  now - ultimoDibujo >= 0.10;
+      }
+      if (peliAntes != ui.peli) fgVideoMirado = -10.0;   /* que la generacion de cuadros de los videos se entere ya */
+      peliAntes = ui.peli;
+      if (dibujar) ojoDibujado = ui.ojoBase, ultimoDibujo = now;
+    }
+    if (!dibujar) {
+      /* nada nuevo: una vuelta corta sin dibujar (los cuadros del video, el raton y la camara se siguen mirando) */
+      std::this_thread::sleep_for(std::chrono::microseconds(1500));
+      continue;
+    }
     ultimoPresente = now;
     ui.inputChanged = false;
     const double tirPresenta0 = glfwGetTime();
@@ -6349,7 +6471,8 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     {
       /* cuadros que tardan mas de un refresco y medio: cada uno es un refresco perdido */
       const double ahoraM = glfwGetTime();
-      const bool lento = medUltimo > 0.0 && ahoraM - medUltimo > 1.5 / (hz > 0 ? (double)hz : 120.0);
+      /* (v1.18) con «Movie Mode» entre un cuadro y otro pasan varios refrescos a proposito: no son refrescos perdidos */
+      const bool lento = !ui.peli && medUltimo > 0.0 && ahoraM - medUltimo > 1.5 / (hz > 0 ? (double)hz : 120.0);
       if (lento) medLentos++;
       if (ev.fase == EvalTarjeta::Midiendo) ev.cuadros++, ev.lentos += lento ? 1 : 0;
       medUltimo = ahoraM;

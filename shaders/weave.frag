@@ -54,7 +54,10 @@ layout(set = 0, binding = 3) uniform WeaveParams {
                       w = 1 el mapa trae en .gba el color de la imagen que lo dio */
     vec4 tun11;    /* x = 1: las filas de la barra del reproductor se ensenan enteras y tal cual, como
                       de la v0.81 a la v0.89 (`barra_2d = entera`), en vez de la franja nueva (v0.90) ·
-                      y = 1: la vista de depuracion de la profundidad (v1.12, ver mas abajo) */
+                      y = 1: la vista de depuracion de la profundidad (v1.12, ver mas abajo) ·
+                      w (v1.18): el video dividido lado a lado es «completo» (cada imagen a su tamano, con franjas
+                      negras arriba y abajo): cuanto se agranda cada vista en vertical, de 1 a 2 (0 = medio, nada);
+                      ver aProporcion */
     vec4 tun12;    /* (v1.18) ShaderBeam, el simulador del haz de un CRT (ver haz() al final): x modo (0 apagado,
                       1 haz del CRT, 2 BFI simple) · y refrescos del panel por cada refresco del CRT (165/60 = 2,75;
                       puede no ser entero) · z donde va el haz en este refresco, de 0 a 1 · w ganancia contra
@@ -62,6 +65,9 @@ layout(set = 0, binding = 3) uniform WeaveParams {
     vec4 tun13;    /* x gamma del panel (2,2) · y direccion del barrido (0 ninguna, 1 de arriba abajo, 2 de abajo
                       arriba, 3 de izquierda a derecha, 4 de derecha a izquierda) · z = 1 en BFI simple: este
                       refresco va encendido */
+    vec4 tun14;    /* (v1.18) el recuadro que el reproductor pinto sobre el video dividido (la miniatura al pasar por
+                      la barra de tiempos; src/recuadro.h): x0, y0, x1, y1 en la ventana, de 0 a 1 y con la y desde
+                      arriba. Sin recuadro, x1 <= x0 */
 } P;
 
 layout(location = 0) in vec2 fuv;
@@ -72,18 +78,45 @@ layout(location = 0) out vec4 o;
    izquierda, estirada al ancho entero: asi el conversor de video normal le pone SU relieve, que nunca
    pasa del presupuesto de este panel, a un video cuyo relieve propio se sale (v0.83). El tope de la
    derecha evita que el filtro lineal traiga la primera columna de la otra imagen. */
+/* (v1.18) El video dividido «completo» (src/proporcion.h): cada mitad trae su imagen a su tamano, con franjas negras
+   arriba y abajo, y estirada al ancho entero queda el doble de ancha de lo que es. Aqui el punto `q` de la vista (0..1
+   en la pantalla) pasa al punto de la mitad que le toca con la imagen agrandada `s` veces en vertical (lo que hace
+   falta para quitar las franjas, hasta 2) y a `s`/2 del ancho (entera con s = 2; mas estrecha y con negro a los lados
+   si las franjas eran finas). false = cae fuera de la imagen: negro */
+/* (v1.18) El punto `w` de la ventana (y desde arriba) cae en el recuadro del reproductor (tun14) */
+bool enRecuadro(vec2 w)
+{
+    return P.tun14.z > P.tun14.x && w.x >= P.tun14.x && w.x <= P.tun14.z && w.y >= P.tun14.y && w.y <= P.tun14.w;
+}
+
+bool aProporcion(inout vec2 q)
+{
+    float s = P.tun11.w;
+    if (s < 1.0) return true;
+    q.y = 0.5 + (q.y - 0.5) / s;
+    q.x = 0.5 + (q.x - 0.5) * (2.0 / s);
+    return q.x >= 0.0 && q.x <= 1.0;
+}
+
 vec3 fuente(vec2 q)
 {
-    if (P.tun10.x == 1.0)
+    if (P.tun10.x == 1.0) {
+        if (!aProporcion(q)) return vec3(0.0);
         q.x = min(clamp(q.x, 0.0, 1.0) * 0.5, 0.5 - 0.5 / float(textureSize(uSrc, 0).x));
+        /* (v1.18) donde a la imagen izquierda le cayo encima el recuadro del reproductor, lo que ensena la derecha */
+        if (enRecuadro(vec2(q.x, P.tun3.z == 1.0 ? 1.0 - q.y : q.y))) q.x += 0.5;
+    }
     return texture(uSrc, q).rgb;
 }
 
 /* Una mitad del estéreo. fuv.y=0 es arriba de la pantalla. */
 vec3 srcHalf(vec2 uv, float which)
 {
+    if (P.tun3.y == 0.0 && !aProporcion(uv)) return vec3(0.0);   /* (v1.18) el dividido completo, a su proporcion */
     vec2 s = (P.tun3.y == 0.0) ? vec2(which + uv.x * 0.5, uv.y)     /* lado a lado: 0=izq, 0.5=der */
                                : vec2(uv.x, which + uv.y * 0.5);     /* arriba/abajo: 0=abajo, 0.5=arriba */
+    /* (v1.18) donde a esta mitad le cayo encima el recuadro del reproductor, lo que ensena la otra */
+    if (P.tun3.y == 0.0 && enRecuadro(s)) s.x += (s.x < 0.5) ? 0.5 : -0.5;
     if (P.tun3.z == 1.0)
         s.y = 1.0 - s.y;
     return texture(uSrc, s).rgb;
@@ -815,6 +848,7 @@ void tramar()
         vec3 plano = P.tun10.x == 1.0 ? fuente(q2) : texture(uSrc, q2).rgb;
         if (franja && P.tun10.x == 1.0)
             plano = P.tun11.x == 1.0 ? cuadroEntero(fuv) : mix(plano, franjaBarra(fuv, fundidoFranja), fundidoFranja);
+        if (P.tun10.x == 1.0 && enRecuadro(fuv)) plano = cuadroEntero(fuv);   /* (v1.18) el recuadro, tal cual y en su sitio */
         o = vec4(plano, 1.0);
         return;
     }
@@ -1019,6 +1053,12 @@ void tramar()
         R = mix(R, fb, fundidoFranja);
     }
     if (franja && P.tun11.x == 1.0) {       /* la franja de antes: el cuadro entero, sin tocar */
+        L = cuadroEntero(fuv);
+        R = L;
+    }
+    /* (v1.18) el recuadro del reproductor (la miniatura al pasar por la barra de tiempos): tal cual, en su sitio y
+       el mismo para los dos ojos. De las vistas ya se quito arriba (srcHalf y fuente) */
+    if (P.tun3.y == 0.0 && enRecuadro(fuv)) {
         L = cuadroEntero(fuv);
         R = L;
     }

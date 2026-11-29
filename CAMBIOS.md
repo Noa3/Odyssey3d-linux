@@ -50,6 +50,115 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## «Movie Mode»: el visor, al ritmo de la película (v1.18)
+
+- Rodolfo: «Cuando detectes que un video va a 24 cuadros por segundo, significa que es una película. Quiero que
+  automáticamente añadas al hub un botón que diga Movie Mode, para que [...] pongas todo el visor a los 24 frames,
+  igual que la película».
+- **Cómo se sabe que es una película** (`src/cadencia.h`). Lo que el visor sabe del vídeo es cuándo llega cada cuadro
+  nuevo de la captura, y no llegan a paso exacto: MEDIDO en el registro del servicio, con vídeos de YouTube la cuenta
+  por segundo baila (25,6 · 28,8 · 35,2 · 40,8 con el mismo vídeo). Así que no se cuentan los cuadros de un segundo:
+  de los últimos 5 s se toma lo que tarda de corriente uno en llegar, el que llega mucho antes es uno de más y el
+  que tarda el doble o el triple cuenta por dos o por tres. Película es de 23 a 25,4 cuadros por segundo (23,976, 24
+  y 25) con tres de cada cuatro cuadros a su paso, sostenido 3 s. `tools/prueba_cadencia.cpp` (llegadas de mentira al
+  refresco de 165, 119,88 y 59,94 Hz, con un 5 % de cuadros perdidos y otro 5 % de más): 23,976, 24 y 25 salen
+  película; 12, 29,97, 30, 50, 59,94 y 60, no; se pone a los 6,5 s y se quita a los 4,7 s de cambiar el vídeo.
+- **El botón**: «Movie Mode», en la pastilla del vídeo, a la izquierda de los botones del tipo de vídeo. Solo sale
+  mientras el vídeo va a ese ritmo (y no es un juego), o mientras está puesto, para poder quitarlo. Puesto, va relleno
+  del color de la pastilla.
+- **Lo que hace**: dos cosas. La generación de cuadros de los vídeos se apaga (Rodolfo, después: «Entonces si tiene
+  sentido que exista?, también quiero que me confirmes si el generador de cuadros si funciona»: en su `serve.conf` va
+  puesta en x4, y con ella una película de 24 sale a 96, que es justo lo contrario de «igual que la película»). Y el
+  visor deja de dibujar a cada refresco del monitor y dibuja cuando hay algo nuevo que enseñar: un
+  cuadro del vídeo, la pastilla a la vista o moviéndose, o la cabeza en otro sitio (la trama va con los ojos: si se
+  mueven más de medio milímetro se vuelve a tejer, que si no el 3D se cruzaría al moverse); y diez veces por segundo
+  pase lo que pase. Un mapa de profundidad nuevo no dibuja por su cuenta: sale con el siguiente cuadro del vídeo. Con
+  el simulador del haz (ShaderBeam), que necesita todos los refrescos, no cambia nada.
+- **MEDIDO en el compositor aparte** (un vídeo de 24 cuadros por segundo, pantalla de 60 Hz, sin cámara): sin tocar
+  nada, «[pelicula] el video va al ritmo de una pelicula: sale el boton Movie Mode (23,80 cuadros por segundo, el
+  100 % a su paso)» y el visor a 60; con Movie Mode, «[fg-video] apagada» y el visor a 24,0; con un vídeo de 60, ni
+  una línea. El botón, visto en el volcado de la pastilla. Y lo que gasta la tarjeta (la 4090, que lleva también el
+  escritorio; dos tandas alternadas de 12 s): 164 y 163 W con el visor de siempre (generando en x4 y dibujando a 60),
+  97 y 98 W con Movie Mode.
+- **La generación de cuadros de los vídeos, ¿funciona?** Sí arranca y genera, y en el uso de verdad se queda corta.
+  En el registro del servicio (28-nov, cuatro sesiones de YouTube en el navegador) abre siempre («MAKO FG … abierto en
+  la tarjeta 0: 3840x2160, x4») y en 25 medidas de 5 s enseña de media el 53-67 % de los generados que tocarían en
+  x4 (30 reales y 60 generados donde tocaban 90; la peor medida de cada sesión, del 38 al 47 %; y una sesión con 108
+  «reales» por segundo, el 13 %). En el compositor aparte, con un vídeo limpio de 24, da todo lo que deja su pantalla
+  de 60 Hz: 24 reales y 36 generados. Lo que cambia entre uno y otro es cómo llegan los cuadros (en el registro los
+  «reales» del mismo vídeo bailan de 20 a 42 por segundo): que sea eso lo que le quita generados es una hipótesis,
+  SIN MEDIR.
+- **Sin probar**: en la pantalla de verdad. Con la captura de un navegador los cuadros llegan como se dijo arriba (a
+  saltos): si el navegador repinta a su aire y no al del vídeo, el botón no saldrá. Lo de la cabeza (que al moverla
+  se dibuje de más) está escrito y no medido: en el compositor aparte no hay cámara. Y no se ha tocado el refresco
+  del monitor: a 165 Hz un cuadro de película dura 6 o 7 refrescos; el monitor tiene un modo de 119,88 Hz, que son 5
+  justos, y pasar a él en mitad de un vídeo hay que probarlo delante del monitor.
+
+## La miniatura del reproductor sobre un vídeo dividido, entera y en su sitio (v1.18)
+
+- Rodolfo: «la barra de reproducción que juntaste para que parezca una barra individual, al momento en el que haces
+  el desplazamiento entre los tiempos, el cuadro se ve mal, se ve como incorrecto. Puedes revisar si se puede hacer
+  algo».
+- **Qué pasaba.** Al pasar el ratón por la barra de tiempos (o al arrastrarla) YouTube enseña, encima de la barra y
+  donde está el ratón, una miniatura del vídeo con su hora. Cae en UNA de las dos mitades del cuadro y por encima de
+  las filas de la barra. REPRODUCIDO con dos capturas del reproductor pasadas por el visor: con la miniatura en la
+  mitad derecha, la franja de la barra se quedaba en el 10,9 % de abajo y la miniatura salía en la zona 3D, estirada
+  al doble y en un solo ojo; con ella en la izquierda, el detector de la barra tomaba sus filas por barra (el 26 % de
+  abajo en 2D) y de la miniatura solo se dibujaban los puntos claros, a trozos (los «mandos» de la franja son lo que
+  brilla y destaca, y una miniatura es una foto).
+- **El arreglo** (`src/recuadro.h`, `tun14` y `enRecuadro` en `weave.frag`): el visor encuentra ese recuadro y se lo
+  dice a la trama. Allí se quita de las dos vistas (donde una mitad lo lleva encima se pone lo que enseña la otra) y
+  se dibuja tal cual, en su sitio y el mismo para los dos ojos; vale para el dividido tal cual y para el suavizado. Y
+  antes de buscar las filas de la barra se borra de la copia, para que no pasen por barra (con las dos capturas la
+  franja queda en el 11,9 % y el 10,9 %). Con un recuadro puesto el cuadro se mira cada dos cuadros nuevos en vez de
+  cada seis: se mueve con el ratón. `ODYSSEYVK_RECUADRO=0` lo deja como antes.
+- **Cómo se encuentra** (a la tercera): por celdas de 6 x 6 de la copia chica, si las dos mitades casan ahí con algún
+  corrimiento; como la miniatura es un cuadro del vídeo, se prueban todos los recuadros de su forma justo encima de
+  la barra y se toma el más lleno de celdas que no casan y mejor rodeado de vídeo que sí casa; la mitad que lo lleva
+  es la que tiene canto claro en sus lados y la otra no, y cada borde se busca de fuera hacia dentro (una miniatura de
+  un vídeo dividido trae sus dos imágenes: por dentro tiene cantos más marcados que su borde). Antes se probó por
+  manchas de celdas que no casan (con vídeo de verdad la mancha se juntaba con lo que el vídeo saca de la pantalla) y
+  por parejas de cantos de pie (la propia miniatura está llena de ellos).
+- **Medido**: en las dos capturas la encuentra con ±1 % del ancho (23,4-36,9 % donde a ojo va de 23,8 a 36,5; 70,5-84,2
+  donde va de 71,2 a 83,7) y coge también el renglón de texto que lleva encima; en 76 cuadros divididos sin
+  reproductor, ningún recuadro. Una búsqueda cuesta 2,2 ms. `tools/prueba_recuadro.cpp` (miniatura en la izquierda, en
+  la derecha y a caballo del centro; la barra sola, el vídeo solo y un objeto con mucho relieve no pasan): todo bien.
+- **Sin probar**: en la pantalla, con el ratón moviéndose de verdad (las pruebas son con dos capturas quietas: entre
+  análisis el recuadro va hasta dos cuadros por detrás de la miniatura); la miniatura a pantalla completa de verdad
+  (las capturas son del reproductor llenando una ventana de 1920x1080, donde es un 12,5 % del ancho; se aceptan del 7
+  al 30 %); otros reproductores; los menús del reproductor (calidad, subtítulos), que siguen como estaban.
+
+## El vídeo dividido «completo», a su proporción: el círculo ya no sale ovalado (v1.18)
+
+- Rodolfo: «algunos videos, al momento en el que se convierten, el lado a lado se muestra simétrico. Por ejemplo, en
+  un círculo se ve completamente redondo, pero después de la conversión el círculo parece ovalado. ¿Hay algún motivo
+  o alguna corrección?».
+- **El motivo.** Hay dos maneras de guardar un vídeo lado a lado. En el «medio» (casi todo YouTube) las dos imágenes
+  van aplastadas a la mitad de ancho en un cuadro de 16:9, y la trama las devuelve a su forma al estirar cada mitad al
+  ancho de la pantalla. En el «completo» cada imagen va a su tamaño (dos de 1920x1080 hacen un vídeo de 32:9, que a
+  pantalla completa sale entre franjas negras): la trama lo trataba igual y cada imagen quedaba el doble de ancha de
+  lo que es. MEDIDO con un cuadro de prueba (un círculo en cada mitad) por el visor: en el completo el círculo salía
+  de 1202 x 601 puntos; en el medio, de 1202 x 1201.
+- **La corrección** (`src/proporcion.h`, `aProporcion` en `weave.frag`): el visor reconoce el completo por sus
+  franjas y agranda cada vista hasta llenar la pantalla a su proporción (el círculo: 1196 x 1196; con el dividido
+  suavizado, 1212 x 1196, que es el relieve del conversor). Las filas de la barra del reproductor no se agrandan:
+  siguen donde se pica. Las franjas se buscan con cuidado, porque una escena oscura o un rótulo sobre negro no lo son:
+  por fila se lleva la mayor parte encendida vista (con un olvido lento); la imagen se busca desde el centro hacia
+  fuera (filas con más de la mitad de sus puntos vistos encendidos); por fuera tiene que haber negro de verdad, igual
+  arriba que abajo; el ancho de la ventana entre el alto de la imagen tiene que pasar de 2,9 (un 16:9 partido en dos
+  da 3,56; el medio, de 1,78 a 2,76, como cualquier película); y todo igual durante 3 s. Se quita cuando las franjas
+  se llenan de imagen durante 1,5 s (otro vídeo). `ODYSSEYVK_PROPORCION=0` lo deja como antes; un número de 1 a 2 lo
+  pone a mano.
+- **Probado**: `tools/prueba_proporcion.cpp` (cuadros de mentira: completo de 32:9 y de película ancha, medio, medio
+  de película con franjas, rótulo sobre negro, escena oscura de borde irregular, franjas desiguales, el título y los
+  mandos del reproductor en las franjas, quitarse al llenarse): 13 comprobaciones, todo bien. Y en el visor
+  (compositor aparte) con cuadros reales de YouTube: un anime en 32:9 → «vídeo dividido completo (la imagen ocupa el
+  50 % del alto): cada vista se agranda 1,99 veces»; un medio con sus logos de entrada sobre negro y un tráiler en
+  medio → nada, como debe.
+- **Sin hacer / sin probar**: lo mismo para arriba y abajo (no hay ejemplos); un completo de 4:3 (dos de 4:3 dan
+  2,67, por debajo del corte: se queda como medio); el cambio se ve de golpe a los 3 s de ponerse el dividido; y en
+  la pantalla, con el 3D encendido y un navegador, no se ha visto.
+
 ## El vídeo dividido (SBS) ya no depende de sus tres primeros segundos (v1.18)
 
 - Rodolfo: «Analiza a fondo porque no se activa siempre en videos sbs 3d, en ocasiones falla», y después: «Si, lo que

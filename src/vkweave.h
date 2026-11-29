@@ -29,7 +29,7 @@
    v0.67: decimo vec4 (tun9, el paralaje de movimiento): 336 -> 352.
    v0.83: tun10 (video dividido suavizado): 352 -> 368. v0.90: tun11 (la franja de la barra): 368 -> 384.
    v1.18: tun12 y tun13 (ShaderBeam, haz.h): 384 -> 416. */
-constexpr size_t kUboBytes = 416;
+constexpr size_t kUboBytes = 432;
 
 class VkWeave {
 public:
@@ -92,6 +92,11 @@ public:
   void setFilas2D(float arriba, float abajo) { filasArriba_ = arriba, filasAbajo_ = abajo; }
   /* `barra_2d = entera`: esas filas, enteras y tal cual (la franja de la v0.81), sin la limpieza de la v0.90 */
   void setFranjaEntera(bool e) { franjaEntera_ = e; }
+  /* (v1.18) el video dividido «completo» (proporcion.h): cuanto se agranda cada vista en vertical, de 1 a 2 (0 = nada) */
+  void setProporcion(float cuanto) { proporcion_ = cuanto; }
+  /* (v1.18) el recuadro del reproductor sobre el video dividido (recuadro.h), en la ventana de 0 a 1; x1 <= x0 = no hay */
+  void setRecuadro(float x0, float y0, float x1, float y1) { recuadro_[0] = x0, recuadro_[1] = y0, recuadro_[2] = x1, recuadro_[3] = y1; }
+  float proporcion() const { return proporcion_; }
   /* Video dividido suavizado (v0.83): la fuente trae dos imagenes lado a lado y el conversor trabaja
      solo con la izquierda, estirada al ancho entero. Al cambiarlo hay que tirar el mapa de
      profundidad que hubiera (`dropDepthMap`): era de otra imagen. */
@@ -372,6 +377,8 @@ private:
   float sujeto_ = -1.0f;
   float filasArriba_ = 0.0f, filasAbajo_ = 0.0f;
   bool franjaEntera_ = false;
+  float proporcion_ = 0.0f;
+  float recuadro_[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   bool mediaFuente_ = false;
   bool cantosFinos_ = false;
   bool srcFlipY_ = false;

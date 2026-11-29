@@ -152,6 +152,9 @@ public:
     bool suavizado = true;
     /* el engranaje de la pastilla, que abre el panel de ajustes (solo lo pone el visor) */
     bool engranaje = false;
+    /* (v1.18) «Movie Mode»: el boton sale solo cuando el video va al ritmo de una pelicula (`peliVisible`, lo dice el
+       visor: cadencia.h) y `peli` dice si esta puesto (el visor dibuja al ritmo de la pelicula) */
+    bool peliVisible = false, peli = false;
     /* ---- el panel de ajustes flotante (v0.84) ---- */
     bool panel = false;
     int pestana = 0;
@@ -410,6 +413,7 @@ public:
     HitPanelRedimensionar, /* la esquina de abajo a la derecha: cambiar el tamano del panel (rama experimental) */
     HitPanelModoRed,      /* el interruptor AI | Rendimiento: `sub` 0 = AI (con la red), 1 = Rendimiento (sin red) */
     HitModoRed,           /* (v1.12) el mismo interruptor, en la pastilla del video: pasa al otro extremo en marcha */
+    HitPeli,              /* (v1.18) el boton «Movie Mode» de la pastilla */
     HitPanelPestana,   /* `sub` = cual */
     HitPanelTitulo,    /* la cabecera: arrastrandola se mueve el panel (v0.86) */
     HitPanelItem,      /* `item` = que fila; `sub` = que opcion (o 1 = el aspa de quitar); `frac` = deslizador */
@@ -702,6 +706,7 @@ private:
   Rect askPanel_, askSbs_, askTop_, askFlat_, askConv_, askDont_, askClose_, askAyuda_;
   Rect askActualizar_, askLuego_, askNoAvisar_;
   Rect chkRecordar_, btnNormal_, btnDividido_, btnSuave_, btnEngranaje_;
+  Rect btnPeli_;   /* (v1.18) «Movie Mode» */
   Rect p2dCerrar_, p2dEfectos_, p2dRend_, p2dFg_, p2dFgMenos_, p2dFgMas_;   /* (v1.18) la pastilla sin 3D */
   void dibujaPastilla2D(int vw, const float accent[3], const float ink[4], const float dim[4]);
   Rect btnPre_[3];   /* los preajustes del menu del rayo */

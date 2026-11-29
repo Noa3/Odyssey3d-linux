@@ -26,11 +26,12 @@ constexpr size_t kMaxHudVerts = 65536;
    y el octavo las capas por profundidad (cuanto se estira el fondo y cuanto el frente). */
 constexpr size_t kOffV2 = 0, kOffV3 = 64, kOffV4 = 128, kOffRes = 192, kOffTun1 = 208, kOffTun2 = 224,
                  kOffTun3 = 240, kOffTun4 = 256, kOffTun5 = 272, kOffTun6 = 288, kOffTun7 = 304,
-                 kOffTun8 = 320, kOffTun9 = 336, kOffTun10 = 352, kOffTun11 = 368, kOffTun12 = 384, kOffTun13 = 400;
+                 kOffTun8 = 320, kOffTun9 = 336, kOffTun10 = 352, kOffTun11 = 368, kOffTun12 = 384, kOffTun13 = 400,
+                 kOffTun14 = 416;
 /* kUboBytes esta declarado en vkweave.h para que el almacen en CPU use el mismo numero. Si se
    anade otro vec4 al sombreador, hay que subir kUboBytes de 16 en 16 Y anadir su kOff... aqui:
    este aviso salta en la compilacion si los desfases se salen del bloque. */
-static_assert(kOffTun13 + 16 == kUboBytes, "el ultimo bloque del UBO no cuadra con kUboBytes");
+static_assert(kOffTun14 + 16 == kUboBytes, "el ultimo bloque del UBO no cuadra con kUboBytes");
 
 /* esquinas del campo en el mismo orden que la ruta OpenGL: TL, TR, BL, BR */
 const double kNdc[4][2] = {{-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}, {1.0, 1.0}};
@@ -1042,8 +1043,9 @@ void VkWeave::fillUbo(uint8_t *dst) {
   t11[0] = franjaEntera_ ? 1.0f : 0.0f;
   t11[1] = verProfundidad_ ? 1.0f : 0.0f;   /* la vista de depuracion (v1.12) */
   t11[2] = verMezcla_;                      /* (v1.18) y cuanto de la imagen se ve sobre el mapa */
-  t11[3] = 0.0f;
+  t11[3] = proporcion_;                     /* (v1.18) el dividido completo, a su proporcion */
   hazAlUbo(dst);   /* (v1.18) ShaderBeam: tun12 y tun13 */
+  memcpy(dst + kOffTun14, recuadro_, sizeof recuadro_);   /* (v1.18) el recuadro del reproductor */
   /* Red de seguridad contra NaN y infinito. Un solo numero que no sea un numero dentro de los
      parametros vuelve loco al sombreador: `clamp`, `mix` y hasta la coordenada de una textura con
      NaN no estan definidos, y en la practica el resultado es una pantalla GRIS pareja (el neutro
@@ -1238,6 +1240,8 @@ bool VkWeave::frame(std::string *err) {
     firma.insert(firma.end(), pre + kOffRes, pre + kOffRes + 8);
     firma.insert(firma.end(), pre + kOffTun3, pre + kOffTun9);
     firma.insert(firma.end(), pre + kOffTun10, pre + kOffTun10 + 16);
+    firma.insert(firma.end(), pre + kOffTun11 + 12, pre + kOffTun11 + 16);   /* (v1.18) la proporcion del dividido */
+    firma.insert(firma.end(), pre + kOffTun14, pre + kOffTun14 + 16);        /* (v1.18) y el recuadro del reproductor */
     const uint64_t marcas[3] = {(uint64_t)(int64_t)useGen, mapaGen_, (uint64_t)(uintptr_t)fuenteGenerada_};
     firma.insert(firma.end(), (const uint8_t *)marcas, (const uint8_t *)marcas + sizeof marcas);
     static const bool kSiempre = entornoOdyssey("ODYSSEYVK_AFINAR_SIEMPRE") != nullptr;

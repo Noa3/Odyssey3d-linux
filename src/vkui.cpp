@@ -1625,6 +1625,7 @@ void Hud::begin(int w, int h, float altoLogico) {
      de teclas repartidos, que ahora caben en un renglon. Sigue RECTA, como la pidio Rodolfo. */
   chkRecordar_ = {-10.0f, -10.0f, 0.0f, 0.0f};
   btnEngranaje_ = {-10.0f, -10.0f, 0.0f, 0.0f};
+  btnPeli_ = {-10.0f, -10.0f, 0.0f, 0.0f};
   btnNormal_ = btnDividido_ = btnSuave_ = {-10.0f, -10.0f, 0.0f, 0.0f};
   for (Rect &b : btnPre_) b = {-10.0f, -10.0f, 0.0f, 0.0f};
   btnRayo_ = menuRend_ = btnFoco_ = btnAM_[0] = btnAM_[1] = {-10.0f, -10.0f, 0.0f, 0.0f};
@@ -1693,6 +1694,10 @@ void Hud::begin(int w, int h, float altoLogico) {
        herramienta»), en la pastilla con la red y en la de rendimiento; antes iban en el menu Relieve */
     const bool modosEnPastilla = (hubNormal || st_.rendimiento) && !leg && st_.modoVisible;
     if (modosEnPastilla) pw += 2.0f * 44.0f + 6.0f + 12.0f;
+    /* (v1.18) «Movie Mode», a la izquierda de esos botones (o del engranaje): solo con un video a ritmo de pelicula */
+    const char *nPeli = "Movie Mode";
+    const float anchoPeli = st_.peliVisible ? 14.0f + textWidth(nPeli, 13.0f) + 14.0f : 0.0f;
+    if (anchoPeli > 0.0f) pw += 12.0f + anchoPeli;
     /* las teclas, en un renglon. Si la pastilla sale angosta, la letra se achica en vez de salirse. */
     /* en el modo rendimiento las teclas de Profundidad y Salida no hacen nada: no salen */
     const std::string teclas =
@@ -1840,6 +1845,19 @@ void Hud::begin(int w, int h, float altoLogico) {
         }
       }
     };
+    /* ---- «Movie Mode» (v1.18): puesto, relleno del acento; quitado, una capsula como las demas ---- */
+    if (anchoPeli > 0.0f) {
+      float derP = st_.engranaje ? btnEngranaje_.x - 12.0f : x0 + pw - aire;
+      if (modosEnPastilla) derP -= 2.0f * 44.0f + 6.0f + 12.0f;
+      btnPeli_ = {derP - anchoPeli, y0 + (ph - 30.0f) * 0.5f, anchoPeli, 30.0f};
+      const bool hovP = btnPeli_.inside(mx_, my_);
+      const float rp = realce(clv(67), hovP), en = anima(clv(68), st_.peli ? 1.0f : 0.0f, 0.070f);
+      mask9(btnPeli_, 0, 4.0f, mezcla(canalMezcla(pal_.control, pal_.controlHov, 0, rp), accent[0], en),
+            mezcla(canalMezcla(pal_.control, pal_.controlHov, 1, rp), accent[1], en),
+            mezcla(canalMezcla(pal_.control, pal_.controlHov, 2, rp), accent[2], en), 1.0f);
+      text(nPeli, btnPeli_.x + 14.0f, btnPeli_.y + 6.5f, 13.0f, mezcla(ink[0], 0.08f, en), mezcla(ink[1], 0.09f, en), mezcla(ink[2], 0.11f, en),
+           st_.peli || hovP ? 1.0f : 0.90f);
+    }
     if (modosEnPastilla) {
       const float bw = 44.0f, bh = 32.0f, by = y0 + (ph - bh) * 0.5f;   /* del alto del encendido */
       const float derM = st_.engranaje ? btnEngranaje_.x - 12.0f : x0 + pw - aire;
@@ -4103,6 +4121,7 @@ Hud::Hit Hud::hit(float mxa, float mya) const {
   if (!st_.overlayOn) return HitNone;
   if (sw3D_.inside(mx, my)) return Hit3D;   /* el boton de encendido */
   if (pillModo_.w > 0.0f && pillModo_.inside(mx, my)) return HitModoRed;   /* Neural | Rendimiento, en marcha */
+  if (btnPeli_.w > 0.0f && btnPeli_.inside(mx, my)) return HitPeli;   /* (v1.18) «Movie Mode» */
   float pad = 10.0f;
   /* el modo rendimiento: el boton del rayo y, abierto, su menu (los preajustes y cuatro deslizadores) */
   if (st_.rendimiento) {
