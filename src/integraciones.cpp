@@ -329,7 +329,7 @@ const std::vector<std::string> &claves() {
   static const std::vector<std::string> k = {"odysseyvk", "mangohud",   "vkdaedalus", "neural_forge", "nf_offload", "juego_tarjeta", "vkbasalt", "mako",
                                              "otros",     "vkdaedalus_run", "comando", "gamescope",  "reescalado",
                                              "filtro",    "render",     "salida",     "escala",       "pantalla_completa",
-                                             "cursor",    "gs_otros",   "opciones"};
+                                             "cursor",    "gs_otros",   "opciones",   "hdr_gamescope", "hdr_juego"};
   return k;
 }
 
@@ -341,18 +341,24 @@ const Ajustes &deFabrica() {
                             {"vkdaedalus_run", "0"},  {"comando", ""},          {"gamescope", "0"},
                             {"reescalado", "0"},      {"filtro", "fsr"},        {"render", "2048x1536"},
                             {"salida", "3840x2160"},  {"escala", "stretch"},    {"pantalla_completa", "1"},
-                            {"cursor", "1"},          {"gs_otros", ""},         {"opciones", ""}};
+                            {"cursor", "1"},          {"gs_otros", ""},         {"opciones", ""},
+                            {"hdr_gamescope", "0"},   {"hdr_juego", "0"}};   /* (v1.18) el HDR: ver linea() */
   return a;
 }
 
 bool esInterruptor(const std::string &c) {
   return c == "odysseyvk" || c == "mangohud" || c == "vkdaedalus" || c == "neural_forge" || c == "nf_offload" || c == "vkbasalt" || c == "mako" ||
-         c == "vkdaedalus_run" || c == "gamescope" || c == "reescalado" || c == "pantalla_completa" || c == "cursor";
+         c == "vkdaedalus_run" || c == "gamescope" || c == "reescalado" || c == "pantalla_completa" || c == "cursor" ||
+         c == "hdr_gamescope" || c == "hdr_juego";
 }
 
 const std::vector<Resolucion> &resoluciones() {
+  /* (v1.18) y 6K y 8K (Rodolfo: «para Gamescope tambien añade resolucion 6K y 8K, porque creo que llegamos hasta 4K»):
+     de render son supermuestreo (el juego dibuja mas grande que la pantalla y gamescope lo baja); de salida, para una
+     pantalla que las tenga */
   static const std::vector<Resolucion> r = {{"HD", "1280x720"},   {"HD+", "1600x900"},  {"FHD", "1920x1080"},
-                                            {"QXGA", "2048x1536"}, {"QHD", "2560x1440"}, {"4K", "3840x2160"}};
+                                            {"QXGA", "2048x1536"}, {"QHD", "2560x1440"}, {"4K", "3840x2160"},
+                                            {"6K", "5760x3240"},   {"8K", "7680x4320"}};
   return r;
 }
 
@@ -471,6 +477,17 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
   };
   std::vector<std::string> partes;
   const bool gs = si("gamescope");
+  /* (v1.18) el HDR (Rodolfo: «añade el poder activar y apagar hdr con un boton, detecta en automatico si activas el de
+     gamescope o el del juego de acuerdo a lo que aplique, y que tambien se pueda desactivar o activar individualmente»).
+     Dos ajustes, `hdr_gamescope` y `hdr_juego`; el boton del panel pone o quita los dos, y aqui sale lo que toca:
+       - el de gamescope, solo dentro de gamescope: `--hdr-enabled`. Su ayuda lo dice: «needs Gamescope WSI layer enabled
+         for support from clients», asi que entonces el juego NO lleva DISABLE_GAMESCOPE_WSI=1 y, en su lugar, lleva
+         __NV_DISABLE_EXPLICIT_SYNC=1 (ver abajo, donde se ponen): vale con MAKO y con cualquier filtro;
+       - el del juego: PROTON_ENABLE_HDR=1 (el `proton` de GE-Proton11 pone con ella DXVK_HDR=1) y DXVK_HDR=1 para los
+         Proton que no la conocen. Fuera de gamescope, ademas, PROTON_ENABLE_WAYLAND=1: por X11 (Xwayland) no hay HDR,
+         el juego tiene que ir por Wayland.
+     Lo que «Otros parametros» ya diga de esas variables, manda */
+  const bool hdrGs = gs && si("hdr_gamescope");
   if (gs) {
     partes.push_back("gamescope");
     std::string w, h;
@@ -478,6 +495,7 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
     if (medida(val("salida"), w, h)) partes.insert(partes.end(), {"-W", w, "-H", h});
     if (!val("escala").empty()) partes.insert(partes.end(), {"-S", val("escala")});
     if (si("reescalado")) partes.insert(partes.end(), {"-F", val("filtro").empty() ? std::string("fsr") : val("filtro")});
+    if (hdrGs) partes.push_back("--hdr-enabled");
     if (si("pantalla_completa")) partes.push_back("-f");
     if (si("cursor")) partes.push_back("--force-grab-cursor");
     if (!val("gs_otros").empty()) partes.push_back(val("gs_otros"));
@@ -502,21 +520,43 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
        meta-capa (la 01) trae a MAKO encima de Neural Forge, que entonces pasaria su modelo por cada cuadro generado, el
        doble o el triple de trabajo en la misma tarjeta. Sin el contador, el cuadrito reparte los FPS con el multiplicador */
     if (std::strcmp(v.clave, "mako") == 0 && si("odysseyvk") && !si("neural_forge")) vars.push_back("ODYSSEYVK_CONTAR_MAKO=1");
-    /* (v1.18) MAKO dentro de gamescope va sin la capa WSI de gamescope (Rodolfo: «se rompio stray», «prioriza que se
-       mantenga corriendo gamescope a menos que no haya otra»). MEDIDO el 27 y el 28-nov con Stray (gamescope 3.17.0, MAKO
-       5.0.0): con las dos, al abrir MAKO su generador gamescope dice «timeline: SyncobjFdToHandle failed» y
-       «vkImportSemaphoreFdKHR failed» y se cae en su hilo xwm (gamescope + 0x1462d5), cuatro de cuatro, a los 14 s de
-       lanzar el juego. La misma orden con DISABLE_GAMESCOPE_WSI=1 (MAKO lo anuncia: «gamescope_wsi=isolated»): 50 s
-       dentro de gamescope a 160 fps, con MAKO abierto y el 3D encima. El juego presenta entonces por el Xwayland de
-       gamescope. Si las demas variables ya dicen algo de esa capa, manda eso */
-    if (std::strcmp(v.clave, "mako") == 0 && gs && val("otros").find("GAMESCOPE_WSI=") == std::string::npos)
-      vars.push_back("DISABLE_GAMESCOPE_WSI=1");
     /* (v1.18) el modelo de Neural Forge en la segunda tarjeta: la que trajo su linea o la de secundariaNf */
     if (std::strcmp(v.clave, "neural_forge") == 0 && si("nf_offload")) {
       Secundaria s;
       const std::string g = !strTrim(nfGpu).empty() ? strTrim(nfGpu) : (secundariaNf(s, val("juego_tarjeta")) ? s.valor() : std::string());
       if (!g.empty()) vars.push_back("NEURAL_FORGE_OFFLOAD_GPU=" + citar(g));
     }
+  }
+  /* (v1.18) dentro de gamescope el juego va sin la capa WSI de gamescope. Primero fue solo con MAKO (Rodolfo: «se rompio
+     stray», «prioriza que se mantenga corriendo gamescope a menos que no haya otra»). MEDIDO el 27 y el 28-nov con Stray
+     (gamescope 3.17.0, MAKO 5.0.0): con las dos, al abrir MAKO su generador gamescope dice «timeline: SyncobjFdToHandle
+     failed» y «vkImportSemaphoreFdKHR failed» y se cae en su hilo xwm (gamescope + 0x1462d5), cuatro de cuatro, a los 14 s
+     de lanzar el juego. La misma orden con DISABLE_GAMESCOPE_WSI=1 (MAKO lo anuncia: «gamescope_wsi=isolated»): 50 s
+     dentro de gamescope a 160 fps, con MAKO abierto y el 3D encima. Otra vez el 29-nov: 75 s con ella, caida a los 13 s
+     sin ella. El juego presenta entonces por el Xwayland de gamescope.
+     Y desde el 29-nov, con gamescope siempre (Rodolfo: «Esa linea prevendria errores en varios juegos no?, mejor hazla
+     default»). MEDIDO ese dia: la misma caida, sin MAKO, con `vkcube` dentro de gamescope con -F fsr o -F nis (cuatro de
+     cuatro; con la variable, ninguna de seis). Con Raji (Proton, DXVK) gamescope aguanto sin ella con FSR, NIS y lineal,
+     y tambien con ella: no se sabe de antemano que juego cae, y con ella no se ha caido ninguno.
+     Si las demas variables ya dicen algo de esa capa (ENABLE_GAMESCOPE_WSI=1, DISABLE_GAMESCOPE_WSI=0), manda eso.
+     Con el HDR de gamescope, que necesita esa capa, lo que se quita es la causa de la caida (Rodolfo: «halla la forma de
+     que el boton active y desactive sin importar el escalador en uso, o la falta de el»): la sincronizacion explicita
+     del controlador de NVIDIA entre el juego y gamescope («wlserver: Using explicit sync when available», y el error es
+     de `timeline`). MEDIDO el 29-nov (NVIDIA 620.73, gamescope 3.17.0) con __NV_DISABLE_EXPLICIT_SYNC=1 en el juego y
+     la capa WSI puesta: `vkcube` con -F fsr y -F nis, tres de tres aguantan (sin ella, caida al instante); Stray con
+     MAKO, -F fsr y --hdr-enabled, 80 s sin un error, con MAKO generando en HDR10 («gamescope_wsi=allowed;
+     hdr_exposure=allowed», «encoding=hdr10-pq-packed»), donde sin ella se caia a los 13 s. La variable es del
+     controlador de NVIDIA: los demas no la miran */
+  if (hdrGs) {
+    if ((" " + val("otros")).find(" __NV_DISABLE_EXPLICIT_SYNC=") == std::string::npos) vars.push_back("__NV_DISABLE_EXPLICIT_SYNC=1");
+  } else if (gs && val("otros").find("GAMESCOPE_WSI=") == std::string::npos) {
+    vars.push_back("DISABLE_GAMESCOPE_WSI=1");
+  }
+  if (si("hdr_juego")) {
+    auto falta = [&](const char *n) { return (" " + val("otros")).find(std::string(" ") + n + "=") == std::string::npos; };
+    if (!gs && falta("PROTON_ENABLE_WAYLAND")) vars.push_back("PROTON_ENABLE_WAYLAND=1");
+    if (falta("PROTON_ENABLE_HDR")) vars.push_back("PROTON_ENABLE_HDR=1");
+    if (falta("DXVK_HDR")) vars.push_back("DXVK_HDR=1");
   }
   /* (v1.18) el juego en otra tarjeta que la del monitor 3D (ver tarjetasParaJuego) */
   if (const std::string pj = val("juego_tarjeta"); !pj.empty())
@@ -553,6 +593,7 @@ bool leerLinea(const std::string &lin, Leida &l) {
   for (const Variable &v : kVariables) a[v.clave] = "0";
   a["nf_offload"] = "0", a["juego_tarjeta"] = "";
   a["otros"] = "", a["vkdaedalus_run"] = "0", a["comando"] = "", a["gamescope"] = "0", a["opciones"] = "";
+  a["hdr_juego"] = "0";   /* (v1.18) el de gamescope no: fuera de gamescope la linea no dice nada de el */
   if (t.empty()) return true;
   auto crudoDe = [&](const Pieza &p) { return lin.substr(p.ini, p.fin - p.ini); };
   auto crudo = [&](size_t de, size_t a0) {
@@ -572,11 +613,13 @@ bool leerLinea(const std::string &lin, Leida &l) {
   const size_t c = (size_t)cmd;
   a["opciones"] = crudo(c + 1, t.size());
   size_t i = 0;
+  bool gsHdr = false;   /* (v1.18) gamescope trae --hdr-enabled */
   if (c > 0 && nombreBase(t[0].texto) == "gamescope") {
     a["gamescope"] = "1", a["reescalado"] = "0", a["pantalla_completa"] = "0", a["cursor"] = "0";
     std::string w, h, W, H, escala, filtro;
     std::vector<std::string> otros;
     bool fin = false;
+    gsHdr = false;
     i = 1;
     while (i < c) {
       const std::string &x = t[i].texto;
@@ -608,6 +651,7 @@ bool leerLinea(const std::string &lin, Leida &l) {
         continue;
       if (x == "-f" || x == "--fullscreen") a["pantalla_completa"] = "1";
       else if (x == "--force-grab-cursor") a["cursor"] = "1";
+      else if (x == "--hdr-enabled") gsHdr = true;   /* (v1.18) */
       else if (x == "-U") filtro = "fsr";   /* los de antes del -F */
       else if (x == "-Y") filtro = "nis";
       else otros.push_back(crudoDe(t[i]));
@@ -639,6 +683,8 @@ bool leerLinea(const std::string &lin, Leida &l) {
   std::vector<std::string> otrosVars;
   std::string exe, gpu, host;
   bool contar = false, sinWsi = false;
+  bool hdrVar = false, dxvkHdr = false, wayland = false;   /* (v1.18) las del HDR del juego: se reparten al acabar */
+  bool sinSync = false;                                    /* (v1.18) __NV_DISABLE_EXPLICIT_SYNC=1: con el HDR de gamescope */
   for (; r < c && esAsignacion(t[r].texto); r++) {
     const std::string &x = t[r].texto;
     const size_t ig = x.find('=');
@@ -666,6 +712,10 @@ bool leerLinea(const std::string &lin, Leida &l) {
       sinWsi = true;
       nuestra = true;
     }
+    if (!nuestra && valor == "1" && nombre == "PROTON_ENABLE_HDR" && !hdrVar) hdrVar = nuestra = true;   /* (v1.18) */
+    if (!nuestra && valor == "1" && nombre == "DXVK_HDR" && !dxvkHdr) dxvkHdr = nuestra = true;
+    if (!nuestra && valor == "1" && nombre == "PROTON_ENABLE_WAYLAND" && !wayland) wayland = nuestra = true;
+    if (!nuestra && valor == "1" && nombre == "__NV_DISABLE_EXPLICIT_SYNC" && !sinSync) sinSync = nuestra = true;
     if (!nuestra && nombre == "MAKO_FG_HOST" && host.empty() && !valor.empty()) {   /* (v1.18) */
       host = valor;
       nuestra = true;
@@ -699,13 +749,25 @@ bool leerLinea(const std::string &lin, Leida &l) {
   /* ODYSSEYVK_CONTAR_MAKO=1 sale de ODYSSEYVK=1 con ENABLE_MAKO=1 (y sin Neural Forge): sin los dos, se queda con las demas.
      Con los dos y Neural Forge se quita: lo puso OdysseyVK antes de la regla de Neural Forge */
   if (contar && (a["mako"] != "1" || a["odysseyvk"] != "1")) otrosVars.push_back("ODYSSEYVK_CONTAR_MAKO=1");
-  /* (v1.18) DISABLE_GAMESCOPE_WSI=1 sale de gamescope con ENABLE_MAKO=1 (linea() la pone): sin los dos, se queda con las
-     demas. Y la linea que lleva los dos sin ella es la que tumba gamescope: `faltaWsi`, para que se reescriba */
-  const bool makoEnGamescope = a["mako"] == "1" && a["gamescope"] == "1";
-  if (sinWsi && !makoEnGamescope) otrosVars.push_back("DISABLE_GAMESCOPE_WSI=1");
-  l.faltaWsi = makoEnGamescope && !sinWsi;
-  for (const std::string &o : otrosVars)
-    if (o.find("GAMESCOPE_WSI=") != std::string::npos) l.faltaWsi = false;   /* puesta a mano: manda eso */
+  /* (v1.18) DISABLE_GAMESCOPE_WSI=1 sale de gamescope (linea() la pone; antes del 29-nov, solo con ENABLE_MAKO=1): sin
+     gamescope, se queda con las demas. Y la linea que lleva gamescope sin ella es la que se puede caer: `faltaWsi`, para
+     que se reescriba */
+  const bool enGamescope = a["gamescope"] == "1";
+  /* (v1.18) el HDR. El del juego se ve en cualquier linea: es PROTON_ENABLE_HDR=1, y con ella son nuestras DXVK_HDR=1 y,
+     fuera de gamescope, PROTON_ENABLE_WAYLAND=1 (sueltas, se quedan con las demas). El de gamescope solo se ve dentro de
+     gamescope: fuera no se dice nada de el y se queda como estaba. Con el va __NV_DISABLE_EXPLICIT_SYNC=1 en vez de
+     DISABLE_GAMESCOPE_WSI=1 (ver linea()): la que no toca se queda con las demas, y la linea con gamescope que no lleva
+     la suya es la que se puede caer (`faltaWsi`) */
+  a["hdr_juego"] = hdrVar ? "1" : "0";
+  if (dxvkHdr && !hdrVar) otrosVars.push_back("DXVK_HDR=1");
+  if (wayland && !(hdrVar && !enGamescope)) otrosVars.push_back("PROTON_ENABLE_WAYLAND=1");
+  if (enGamescope) a["hdr_gamescope"] = gsHdr ? "1" : "0";
+  const bool hdrGs = enGamescope && gsHdr;   /* como en linea(): entonces va con la capa WSI */
+  if (sinWsi && (!enGamescope || hdrGs)) otrosVars.push_back("DISABLE_GAMESCOPE_WSI=1");
+  if (sinSync && !hdrGs) otrosVars.push_back("__NV_DISABLE_EXPLICIT_SYNC=1");
+  l.faltaWsi = enGamescope && (hdrGs ? !sinSync : !sinWsi);
+  for (const std::string &o : otrosVars)   /* puesta a mano: manda eso */
+    if (o.find(hdrGs ? "__NV_DISABLE_EXPLICIT_SYNC=" : "GAMESCOPE_WSI=") != std::string::npos) l.faltaWsi = false;
   a["otros"] = unir(otrosVars);
   /* (v1.18) la envoltura de Neural Forge: sale de NEURAL_FORGE_ENABLE=1 (linea() la pone), no es un comando propio */
   if (r + 1 < c && nombreBase(t[r].texto) == "odysseyvk" && t[r + 1].texto == "juego") r += 2;
@@ -1227,7 +1289,7 @@ std::map<std::string, std::string> porEscribir(const Estado &e, const std::vecto
        (aunque la de Steam este en otro orden o lleve `env` de mas) */
     Ajustes comoEsta = efectivo(e, "");
     for (const auto &[k, v] : l.ajustes) comoEsta[k] = v;
-    /* (v1.18) salvo la que lleva MAKO dentro de gamescope sin DISABLE_GAMESCOPE_WSI=1: dice lo mismo que la que se
+    /* (v1.18) salvo la que lleva gamescope sin DISABLE_GAMESCOPE_WSI=1: dice lo mismo que la que se
        quiere, pero es la que tumba gamescope, y hay que escribirla con la variable */
     if (!l.faltaWsi && linea(comoEsta, l.nfExe, l.nfGpu) == quiero) continue;
     if (strTrim(cur) == quiero) continue;
@@ -1406,7 +1468,7 @@ bool instalado(const std::string &clave) {
     const std::vector<std::string> vars = variablesDeCapas();
     for (const Variable &v : kVariables) hay[v.clave] = std::find(vars.begin(), vars.end(), v.nombre) != vars.end();
     hay["vkdaedalus_run"] = hayComando("vkdaedalus-run");
-    hay["gamescope"] = hay["reescalado"] = hayComando("gamescope");
+    hay["gamescope"] = hay["reescalado"] = hay["hdr_gamescope"] = hayComando("gamescope");
     Secundaria s;
     hay["nf_offload"] = hay["neural_forge"] && secundariaNf(s);   /* (v1.18) la capa de Neural Forge y una segunda NVIDIA */
   }

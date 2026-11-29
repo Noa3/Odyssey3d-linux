@@ -73,6 +73,12 @@ public:
   /* (v1.18) pedirle al compositor que desenfoque lo de detras del panel a pantalla completa (de fabrica, si); `no` lo
      quita: el ajuste `desenfoque` de serve.conf */
   void desenfoque(bool si);
+  /* (v1.18) la aparicion del panel hecha por el compositor (ver overlay.cpp): `puedeAparecerSola`, si este compositor
+     sabe (viewport y opacidad por superficie); `aparicion(a)`, de 0 a 1, mueve y funde el lienzo ya pintado sin
+     repintarlo. Falso si no se pudo: entonces vale lo de antes (State::aparicion y repintar) */
+  bool puedeAparecerSola() const;
+  bool lienzoPuesto() const;   /* el compositor ya tiene un cuadro entero del panel */
+  bool aparicion(float a);
   bool takeGolpe(Golpe &g);
   /* El teclado (v1.09): con `tomarTeclado(true)` la capa se queda con todo el teclado mientras este
      puesta (el juego o el video de debajo no reciben teclas). `takeTecla` da cada combinacion

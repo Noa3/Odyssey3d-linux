@@ -1287,7 +1287,8 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
       filas.push_back(f);
     }
   if (filas.empty()) return;
-  const std::string titulo = dlss ? std::string("DLSS")
+  /* (v1.18) «Nativa»: la profundidad del propio juego (su bufer, o la que le da a DLSS). Antes decia «DLSS» */
+  const std::string titulo = dlss ? std::string(idioma::tr("Nativa"))
                              : (st_.fpsModo == 0 && cuenta ? std::string("MAKO")
                                                            : std::string(idioma::tr(st_.fpsModo == 2 ? "Modelo de serie" : "Monitor")));
   const float tamR = 12.0f, tamN = 14.0f, tamF = 10.5f, borde = 14.0f, hueco = 10.0f;
@@ -2924,7 +2925,8 @@ void Hud::dibujaPanel(int vw, int vh) {
   const float corr = anima(clv(5, (uint64_t)st_.pestana), st_.corrida, 0.055f, 320.0f);
   /* y al cambiar de pestana el contenido entra: sube diez puntos y se hace opaco. El recorte baja con el, para que lo
      que se ve siga siendo la caja del cuerpo */
-  const float entra = anima(clv(4, (uint64_t)st_.pestana), 1.0f, 0.075f, 1.0f, 0.0f);
+  /* (al abrirse el panel no: ya aparece entero, y la entrada del contenido obligaria a repintarlo en cada cuadro) */
+  const float entra = anima(clv(4, (uint64_t)st_.pestana), 1.0f, 0.075f, 1.0f, st_.aparicion < 1.0f || st_.apareceSola ? 1.0f : 0.0f);
   const float alfaAntes = alfaGlobal_, desplazAntes = desplazY_, subeEntra = (1.0f - entra) * (1.0f - entra) * 10.0f;
   alfaGlobal_ *= entra;
   desplazY_ += subeEntra;

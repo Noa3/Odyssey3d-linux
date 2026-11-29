@@ -92,7 +92,7 @@ struct Leida {
   Ajustes ajustes;
   std::string nfExe;
   std::string nfGpu;   /* (v1.18) el NEURAL_FORGE_OFFLOAD_GPU de la linea si no es el de secundariaNf (vacio: el nuestro) */
-  bool faltaWsi = false;   /* (v1.18) lleva gamescope y ENABLE_MAKO=1 sin DISABLE_GAMESCOPE_WSI=1: asi gamescope se cae */
+  bool faltaWsi = false;   /* (v1.18) lleva gamescope sin DISABLE_GAMESCOPE_WSI=1 (o, con su HDR, sin __NV_DISABLE_EXPLICIT_SYNC=1): asi se puede caer */
 };
 bool leerLinea(const std::string &linea, Leida &l);
 

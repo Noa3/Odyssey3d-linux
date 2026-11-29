@@ -1327,7 +1327,7 @@ bool DepthNet::estimate(const uint8_t *rgba, int w, int h, std::vector<uint8_t> 
     usandoJuego_.store(delJuego);
     if (delJuego)
       std::printf("[red] la profundidad del juego (%s, %s) en lugar de %s\n",
-                  juego_->porUso() ? "su bufer mas usado, sin DLSS" : "la de DLSS", juego_->descripcion().c_str(),
+                  juego_->porUso() ? "la nativa: su bufer mas usado, sin DLSS" : "la que le da a DLSS", juego_->descripcion().c_str(),
                   sinRed_ ? "la de la imagen (modo rendimiento)" : "la red");
     else
       std::printf("[red] sin profundidad del juego: vuelve %s\n", sinRed_ ? "la profundidad sin red" : "la red");

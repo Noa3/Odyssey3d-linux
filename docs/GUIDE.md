@@ -113,7 +113,7 @@ The panel's **Integrations** tab builds each game's Steam launch options from pi
 the layer variables (`ODYSSEYVK=1`, `MANGOHUD=1`, `ENABLE_VKDAEDALUS=1`, `NEURAL_FORGE_ENABLE=1`, `ENABLE_VKBASALT=1`,
 shown without `=1` while off), other variables, `vkdaedalus-run` and a custom command before `%command%`, game options
 after it, and gamescope (render and output resolution by abbreviation, `-S stretch|fit`, `-f`,
-`--force-grab-cursor`, and upscaling with FSR or NIS, which turns gamescope on). Since 1.16 the Games tab's footer
+`--force-grab-cursor`), and upscaling: "Upscale with" chooses nothing, gamescope (FSR or NIS, which turns gamescope on) or, since 1.18 and per game, MAKO (`scaling_*` in the game's `[[profile]]` of MAKO's `conf.toml`, with `ENABLE_MAKO=1`). Since 1.18 games inside gamescope get `DISABLE_GAMESCOPE_WSI=1`, and an HDR button adds what applies: `--hdr-enabled` to gamescope (then with `__NV_DISABLE_EXPLICIT_SYNC=1` instead of that variable) and `PROTON_ENABLE_HDR=1 DXVK_HDR=1` to the game, plus `PROTON_ENABLE_WAYLAND=1` when there is no gamescope. Since 1.16 the Games tab's footer
 has a box for `ODYSSEYVK=1` in all games (DLSS depth; its reminder shows on hover, next to how many games have it
 their own way): it changes only the all-games value. A game with `ODYSSEYVK=1` of its own follows it; a game where it
 was removed (`odysseyvk = 0` in its section) keeps it removed either way. The result follows this format:

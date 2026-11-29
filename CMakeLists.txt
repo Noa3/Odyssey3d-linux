@@ -144,6 +144,16 @@ if(WAYLAND_CLIENT_FOUND)
       list(APPEND PROTO_PROTOCOLS ext-background-effect-v1)
       add_compile_definitions(HAVE_EXT_FONDO=1)
     endif()
+    # (v1.18) la opacidad de una superficie, puesta por el compositor (alpha-modifier-v1): el panel se abre con un solo
+    # pintado y es el compositor quien lo funde (y, con el viewport, quien lo baja)
+    find_file(ALFA_MOD_XML NAMES alpha-modifier-v1.xml
+              PATHS /usr/share/wayland-protocols/staging/alpha-modifier
+                    /usr/local/share/wayland-protocols/staging/alpha-modifier)
+    if(ALFA_MOD_XML)
+      set(PROTO_XML_alpha-modifier-v1 ${ALFA_MOD_XML})
+      list(APPEND PROTO_PROTOCOLS alpha-modifier-v1)
+      add_compile_definitions(HAVE_ALFA_MOD=1)
+    endif()
     # wlr-layer-shell no esta en el paquete wayland-protocols: lo llevamos nosotros
     # (la copia es la de swaybg, MIT; ver protocols/LEEME.txt).
     set(PROTO_XML_wlr-layer-shell-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)

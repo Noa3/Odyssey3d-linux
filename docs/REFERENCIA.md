@@ -381,7 +381,7 @@ pide tu clave), reinicia el servicio y reabre el vídeo o juego que estaba en 3D
 | `vrr_en_3d = si` | dejar la frecuencia variable (VRR) durante el 3D; de fábrica se apaga mientras dura el 3D (con ella puesta, los juegos por debajo del refresco daban tirones) |
 | `atajo_3d = Ctrl+Shift+1` | un atajo (los escribe el panel): `atajo_profundidad_menos`, `atajo_profundidad_mas`, `atajo_salida_menos`, `atajo_salida_mas`, `atajo_pastilla_menos`, `atajo_pastilla_mas`, `atajo_pastilla` |
 | `barra_tareas = no` / `bandeja = no` | quitar OdysseyVK de la barra de tareas / de la bandeja |
-| `desenfoque = no` | sin desenfocar lo que hay detrás del panel de ajustes (lo hace el compositor, si tiene `ext-background-effect-v1`: el KWin de Plasma 6.8 lo trae) |
+| `desenfoque = no` \| `siempre` | `no`: sin desenfocar lo que hay detrás del panel de ajustes; `siempre`: también sobre un juego o sobre el 3D (de fábrica solo en el escritorio, porque sobre un juego le quita cuadros). Lo hace el compositor, si tiene `ext-background-effect-v1` (el KWin de Plasma 6.8 lo trae) |
 | `animaciones = no` | la interfaz sin animaciones: nada de transiciones ni de carátulas que se inclinan hacia el ratón (Ajustes → Programa → «Animaciones de la interfaz») |
 | `actualizaciones = no` / `actualizar_auto = si` | sin tarjeta de actualización / instalar solo |
 | `actualizaciones_cada = 6` | horas entre miradas a este repositorio |
@@ -421,6 +421,13 @@ aplican al momento; al pasar el ratón por cada uno se ve qué cambia. En este m
 variable queda como la tenga el escritorio.
 
 ## Profundidad exacta en los juegos con DLSS
+
+> **Profundidad nativa (desde la 1.18).** Lo de fábrica es ya la profundidad nativa: la capa copia el búfer de
+> profundidad del propio juego (el que más se dibuja en cada cuadro), sin pasar por DLSS. Vale con cualquier escalador
+> y cualquier tarjeta, también con Neural Forge, y copiarla no le quita al juego cuadros que se puedan medir. La que el
+> juego le da a DLSS (lo que se describe abajo) queda de reserva para cuando la nativa no encuentra su búfer.
+> `ODYSSEYVK_PROF_USO=1` en el juego vuelve al orden de antes (la de DLSS primero), `2` deja solo la nativa y `0` solo
+> la de DLSS. En el panel se llama «Profundidad nativa».
 
 En los juegos que usan DLSS, OdysseyVK puede usar la profundidad del propio juego en vez de adivinarla
 con la red: la que el juego le da a DLSS en cada cuadro, exacta y quieta, a la resolución de render
@@ -486,7 +493,7 @@ La pestaña **Integraciones** del panel arma las opciones de lanzamiento de Stea
 juego por piezas, en vez de escribirlas: las capas (`ODYSSEYVK`, `MANGOHUD`, `ENABLE_VKDAEDALUS`,
 `NEURAL_FORGE_ENABLE`, `ENABLE_VKBASALT`), otras variables, `vkdaedalus-run` o cualquier comando delante del
 juego, opciones detrás, y gamescope (la resolución de renderizado y la de salida por abreviatura, stretch o
-fit, pantalla completa, atrapar el cursor, y el reescalado FSR o NIS, que enciende gamescope). Lo que se
+fit, pantalla completa, atrapar el cursor), y el reescalado: se elige con qué («Reescalar con»: nada, gamescope con FSR o NIS, que enciende gamescope, o MAKO, que lo hace dentro del juego sin gamescope y va en el perfil de MAKO de ese juego: método MAKO o LS1, factor de ×1,25 a ×2 y nitidez) y solo salen los ajustes del elegido; la sección de gamescope queda plegada mientras no se use. Dentro de gamescope los juegos van con `DISABLE_GAMESCOPE_WSI=1` (sin ella gamescope se cae con MAKO y con algunos programas; `ENABLE_GAMESCOPE_WSI=1` en «Otros parámetros» la quita). Y el HDR: un botón que enciende el que toque —el de gamescope (`--hdr-enabled`, con su capa WSI y `__NV_DISABLE_EXPLICIT_SYNC=1` en el juego en vez de `DISABLE_GAMESCOPE_WSI=1`; vale con cualquier filtro y con MAKO) si el juego va dentro de gamescope, y el del juego (`PROTON_ENABLE_HDR=1 DXVK_HDR=1`, y fuera de gamescope `PROTON_ENABLE_WAYLAND=1`: por X11 no hay HDR)— y los dos sueltos debajo. Hace falta que la pantalla donde se abre el juego tenga el HDR encendido en el sistema; y por Wayland la ventana del juego no se llama `steam_app_N`, así que el 3D no lo reconoce como juego de Steam. Lo que se
 pone en la pestaña vale para todos los juegos instalados; el engranaje de una carátula (pestaña Juegos) abre
 lo propio de ese juego, marcado con un punto. Con Neural Forge puesto, el `NEURAL_FORGE_TARGET_EXE` del juego
 se toma del propio Neural Forge (si el juego no está en su lista, lo dice: se añade en su pestaña Setup), y un

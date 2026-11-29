@@ -477,10 +477,15 @@ Perfil leer(const std::string &exe) {
       else if (k == "performance_mode") p.rendimiento = v == "true";
       else if (k == "gpu") p.tarjeta = sinComillas(v);
       else if (k == "frame_generation_model") p.modelo = sinComillas(v);
+      else if (k == "scaling_enabled") p.escala = v == "true";
+      else if (k == "scaling_method") p.escalaMetodo = sinComillas(v);
+      else if (k == "scaling_factor") p.escalaFactor = std::atof(v.c_str());
+      else if (k == "scaling_sharpness") p.escalaNitidez = std::atof(v.c_str());
     }
     break;
   }
   if (p.modelo.empty()) p.modelo = "mako-fg";   /* lo de fabrica de MAKO */
+  if (p.escalaMetodo.empty()) p.escalaMetodo = "mako";
   return p;
 }
 

@@ -71,7 +71,7 @@ En `capa/odysseyvk_capa.cpp`, «la profundidad por uso»:
 - **A dónde**: a la misma memoria compartida que la de DLSS. El visor no cambia; solo dice de dónde viene («su búfer
   más usado, sin DLSS»).
 
-`ODYSSEYVK_PROF_USO`: sin poner, vale siempre que DLSS no esté dando la suya, con cualquier tarjeta; `2` = siempre
+`ODYSSEYVK_PROF_USO` (desde el 29-nov, sin poner va ella primero, «la profundidad nativa», y la de DLSS de reserva; `1` = lo de antes): sin poner, valía siempre que DLSS no estuviera dando la suya, con cualquier tarjeta; `2` = siempre
 (para compararlas); `0` = nunca. En el visor la apaga el interruptor de la profundidad del juego.
 
 **En el visor** la toma el 3D del monitor igual que ShaderHub, y también el **modo rendimiento**, que antes iba solo

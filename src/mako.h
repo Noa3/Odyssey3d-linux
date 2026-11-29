@@ -106,6 +106,15 @@ struct Perfil {
   bool rendimiento = false;   /* performance_mode */
   std::string tarjeta;        /* gpu: el nombre de Vulkan de la tarjeta, o vacio (la del juego) */
   std::string modelo;         /* frame_generation_model: «mako-fg» (de fabrica, si no lo dice) o «lossless-scaling» */
+  /* (v1.18) el reescalado de MAKO (Rodolfo: «opcionalmente puedas añadir escalado con Maco»): el juego dibuja a
+     pantalla / factor y MAKO lo sube. COMPROBADO con `mako-cli validate`: el metodo es «mako» (el suyo, sin nada mas),
+     «ls1» o «ls1-performance» (los de Lossless Scaling: hace falta su Lossless.dll); el factor, de 1 a 2; la nitidez, de
+     0 a 1. Va en el perfil, como la generacion de cuadros: las variables MAKO_SCALING_* solo valen con MAKO_ENV=1, que
+     deja el perfil sin efecto (COMPROBADO con vkcube: sin MAKO_ENV las ignora) */
+  bool escala = false;             /* scaling_enabled */
+  std::string escalaMetodo;        /* scaling_method */
+  double escalaFactor = 1.5;       /* scaling_factor */
+  double escalaNitidez = 0.8;      /* scaling_sharpness */
 };
 /* el perfil de un juego por su ejecutable («Raji-Win64-Shipping.exe»): el primero cuyo active_in lo nombre */
 Perfil leer(const std::string &exe);

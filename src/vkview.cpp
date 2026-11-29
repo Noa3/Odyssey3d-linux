@@ -3633,7 +3633,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       std::string e;
       ajuste::fijarEnServeConf("profundidad_dlss", antes ? "no" : "si", &e);
       red.setUsarJuego(!antes);
-      ui.extraInfo = antes ? idioma::trf("Profundidad: {}", {nombreCorto(g_modeloEnUso)}) : std::string(idioma::tr("Profundidad: DLSS"));
+      ui.extraInfo = antes ? idioma::trf("Profundidad: {}", {nombreCorto(g_modeloEnUso)}) : std::string(idioma::tr("Profundidad: nativa"));
       ui.extraHasta = glfwGetTime() + 3.0;
       ui.inputChanged = true;
       std::printf("[atajos] profundidad: %s\n", antes ? "el modelo elegido" : "DLSS");

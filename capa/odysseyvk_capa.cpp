@@ -341,6 +341,7 @@ struct Dispositivo {
   long usoCopiadaEn = -1;        /* en que presentacion se copio la ultima vez */
   long usoCopias = 0;
   double tLanzamiento = -10.0;   /* la ultima vez que DLSS dio una profundidad (no que lanzo: ver CmdCuLaunchKernelNVX) */
+  double tUso = -10.0;           /* (v1.18) la ultima vez que la profundidad por uso (la nativa) tuvo la suya lista para copiar */
   /* (v1.18) la sonda de nombres (ODYSSEYVK_CAPA_NOMBRES=1) */
   PFN_vkSetDebugUtilsObjectNameEXT ponNombre = nullptr;
   PFN_vkCmdDispatch despacha = nullptr;
@@ -1251,12 +1252,22 @@ void compartir(Dispositivo *d, VkCommandBuffer cb, VkImage img, const Imagen &im
        que hace falta para copiarla bien con los controladores que si miran los disenos (los de AMD e Intel). Llega con
        un cuadro de retraso;
      - A DONDE: a la misma memoria compartida, con compartir(): el visor no cambia.
-   ODYSSEYVK_PROF_USO: sin poner (o 1), vale siempre que DLSS no este dando la suya, con cualquier tarjeta (al
+   ODYSSEYVK_PROF_USO (hasta el 29-nov; lo de ahora, en modoUso): sin poner (o 1), vale siempre que DLSS no este dando la suya, con cualquier tarjeta (al
    principio, sin poner, solo valia en las que no son de NVIDIA; desde que el modo rendimiento del visor tambien la
    toma, Rodolfo: «Sí, hazlo», vale en todas: un juego sin DLSS en una NVIDIA es justo donde hace falta); 2 = siempre,
    aunque haya DLSS (para compararlas); 0 = nunca. En el visor la apaga el interruptor de la profundidad del juego.
    Lo que NO hace todavia: los juegos que dibujan con pasadas de render clasicas (vkCmdBeginRenderPass); y si un juego
    limpia ese bufer mas de una vez por cuadro se copia antes de la primera (se dice en el registro cuantas son). */
+/* (v1.18) «La profundidad nativa», de fabrica la primera. Rodolfo: «la profundidad por imagen es mas rapida que la de
+   dlss?, puedes nombrarla de forma especial y hacerla default si si, pero solo si es mas rapido correrlo asi en
+   neuralforge activado». MEDIDO el 29-nov en Cyberpunk, dentro de la partida, con DLSS (Transformer2, Ultra
+   Rendimiento) y su generacion de cuadros: la via de DLSS no entrega NINGUNA profundidad, ni con Neural Forge ni sin el
+   (2,2 millones de lanzamientos, 0 con profundidad): el juego le pasa ahora a DLSS la profundidad en una imagen
+   853x480 de formato 98 con vista R32_SFLOAT, que no es de profundidad, y esa via solo reconoce D16/D24/D32. La por uso
+   si la da en los dos casos, y copiarla no le quita cuadros al juego que se puedan medir (con Neural Forge, 164,8 y
+   164,8; sin el, 258,9 sin copiar y 256,3 copiando, dentro de lo que bailan las tandas). Asi que sin poner nada va
+   ella primero, y la de DLSS solo cuando ella no tiene bufer (un juego de pasadas clasicas, que aun no cuenta).
+   ODYSSEYVK_PROF_USO=1 vuelve a lo de antes (la de DLSS primero, y la por uso cuando DLSS no da la suya). */
 int modoUso() {
   static const int m = [] {
     const char *e = std::getenv("ODYSSEYVK_PROF_USO");
@@ -1268,8 +1279,16 @@ int modoUso() {
 bool usoVale(Dispositivo *d) {
   const int m = modoUso();
   if (m == 0) return false;
-  if (m == 2) return true;
-  return ahora() - d->tLanzamiento >= 1.0;   /* no mientras DLSS este dando la suya */
+  if (m == 1) return ahora() - d->tLanzamiento >= 1.0;   /* lo de antes: no mientras DLSS este dando la suya */
+  return true;                                           /* de fabrica (y con 2): siempre que tenga su bufer */
+}
+/* con g_mx: la via de DLSS comparte la suya? Con 2, nunca; de fabrica, solo si la por uso lleva un segundo sin tener la
+   suya lista (no eligio bufer, o el juego dejo de limpiarlo); con 0 o 1, siempre que la tenga */
+bool dlssComparte(Dispositivo *d) {
+  const int m = modoUso();
+  if (m == 2) return false;
+  if (m == 0 || m == 1) return true;
+  return ahora() - d->tUso >= 1.0;
 }
 /* en cada presentacion, con g_mx: cual es, de lo contado en el cuadro */
 void elegirPorUso(Dispositivo *d) {
@@ -1320,6 +1339,7 @@ void copiaPorUso(Dispositivo *d, VkCommandBuffer cb, const VkRenderingInfo *ri) 
   auto it = d->imagenes.find(d->profUso);
   if (it == d->imagenes.end()) return;
   d->usoCopiadaEn = d->presentes;
+  d->tUso = ahora();   /* (v1.18) la tiene lista: la via de DLSS se calla */
   const long antes = d->copias;
   compartir(d, cb, d->profUso, it->second, pa->imageLayout);
   if (d->shm) ((volatile OdvkProfCabecera *)d->shm)->origen = 1;   /* el visor dice de donde viene */
@@ -1868,7 +1888,7 @@ VKAPI_ATTR void VKAPI_CALL CmdCuLaunchKernelNVX(VkCommandBuffer cb, const VkCuLa
        MEDIDO en el menu de Cyberpunk, DLSS lanza nucleos en cada cuadro (la generacion de cuadros) sin pedir ninguna
        imagen de profundidad («0 pedidas»), y con contar los lanzamientos la de por uso no entraba nunca ahi */
     if (elegida != VK_NULL_HANDLE) d->tLanzamiento = ahora();
-    if (elegida != VK_NULL_HANDLE && modoUso() != 2) {
+    if (elegida != VK_NULL_HANDLE && dlssComparte(d)) {
       compartir(d, cb, elegida, imElegida);
       if (d->shm) ((volatile OdvkProfCabecera *)d->shm)->origen = 0;
     }

@@ -176,13 +176,19 @@ int cmdAjustes(int argc, char **argv) {
   st.desdePastilla = desdePastilla || entornoOdyssey("ODYSSEYVK_DESDE_PASTILLA");   /* (v1.16) la flecha de volver */
   /* (v1.16) al estilo de vkDaedalus, a pantalla completa; ODYSSEYVK_PANEL_VIEJO=1 deja el panel flotante de antes */
   st.marco = !(entornoOdyssey("ODYSSEYVK_PANEL_VIEJO") && entornoOdyssey("ODYSSEYVK_PANEL_VIEJO")[0] == '1');
-  st.aparicion = st.marco ? 0.0f : 1.0f;
+  /* (v1.18) la aparicion la hace el compositor si sabe (Overlay::aparicion): el panel se pinta una vez, ya entero, y
+     es el compositor quien lo baja y lo funde. Si no, lo de antes: `aparicion` de 0 a 1 y repintar en cada cuadro */
+  const bool apareceSola = st.marco && ov.puedeAparecerSola();
+  st.apareceSola = apareceSola;
+  float aparA = apareceSola ? 0.0f : 1.0f;
+  st.aparicion = st.marco && !apareceSola ? 0.0f : 1.0f;
+  if (apareceSola) ov.aparicion(0.0f);   /* antes del primer lienzo: nace invisible */
   if (st.marco) grande = true;
   /* (v1.18) las animaciones (vkui.h): este bucle repinta mientras quede algo en camino (lo marca la capa, al ritmo de la
      pantalla). ODYSSEYVK_SIN_ANIMACIONES=1 las quita sin tocar el ajuste (las pruebas que comparan volcados) */
   ov.hud().animaciones(prefs::leer().animaciones && !entornoOdyssey("ODYSSEYVK_SIN_ANIMACIONES"));
   /* (v1.18) y el desenfoque de lo de detras (el compositor lo hace: overlay.cpp); `desenfoque = no` en serve.conf lo quita */
-  ov.desenfoque(prefs::leer().desenfoque);
+  ov.desenfoque(false);   /* se decide abajo, cuando ya se sabe si hay un juego o una sesion 3D debajo */
   /* (v1.16) abierto con la vista de depuracion del visor ya puesta (Ctrl+Mayus+9, o se cerro el panel con ella): en la
      columna de la izquierda y sin velo hasta que se quite. La casilla refleja lo del visor */
   if (st.marco && haySesion) {
@@ -289,6 +295,11 @@ int cmdAjustes(int argc, char **argv) {
   const bool quiereVelo = !juegoUuid.empty() || entornoOdyssey("ODYSSEYVK_VELO") != nullptr;
   /* ODYSSEYVK_VELO=1 lo pone sin juego: para probarlo en un KWin aparte */
   paso("ventanas");
+  /* (v1.18) el desenfoque de lo de detras (lo hace el compositor: overlay.cpp), solo en el escritorio. Sobre un juego
+     KWin tiene que rehacerlo en cada cuadro del juego (MEDIDO en Cyberpunk: un 4 % de sus cuadros con el panel abierto),
+     y sobre el 3D lo que hay detras es la trama, que desenfocada no es nada. `desenfoque = siempre` en serve.conf lo
+     deja tambien ahi; `desenfoque = no` lo quita del todo */
+  ov.desenfoque(prefs::leer().desenfoque && ((juegoUuid.empty() && !haySesion) || prefs::leer().desenfoqueSiempre));
   ov.showPanel(grande, quiereVelo && !st.fijado && !st.depuracion);
   paso("puesto");
   {
@@ -380,10 +391,12 @@ int cmdAjustes(int argc, char **argv) {
   const double t0Guion = reloj();
   int idiomaDelAtlas = idioma::actual();
   /* (v1.16) la aparicion: la interfaz sale de la pastilla y se hace opaca (ver abajo) */
-  const double t0Aparicion = reloj();
+  double t0Aparicion = reloj();
+  /* lo que dura (0,16 s); ODYSSEYVK_APARICION_SEG la estira, para verla a medias en una prueba */
+  const double durAparicion = entornoOdyssey("ODYSSEYVK_APARICION_SEG") ? std::max(0.01, std::atof(entornoOdyssey("ODYSSEYVK_APARICION_SEG"))) : 0.16;
   while (!g_cierraPanel && !ov.conexionCaida() && !ov.entradaCerrada()) {
     /* (v1.18) y mientras corre solo un desplegable por grupos, a ~60 cuadros por segundo */
-    ov.waitAndDispatch(st.aparicion < 1.0f ? 8 : (ov.hud().autodesplazando() ? 16 : (guion.empty() ? 100 : 20)));
+    ov.waitAndDispatch(aparA < 1.0f ? 5 : st.aparicion < 1.0f ? 8 : (ov.hud().autodesplazando() ? 16 : (guion.empty() ? 100 : 20)));
     Overlay::Golpe g;
     bool repintar = false;
     /* (v1.18) el raton encima de un boton de correr del desplegable por grupos: corre solo, por el tiempo que paso */
@@ -397,9 +410,18 @@ int cmdAjustes(int argc, char **argv) {
         tAuto = -1.0;
       }
     }
+    if (aparA < 1.0f) {
+      /* (v1.18) la misma curva, pero sin repintar: solo se le dice al compositor donde va y cuanto se ve. El reloj no
+         corre hasta que el compositor tiene el lienzo (el primero se pinta en cuanto confirma la capa) */
+      if (!ov.lienzoPuesto()) t0Aparicion = reloj();
+      const double t = std::min(1.0, (reloj() - t0Aparicion) / durAparicion);
+      aparA = (float)(1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t));
+      if (!ov.aparicion(aparA)) aparA = 1.0f;
+      if (aparA >= 1.0f) st.apareceSola = false;   /* desde aqui, el contenido de otra pestana ya hace su entrada */
+    }
     if (st.aparicion < 1.0f) {
       /* (v1.16) en 0,16 s y saliendo deprisa (1 - (1 - t)^3): enseguida se ve casi entera */
-      const double t = std::min(1.0, (reloj() - t0Aparicion) / 0.16);
+      const double t = std::min(1.0, (reloj() - t0Aparicion) / durAparicion);
       st.aparicion = (float)(1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t));
       repintar = true;
     }

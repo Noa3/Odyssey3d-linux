@@ -443,7 +443,8 @@ Valores leer() {
   v.actualizarAuto = si(de("actualizar_auto"), false);
   v.enBarraTareas = si(de("barra_tareas"), true);
   v.animaciones = si(de("animaciones"), true);
-  v.desenfoque = si(de("desenfoque"), true);
+  v.desenfoqueSiempre = de("desenfoque") == "siempre";
+  v.desenfoque = v.desenfoqueSiempre || si(de("desenfoque"), true);
   v.enBandeja = si(de("bandeja"), true);
   v.expRed = de("exp_red");
   if (v.expRed != "518" && v.expRed != "770") v.expRed = "cuadrado";   /* 1022 no abre en CUDA */
@@ -1072,7 +1073,7 @@ void filasDeLaRed(Hud::State &st, const Valores &v, std::vector<std::string> &id
       std::string modelo = de("modelo");
       if (const size_t b = modelo.rfind('/'); b != std::string::npos) modelo = modelo.substr(b + 1);
       if (dlss) {
-        d.nota = idioma::tr("sin usar: la profundidad viene de DLSS");
+        d.nota = idioma::tr("sin usar: la profundidad viene del juego");
       } else if (conv) {
         d.nota = modelo + " · " + de("tarjeta");
         d.pastilla = idioma::trf("{} ms por mapa", {coma(de("red_ms"))});
@@ -1223,7 +1224,7 @@ void filasRendimiento(Hud::State &st, const Valores &v, std::vector<std::string>
        con DLSS», Rodolfo). `prof_juego` es «1920x1080 D32_SFLOAT, Z invertida»: aqui solo la medida */
     std::string pj = de("prof_juego");
     const bool dlss = conv && pj != "-" && !pj.empty();
-    if (conv) fila(idioma::tr("Red de profundidad"), dlss ? std::string(idioma::tr("sin usar: la profundidad viene de DLSS"))
+    if (conv) fila(idioma::tr("Red de profundidad"), dlss ? std::string(idioma::tr("sin usar: la profundidad viene del juego"))
                                                           : modelo + " · " + de("tarjeta"));
     if (dlss) {
       const size_t esp = pj.find(' ');
@@ -1234,7 +1235,7 @@ void filasRendimiento(Hud::State &st, const Valores &v, std::vector<std::string>
         for (char &c : t) if (c == '.') c = idioma::decimal();
         return t;
       };
-      fila(idioma::tr("Profundidad del juego"), idioma::trf("DLSS · {} (la resolución interna)", {pj}));
+      fila(idioma::tr("Profundidad del juego"), idioma::trf("Nativa · {} (la resolución interna)", {pj}));
       fila(idioma::tr("FPS del juego"), coma(de("fps_juego")));
       fila(idioma::tr("FPS de la capa"), coma(de("fps_capa")));
       const std::string hud = de("hud_juego");
@@ -1488,7 +1489,7 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     const char *clave, *nombre, *ayuda;
   };
   /* (v1.16) ODYSSEYVK otra vez con su interruptor, como las demas (Rodolfo: «return it as an option») */
-  const Var vars[] = {{"odysseyvk", "ODYSSEYVK", "La capa de OdysseyVK: en los juegos con DLSS, el 3D usa la profundidad del juego"},
+  const Var vars[] = {{"odysseyvk", "ODYSSEYVK", "La capa de OdysseyVK: el 3D usa la profundidad nativa del juego"},
                       {"mangohud", "MANGOHUD", "El contador de MangoHud encima del juego"},
                       {"vkdaedalus", "ENABLE_VKDAEDALUS", "La capa de vkDaedalus"},
                       {"neural_forge", "NEURAL_FORGE_ENABLE", "La capa de Neural Forge; su ejecutable (NEURAL_FORGE_TARGET_EXE) se toma de Neural Forge"},
@@ -1502,9 +1503,6 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     if (esAjena(v.clave)) continue;
     const bool puesto = val(v.clave) == "1";
     const size_t k = interruptor(v.clave, std::string(v.nombre) + (puesto ? "=1" : ""), idioma::tr(v.ayuda));
-    /* (v1.18) MAKO dentro de gamescope: la variable que lo acompaña, dicha (ver integ::linea) */
-    if (puesto && std::strcmp(v.clave, "mako") == 0 && val("gamescope") == "1" && val("otros").find("GAMESCOPE_WSI=") == std::string::npos)
-      st.items[k].nota = idioma::tr("Con gamescope va con DISABLE_GAMESCOPE_WSI=1: sin ella gamescope se cae al abrir MAKO");
     /* (v1.18) apagado aqui porque el juego se cayo con el (odysseyvk juego): sale apagado, con la hora */
     if (!jid.empty() && puesto && std::strcmp(v.clave, "neural_forge") == 0 &&
         fileExists(rutaEstadoOdyssey(("nf-apagado-" + jid).c_str()))) {
@@ -1670,20 +1668,131 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
         idioma::tr("Lo que quieras correr delante del juego (va justo antes de %command%)"));
   campo("opciones", idioma::tr("Opciones del juego"), "--launcher-skip", idioma::tr("Van detrás de %command%: se le pasan al juego"));
 
+  /* (v1.18) HDR. Rodolfo: «añade el poder activar y apagar hdr con un boton, detecta en automatico si activas el de
+     gamescope o el del juego de acuerdo a lo que aplique, y que tambien se pueda desactivar o activar individualmente».
+     Un boton que pone o quita los dos ajustes (`hdr_gamescope`, `hdr_juego`); la linea lleva de cada uno lo que toca
+     (integ::linea) y su nota dice que esta poniendo ahora. Los dos sueltos cuelgan de el (Rodolfo: «Que solo el boton
+     principal de hdr se muestre directo, que los demas esten en un dropdown que parta de el»): el boton es un
+     interruptor plegable, como los efectos, con la flechita y el rotulo a la izquierda (despliegan: el sub 1) y la
+     pastilla a la derecha (enciende); plegado de fabrica, y lo abierto se recuerda con las demas secciones */
+  sec.rotulo = "HDR", sec.talCual = true;
+  pon(sec, "");
+  sec.talCual = false;
+  {
+    const bool gsOn = val("gamescope") == "1";
+    const bool hg = val("hdr_gamescope") == "1", hj = val("hdr_juego") == "1";
+    const bool aplGs = gsOn && hg;
+    Hud::ItemPanel m;
+    const bool abierto = seccionesAbiertas().count("integ-hdr") > 0;
+    m.tipo = Hud::ItemPanel::Interruptor, m.rotulo = "HDR", m.valor = hg || hj;
+    m.pildora = true, m.plegable = true, m.desplegada = abierto, m.bloque = 0;
+    m.propio = propio("hdr_gamescope") || propio("hdr_juego");
+    m.ayuda = idioma::tr("Enciende el HDR que toque: el de gamescope si el juego va dentro de gamescope, y el del propio juego");
+    if (m.valor) {
+      m.nota = aplGs && hj ? idioma::tr("Ahora: el de gamescope y el del juego")
+               : aplGs ? idioma::tr("Ahora: solo el de gamescope")
+               : hj && !gsOn ? idioma::tr("Ahora: el del juego, por Wayland; así el 3D no lo reconoce como juego de Steam")
+               : hj ? idioma::tr("Ahora: solo las variables del juego; gamescope no le da HDR")
+               : idioma::tr("Ahora no pone nada: este juego no usa gamescope");
+    }
+    pon(m, "integ:hdr");
+    if (abierto) {
+      const size_t kg = interruptor("hdr_gamescope", idioma::tr("HDR de gamescope"), "--hdr-enabled");
+      st.items[kg].bloque = 0;
+      if (!gsOn) st.items[kg].nota = idioma::tr("No aplica: gamescope está apagado");
+      else if (hg) st.items[kg].nota = idioma::tr("Va con la capa WSI de gamescope y __NV_DISABLE_EXPLICIT_SYNC=1 en el juego, para que gamescope no se caiga");
+      const size_t kj = interruptor("hdr_juego", idioma::tr("HDR del juego"),
+                                    gsOn ? "PROTON_ENABLE_HDR=1 DXVK_HDR=1" : "PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 DXVK_HDR=1");
+      st.items[kj].bloque = 0;
+      if (hj && !gsOn) st.items[kj].nota = idioma::tr("Va por Wayland en vez de X11: el 3D no lo reconoce como juego de Steam");
+    }
+  }
   /* GAMESCOPE (Rodolfo: «no menciones de que es, solo da a elegir la resolucion de salida y la de renderizado, solo
      las abreviaturas»; y el reescalado, que enciende gamescope, con FSR y NIS) */
-  sec.rotulo = "GAMESCOPE";
+  /* (v1.18) REESCALADO. Rodolfo: «si ves que hay un parametro para escalado con Gamescope, puedes hacer que ese se
+     esconda en opcion y opcionalmente puedas añadir escalado con Maco sobre la misma pestaña». Antes era un interruptor
+     suelto dentro de GAMESCOPE; ahora se elige con que se reescala (nada, gamescope o MAKO) y solo salen los ajustes
+     del elegido. El de MAKO va en el perfil del juego (mako.h), asi que se elige juego a juego */
+  sec.rotulo = idioma::tr("REESCALADO");
   pon(sec, "");
-  interruptor("gamescope", "Gamescope", "");
-  interruptor("reescalado", idioma::tr("Reescalado"), idioma::tr("Al ponerlo se pone gamescope"));
-  if (val("reescalado") == "1") {
-    Hud::ItemPanel f;
-    f.tipo = Hud::ItemPanel::Opciones, f.rotulo = idioma::tr("Filtro"), f.opciones = {"FSR", "NIS"};
-    f.ayudas = {"AMD FidelityFX Super Resolution 1.0 · -F fsr", "NVIDIA Image Scaling · -F nis"};
-    f.elegido = val("filtro") == "nis" ? 1 : 0, f.propio = propio("filtro") || propio("reescalado");
-    pon(f, "integ:filtro");
+  {
+    const std::string exeEsc = jid.empty() || !mako::instalado() ? std::string() : mako::exeDeJuego(jid, integ::exeDe(e, jid));
+    const mako::Perfil pe = exeEsc.empty() ? mako::Perfil{} : mako::leer(exeEsc);
+    const bool conGs = val("reescalado") == "1", conMako = !conGs && !exeEsc.empty() && pe.escala;
+    Hud::ItemPanel r;
+    r.tipo = Hud::ItemPanel::Opciones, r.rotulo = idioma::tr("Reescalar con"), r.opciones = {idioma::tr("Nada"), "Gamescope", "MAKO"};
+    r.ayudas = {idioma::tr("El juego dibuja a la resolución de la pantalla"),
+                idioma::tr("Gamescope dibuja el juego más pequeño y lo sube con FSR o NIS (pone gamescope)"),
+                idioma::tr("MAKO dibuja el juego más pequeño y lo sube dentro del propio juego, sin gamescope (pone ENABLE_MAKO)")};
+    r.elegido = conGs ? 1 : conMako ? 2 : 0, r.propio = propio("reescalado") || conMako;
+    pon(r, "integ:reescalar");
+    if (conGs) {
+      Hud::ItemPanel f;
+      f.tipo = Hud::ItemPanel::Opciones, f.rotulo = idioma::tr("Filtro"), f.opciones = {"FSR", "NIS"};
+      f.ayudas = {"AMD FidelityFX Super Resolution 1.0 · -F fsr", "NVIDIA Image Scaling · -F nis"};
+      f.elegido = val("filtro") == "nis" ? 1 : 0, f.propio = propio("filtro") || propio("reescalado");
+      pon(f, "integ:filtro");
+    } else if (conMako) {
+      const bool hayLs = !mako::dllLossless().empty();
+      Hud::ItemPanel m;
+      m.tipo = Hud::ItemPanel::Opciones, m.rotulo = idioma::tr("Método"), m.opciones = {"MAKO", "LS1", idioma::tr("LS1 rendimiento")};
+      m.ayudas = {idioma::tr("El escalador de MAKO: no necesita nada más"),
+                  idioma::tr(hayLs ? "El de Lossless Scaling, calidad" : "El de Lossless Scaling: hace falta tenerlo instalado en Steam"),
+                  idioma::tr(hayLs ? "El de Lossless Scaling, más ligero" : "El de Lossless Scaling: hace falta tenerlo instalado en Steam")};
+      m.elegido = pe.escalaMetodo == "ls1" ? 1 : pe.escalaMetodo == "ls1-performance" ? 2 : 0;
+      pon(m, "integ:mako_metodo");
+      Hud::ItemPanel fa;
+      fa.tipo = Hud::ItemPanel::Opciones, fa.rotulo = idioma::tr("Factor"), fa.opciones = {"×1,25", "×1,5", "×1,75", "×2"};
+      const double fs[4] = {1.25, 1.5, 1.75, 2.0};
+      fa.elegido = -1;
+      for (int k = 0; k < 4; k++) {
+        if (std::fabs(pe.escalaFactor - fs[k]) < 0.01) fa.elegido = k;
+        /* a que resolucion dibuja el juego en una pantalla 4K, para hacerse una idea */
+        fa.ayudas.push_back(idioma::trf("En 3840 × 2160 el juego dibuja a {} × {}", {std::to_string((int)std::lround(3840.0 / fs[k])), std::to_string((int)std::lround(2160.0 / fs[k]))}));
+      }
+      if (fa.elegido < 0) fa.elegido = 4, fa.opciones.push_back("×" + conDecimal(pe.escalaFactor, 2)), fa.ayudas.push_back("");
+      pon(fa, "integ:mako_factor");
+      Hud::ItemPanel ni;
+      ni.tipo = Hud::ItemPanel::Opciones, ni.rotulo = idioma::tr("Nitidez"), ni.opciones = {"0,3", "0,5", "0,8", "1"};
+      const double ns[4] = {0.3, 0.5, 0.8, 1.0};
+      ni.elegido = -1;
+      for (int k = 0; k < 4; k++)
+        if (std::fabs(pe.escalaNitidez - ns[k]) < 0.01) ni.elegido = k;
+      if (ni.elegido < 0) ni.elegido = 4, ni.opciones.push_back(conDecimal(pe.escalaNitidez, 2));
+      pon(ni, "integ:mako_nitidez");
+      Hud::ItemPanel nm;
+      nm.tipo = Hud::ItemPanel::Nota;
+      const bool makoPuesto = val("mako") == "1";
+      nm.rotulo = exeEsc + " · " + std::string(idioma::tr(makoPuesto ? "va en su perfil de MAKO; se aplica al abrir el juego" : "ENABLE_MAKO está apagado: se guarda para cuando lo pongas"));
+      pon(nm, "");
+    }
+    if (!conMako) {
+      /* por que no se puede elegir MAKO aqui, si no se puede */
+      Hud::ItemPanel nn;
+      nn.tipo = Hud::ItemPanel::Nota;
+      if (!mako::instalado()) nn.rotulo = idioma::tr("Con MAKO: hace falta tener MAKO instalado.");
+      else if (jid.empty()) nn.rotulo = idioma::tr("Con MAKO se elige en cada juego: el engranaje de su carátula, en Juegos.");
+      else if (exeEsc.empty()) nn.rotulo = idioma::tr("Ábrelo una vez con el 3D para saber su ejecutable (el perfil de MAKO va por él).");
+      if (!nn.rotulo.empty()) pon(nn, "");
+    }
   }
-  if (val("gamescope") == "1") {
+
+  /* GAMESCOPE, plegado mientras no se use (lo mismo: «que ese se esconda») */
+  sec.rotulo = "GAMESCOPE";
+  sec.talCual = true, sec.plegable = true;
+  sec.valor = val("gamescope") == "1" || seccionesAbiertas().count("integ-gamescope") > 0;
+  sec.nota = val("gamescope") == "1" ? std::string() : std::string(idioma::tr("apagado"));
+  pon(sec, "plegar:integ-gamescope");
+  const bool gsAbierto = sec.valor;
+  sec.talCual = false, sec.plegable = false, sec.valor = false, sec.nota.clear();
+  if (gsAbierto) {
+    const size_t kg = interruptor("gamescope", "Gamescope", "");
+    /* (v1.18) la variable que acompaña a gamescope, dicha (ver integ::linea) */
+    if (val("gamescope") == "1" && val("otros").find("GAMESCOPE_WSI=") == std::string::npos &&
+        val("hdr_gamescope") != "1")   /* con el HDR de gamescope va con su capa */
+      st.items[kg].nota = idioma::tr("Los juegos van con DISABLE_GAMESCOPE_WSI=1: sin ella gamescope se cae con MAKO y con algunos programas");
+  }
+  if (gsAbierto && val("gamescope") == "1") {
     auto resolucion = [&](const char *clave, const std::string &rotulo, const char *banderas) {
       Hud::ItemPanel r;
       r.tipo = Hud::ItemPanel::Opciones, r.rotulo = rotulo, r.elegido = -1, r.propio = propio(clave);
@@ -1904,6 +2013,87 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
       integ::aplicar(ids, true);
     }
     if (aviso) *aviso = idioma::trf("{} quitado de la lista", {pz});
+    return true;
+  }
+  /* (v1.18) el boton del HDR: pone o quita los dos (el de gamescope y el del juego); la linea lleva lo que toque */
+  if (que == "hdr") {
+    if (sub == 1) {   /* la flechita o el rotulo: se pliega o se despliega (no cambia los ajustes) */
+      std::set<std::string> &ab = seccionesAbiertas();
+      if (!ab.erase("integ-hdr")) ab.insert("integ-hdr");
+      if (FILE *f = std::fopen(rutaEstadoOdyssey("panel-secciones").c_str(), "we")) {
+        for (const std::string &c : ab) std::fprintf(f, "%s\n", c.c_str());
+        std::fclose(f);
+      }
+      return true;
+    }
+    auto puesto = [&](const char *k) { return ef.count(k) && ef.at(k) == "1"; };
+    const char *nuevoHdr = puesto("hdr_gamescope") || puesto("hdr_juego") ? "0" : "1";
+    cambiarIntegracion("hdr_gamescope", nuevoHdr, juegos, nullptr);
+    return cambiarIntegracion("hdr_juego", nuevoHdr, juegos, aviso);
+  }
+  /* (v1.18) con que se reescala: nada, gamescope (`reescalado`, que pone gamescope) o MAKO (el perfil del juego en su
+     conf.toml: mako.h). Uno u otro. Y los tres ajustes del de MAKO */
+  if (que == "reescalar" || que == "mako_metodo" || que == "mako_factor" || que == "mako_nitidez") {
+    const std::string exe = g_integJuego.empty() || !mako::instalado() ? std::string() : mako::exeDeJuego(g_integJuego, integ::exeDe(e, g_integJuego));
+    const mako::Perfil pe = exe.empty() ? mako::Perfil{} : mako::leer(exe);
+    auto perfil = [&](const std::map<std::string, std::string> &claves) {
+      std::string err;
+      if (mako::fijar(exe, claves, &err)) return true;
+      if (aviso) *aviso = idioma::trf("MAKO no aceptó el cambio: {}", {err});
+      return false;
+    };
+    if (que == "reescalar") {
+      const bool conGs = ef.count("reescalado") && ef.at("reescalado") == "1";
+      if (sub == 2) {
+        if (!mako::instalado()) {
+          if (aviso) *aviso = idioma::tr("Con MAKO: hace falta tener MAKO instalado.");
+          return false;
+        }
+        if (g_integJuego.empty()) {
+          if (aviso) *aviso = idioma::tr("Con MAKO se elige en cada juego: el engranaje de su carátula, en Juegos.");
+          return false;
+        }
+        if (exe.empty()) {
+          if (aviso) *aviso = idioma::tr("Ábrelo una vez con el 3D para saber su ejecutable (el perfil de MAKO va por él).");
+          return false;
+        }
+        char fac[16], nit[16];
+        std::snprintf(fac, sizeof fac, "%.2f", std::max(1.0, std::min(2.0, pe.escalaFactor)));
+        std::snprintf(nit, sizeof nit, "%.2f", std::max(0.0, std::min(1.0, pe.escalaNitidez)));
+        std::map<std::string, std::string> claves = {{"scaling_enabled", "true"}, {"scaling_method", "'" + pe.escalaMetodo + "'"}, {"scaling_factor", fac}, {"scaling_sharpness", nit}};
+        /* un perfil nuevo solo para reescalar: la generacion de cuadros, apagada a las claras (se enciende en su menu) */
+        if (!pe.existe) claves["frame_generation_enabled"] = "false";
+        if (!perfil(claves)) return true;
+        if (conGs) cambiarIntegracion("reescalado", "0", juegos, nullptr);
+        if (!(ef.count("mako") && ef.at("mako") == "1")) cambiarIntegracion("mako", "1", juegos, nullptr);
+        if (aviso) *aviso = idioma::trf("reescalado con MAKO ×{}: el juego lo toma al abrirse", {conDecimal(std::atof(fac), 2)});
+        return true;
+      }
+      if (sub != 0 && sub != 1) return false;
+      /* nada o gamescope: el de MAKO, fuera (si lo tenia) */
+      if (!exe.empty() && pe.escala && !perfil({{"scaling_enabled", "false"}})) return true;
+      if ((sub == 1) != conGs) return cambiarIntegracion("reescalado", sub == 1 ? "1" : "0", juegos, aviso);
+      if (aviso) *aviso = idioma::tr(sub == 1 ? "reescalado con gamescope" : "sin reescalado");
+      return true;
+    }
+    if (exe.empty() || !pe.escala) return false;
+    if (que == "mako_metodo") {
+      const char *ms[3] = {"mako", "ls1", "ls1-performance"};
+      if (sub < 0 || sub > 2 || pe.escalaMetodo == ms[sub]) return false;
+      if (sub > 0 && mako::dllLossless().empty()) {
+        if (aviso) *aviso = idioma::tr("El de Lossless Scaling: hace falta tenerlo instalado en Steam");
+        return false;
+      }
+      if (perfil({{"scaling_method", std::string("'") + ms[sub] + "'"}}) && aviso) *aviso = idioma::trf("reescalado de MAKO: método {}", {ms[sub]});
+      return true;
+    }
+    const double fs[4] = {1.25, 1.5, 1.75, 2.0}, ns[4] = {0.3, 0.5, 0.8, 1.0};
+    if (sub < 0 || sub > 3) return false;
+    char num[16];
+    std::snprintf(num, sizeof num, "%.2f", que == "mako_factor" ? fs[sub] : ns[sub]);
+    if (perfil({{que == "mako_factor" ? "scaling_factor" : "scaling_sharpness", num}}) && aviso)
+      *aviso = que == "mako_factor" ? idioma::trf("reescalado con MAKO ×{}: el juego lo toma al abrirse", {conDecimal(fs[sub], 2)})
+                                    : idioma::trf("nitidez del reescalado de MAKO: {}", {conDecimal(ns[sub], 1)});
     return true;
   }
   const auto fab = integ::deFabrica().find(que);
@@ -3315,7 +3505,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
         std::string(idioma::tr(efectosTodos ? "Encendidos" : "Apagados"))};
     auto onOff = [](bool b) { return std::string(idioma::tr(b ? "Encendido" : "Apagado")); };
     st.teselas = {
-        {"profundidad_dlss", idioma::tr("Profundidad de DLSS"), onOff(v.profDlss), v.profDlss, 1},
+        {"profundidad_dlss", idioma::tr("Profundidad nativa"), onOff(v.profDlss), v.profDlss, 1},
         {"hud_plano", idioma::tr("HUD del juego"), idioma::tr(v.hudPlano ? "En el plano" : "Con relieve"), v.hudPlano, 2},
         {"rastreo", idioma::tr("Seguir la cabeza"), onOff(v.rastreo), v.rastreo, 3},
         {"fps_juego", idioma::tr("FPS monitor"), onOff(v.fpsJuego), v.fpsJuego, 4},
@@ -3370,12 +3560,12 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
        settings se puedan desactivar», Rodolfo) */
     {
       Hud::ItemPanel sd;
-      sd.tipo = Hud::ItemPanel::Seccion, sd.rotulo = idioma::tr("JUEGOS CON DLSS");
+      sd.tipo = Hud::ItemPanel::Seccion, sd.rotulo = idioma::tr("EN LOS JUEGOS");
       pon(sd, "");
       Hud::ItemPanel pd;
-      pd.tipo = Hud::ItemPanel::Interruptor, pd.rotulo = idioma::tr("Usar la profundidad de DLSS");
+      pd.tipo = Hud::ItemPanel::Interruptor, pd.rotulo = idioma::tr("Usar la profundidad nativa");
       pd.valor = v.profDlss;
-      pd.ayuda = idioma::tr("Con ODYSSEYVK=1 en las opciones de lanzamiento del juego, el 3D toma la profundidad exacta que el juego le da a DLSS en vez de la red. Se aplica al momento; el modo Rendimiento no la usa nunca.");
+      pd.ayuda = idioma::tr("Con ODYSSEYVK=1 en las opciones de lanzamiento del juego, el 3D toma la profundidad exacta del propio juego (su búfer de profundidad) en vez de calcularla con la red. No hace falta DLSS ni una tarjeta NVIDIA. Se aplica al momento.");
       if (con3D) pon(pd, "profundidad_dlss");
       Hud::ItemPanel hp;
       hp.tipo = Hud::ItemPanel::Interruptor, hp.rotulo = idioma::tr("HUD del juego en el plano de la pantalla");
@@ -3385,7 +3575,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       Hud::ItemPanel fj;
       fj.tipo = Hud::ItemPanel::Interruptor, fj.rotulo = idioma::tr("Cuadro de FPS junto a la pastilla");
       fj.valor = v.fpsJuego;
-      fj.ayuda = idioma::tr("Los FPS del juego y, con DLSS, los de su capa, mientras haya 3D sobre el juego.");
+      fj.ayuda = idioma::tr("Los FPS del juego y, con la profundidad nativa, los de su capa, mientras haya 3D sobre el juego.");
       pon(fj, "fps_juego");
     }
     /* FLUIDEZ (rama experimental): lo que salio de Experimental. El VRR solo se elige con la red: en
@@ -3420,7 +3610,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
          y limitala como te digan»): 0 = sin tope, y de 10 a 240 de 5 en 5 */
       Hud::ItemPanel tc;
       tc.tipo = Hud::ItemPanel::Deslizador, tc.rotulo = idioma::tr("Tope de FPS de la capa");
-      tc.ayuda = idioma::tr("Cuántas veces por segundo copia la capa de DLSS la profundidad y el HUD dentro del juego · 0 = sin tope. El visor hace 6 mapas por segundo de fábrica: con un tope, el juego gasta menos en copias que no se usan. Se aplica al momento.");
+      tc.ayuda = idioma::tr("Cuántas veces por segundo copia la capa del juego la profundidad y el HUD dentro del juego · 0 = sin tope. El visor hace 6 mapas por segundo de fábrica: con un tope, el juego gasta menos en copias que no se usan. Se aplica al momento.");
       tc.frac = (float)v.capaTope / 240.0f;
       tc.valorTexto = v.capaTope > 0 ? std::to_string(v.capaTope) + " fps" : std::string(idioma::tr("sin tope"));
       tc.textoFraccion = textoTopeCapa;
@@ -3661,7 +3851,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       st.pieParametro = std::string(idioma::tr("ODYSSEYVK=1 en todos los juegos")) +
                         (distintos == 0 ? std::string()
                                         : " · " + idioma::trf(todos ? "{} sin ella" : "{} con ella", {std::to_string(distintos)}));
-      st.pieAyuda = std::string(idioma::tr("Para la profundidad de DLSS, el juego necesita ODYSSEYVK=1 en sus opciones de lanzamiento de Steam.")) +
+      st.pieAyuda = std::string(idioma::tr("Para la profundidad nativa, el juego necesita ODYSSEYVK=1 en sus opciones de lanzamiento de Steam.")) +
                     " " + idioma::tr("Aquí se pone o se quita para todos los juegos; uno a uno, con el engranaje de su carátula (Integraciones).") +
                     " " + idioma::tr("Los juegos que la llevan a su manera la siguen llevando así.");
     }

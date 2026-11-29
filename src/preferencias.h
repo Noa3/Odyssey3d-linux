@@ -60,6 +60,7 @@ struct Valores {
   bool enBarraTareas = true;           /* `barra_tareas = no`: el visor 3D no sale en la barra de tareas (v1.02) */
   bool animaciones = true;             /* `animaciones = no`: la interfaz cambia de golpe, sin transiciones (v1.18) */
   bool desenfoque = true;              /* `desenfoque = no`: sin desenfocar lo de detras del panel de ajustes (v1.18) */
+  bool desenfoqueSiempre = false;      /* `desenfoque = siempre`: tambien sobre un juego o sobre el 3D (de fabrica, solo en el escritorio) */
   bool enBandeja = true;               /* `bandeja = no`: sin icono en la bandeja del sistema (v1.03) */
   std::vector<std::pair<std::string, std::string>> recordadas;   /* aplicacion -> modo */
   /* la rama experimental (pestana Experimental) */

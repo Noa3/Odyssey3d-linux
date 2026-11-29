@@ -368,7 +368,7 @@ in 3D. The **Settings** tab also has "Update automatically" (off by default) and
 | `vrr_en_3d = si` | keep variable refresh (VRR) during 3D; by default it is switched off while the 3D runs (with it on, games below the refresh rate stuttered) |
 | `atajo_3d = Ctrl+Shift+1` | a shortcut (the panel writes these): `atajo_profundidad_menos`, `atajo_profundidad_mas`, `atajo_salida_menos`, `atajo_salida_mas`, `atajo_pastilla_menos`, `atajo_pastilla_mas`, `atajo_pastilla` |
 | `barra_tareas = no` / `bandeja = no` | hide OdysseyVK from the taskbar / the system tray |
-| `desenfoque = no` | do not blur what is behind the settings panel (done by the compositor when it has `ext-background-effect-v1`: KWin in Plasma 6.8 does) |
+| `desenfoque = no` \| `siempre` | `no`: do not blur what is behind the settings panel; `siempre`: blur over a game or over the 3D too (by default only on the desktop, because over a game it costs frames). Done by the compositor when it has `ext-background-effect-v1` (KWin in Plasma 6.8 does) |
 | `animaciones = no` | interface without animations: no transitions and no game covers tilting toward the mouse (Settings → Program → "Interface animations") |
 | `actualizaciones = no` / `actualizar_auto = si` | no update card / install updates automatically |
 | `actualizaciones_cada = 6` | hours between checks of this repository |
@@ -406,6 +406,12 @@ and four fine sliders (mix, strength, reach, head parallax), all applied at once
 see what it changes. In this mode variable refresh is left as the desktop has it.
 
 ## Exact depth in DLSS games
+
+> **Native depth (since 1.18).** The default is now native depth: the layer copies the game's own depth buffer (the
+> one drawn to most each frame), without going through DLSS. It works with any upscaler and any card, also with
+> Neural Forge, and copying it costs the game no measurable frames. The depth the game hands to DLSS (described below)
+> stays as a fallback for when native depth cannot find its buffer. `ODYSSEYVK_PROF_USO=1` on the game restores the
+> old order (DLSS first), `2` leaves native depth only and `0` DLSS only. The panel calls it "Native depth".
 
 In games that use DLSS, OdysseyVK can use the game's own depth instead of guessing it with the
 depth network: the depth buffer the game hands to DLSS every frame, exact and steady, at the game's
@@ -469,7 +475,7 @@ The panel's **Integrations** tab puts together each game's Steam launch options 
 instead of typing them: the layers (`ODYSSEYVK`, `MANGOHUD`, `ENABLE_VKDAEDALUS`, `NEURAL_FORGE_ENABLE`,
 `ENABLE_VKBASALT`), other variables, `vkdaedalus-run` or any command in front of the game, options after
 it, and gamescope (render and output resolution by abbreviation, stretch or fit, fullscreen, cursor grab,
-and FSR or NIS upscaling, which turns gamescope on). What you set on the tab applies to every installed
+and upscaling: you choose what does it ("Upscale with": nothing, gamescope with FSR or NIS, which turns gamescope on, or MAKO, which does it inside the game without gamescope and lives in that game's MAKO profile: MAKO or LS1 method, factor ×1.25 to ×2 and sharpness), and only the chosen one's settings show; the gamescope section stays folded while unused). Inside gamescope games run with `DISABLE_GAMESCOPE_WSI=1` (without it gamescope crashes with MAKO and with some programs; `ENABLE_GAMESCOPE_WSI=1` in "Other parameters" removes it). And HDR: one button turns on whichever applies — gamescope's (`--hdr-enabled`, with its WSI layer and `__NV_DISABLE_EXPLICIT_SYNC=1` on the game instead of `DISABLE_GAMESCOPE_WSI=1`; works with any filter and with MAKO) when the game runs inside gamescope, and the game's (`PROTON_ENABLE_HDR=1 DXVK_HDR=1`, plus `PROTON_ENABLE_WAYLAND=1` outside gamescope: there is no HDR through X11) — with both as separate switches below it. The screen the game opens on must have HDR enabled in the system; and through Wayland the game's window is not called `steam_app_N`, so the 3D does not recognise it as a Steam game. What you set on the tab applies to every installed
 game; the gear on a cover (Games tab) opens that game's own settings, marked with a dot. With Neural Forge
 on, the game's `NEURAL_FORGE_TARGET_EXE` is taken from Neural Forge itself (a game missing from Neural Forge's list
 says so: add it in its Setup tab), and a switch below it puts Neural Forge's model on the second card

@@ -164,6 +164,9 @@ public:
        vale y si esta puesto; al picarla se aplica su `id` como una fila. `aparicion` va de 0 a 1 al abrirse: la
        interfaz sube desde la pastilla y se hace opaca */
     bool marco = true;
+    /* (v1.18) la aparicion la hace el compositor (la capa de Wayland mueve y funde el lienzo ya pintado: overlay.cpp):
+       aqui `aparicion` vale 1 y el contenido de la pestana no hace ademas su entrada */
+    bool apareceSola = false;
     /* (v1.16) en el escritorio el marco va en una ventana que se mueve por su barra (Rodolfo: «en la vista de escritorio
        hazlo movible, y con boton de cierre»); sobre un juego o el 3D, a pantalla completa */
     bool marcoVentana = false;
@@ -539,6 +542,13 @@ public:
      pedirle al compositor que lo desenfoque (la tarjeta de la orilla, la columna de la vista previa y la ventana del
      escritorio son casi opacas: el desenfoque no se veria y costaria igual) */
   bool fondoVelado() const { return st_.panel && st_.marco && !st_.marcoVentana && !st_.depuracion && !st_.vistaEfectos; }
+  /* (v1.18) lo que sube la interfaz al empezar a aparecer, en pixeles de la ventana (los 90 puntos del marco, a su
+     escala): lo mismo que usa dibujaPanel para `desplazY_`. Vale tras un `begin` */
+  float subidaAparicion() const {
+    const float vw = (float)W_ / sc_, vh = (float)H_ / sc_;
+    const float s = st_.marcoVentana ? 1.0f : std::max(0.5f, std::min(1.0f, std::min(vw / 1280.0f, vh / 720.0f)));
+    return 90.0f * s * sc_;
+  }
   void olvidaPintado() { pintado_.clear(), hayPintado_ = false; }
   /* caja de la casilla de la pastilla, en pixeles reales (para la prueba y para ODYSSEY_GOLPE) */
   bool recordarBounds(float *x, float *y, float *w, float *h) const {

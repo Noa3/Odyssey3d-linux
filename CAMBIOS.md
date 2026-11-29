@@ -50,6 +50,278 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## El HDR con un botón: el de gamescope o el del juego, según toque (v1.18)
+
+- Rodolfo: «añade el poder activar y apagar hdr con un boton, detecta en automatico si activas el de gamescope o el
+  del juego de acuerdo a lo que aplique, y que tambien se pueda desactivar o activar individualmente».
+- **En Integraciones, una sección «HDR»** con un interruptor, «HDR», que pone o quita dos ajustes nuevos
+  (`hdr_gamescope` y `hdr_juego` en `integraciones.conf`, de todos o de un juego), y cuya nota dice qué está poniendo
+  ahora en ese juego. Solo él sale a la vista; los dos sueltos, «HDR de gamescope» y «HDR del juego», cuelgan de él
+  (Rodolfo: «Que solo el boton principal de hdr se muestre directo, que los demas esten en un dropdown que parta de
+  el»): es un interruptor plegable como los de los efectos, con la flechita y el rótulo a la izquierda (despliegan) y
+  la pastilla a la derecha (enciende); plegado de fábrica, y lo abierto se recuerda. Como plegado no se ven las notas
+  de los sueltos, la del botón avisa de lo del 3D cuando el juego va por Wayland. La línea de Steam (`integ::linea`)
+  lleva de cada uno lo que toca:
+  - **el de gamescope**, solo si el juego va dentro de gamescope: `--hdr-enabled`. La ayuda de gamescope lo dice:
+    «needs Gamescope WSI layer enabled for support from clients»; por eso con él el juego NO lleva
+    `DISABLE_GAMESCOPE_WSI=1` (la de la entrada de abajo) sino `__NV_DISABLE_EXPLICIT_SYNC=1`, que quita la causa
+    de la caída dejando la capa (ver «La causa de la caída», más abajo): vale con cualquier filtro y con MAKO;
+  - **el del juego**: `PROTON_ENABLE_HDR=1` (el `proton` de GE-Proton11 pone con ella `DXVK_HDR=1`; sin ella lo
+    detecta solo, y con `=0` lo apaga) y `DXVK_HDR=1` para los Proton que no la conocen. Fuera de gamescope, además,
+    `PROTON_ENABLE_WAYLAND=1`. MEDIDO con `vulkaninfo` en este equipo (KWin 6.8.3, NVIDIA 620.73, HDR encendido en
+    DP-4): por X11 la tarjeta no ofrece ningún formato HDR; por Wayland ofrece `HDR10_ST2084`.
+  Lo que «Otros parámetros» ya diga de esas variables, manda. La línea se lee de vuelta: `--hdr-enabled` y
+  `PROTON_ENABLE_HDR=1` son nuestras (con ella, `DXVK_HDR=1` y, fuera de gamescope, `PROTON_ENABLE_WAYLAND=1`); sueltas,
+  se quedan en «Otros parámetros».
+- **Probado** (`odysseyvk integraciones linea`, en una casa de mentira): líneas con gamescope y los dos, con MAKO, sin gamescope por Wayland, cada variable suelta, solo uno de los dos y
+  las variables de la capa y de NVIDIA a mano se leen y se
+  escriben como tocan; los clics del botón y de cada interruptor dejan `integraciones.conf` como deben. 11 textos
+  nuevos en los siete idiomas (898, 0 sin traducir).
+- **MEDIDO con Stray el 29-nov** (Proton aparte, el servicio parado, configuración y partida devueltas: 53 de 53 por
+  sha256):
+  - dentro de gamescope con `-F fsr --hdr-enabled`, sin MAKO y con `PROTON_ENABLE_HDR=1 DXVK_HDR=1`: 70 s sin un
+    error, y con la ventana de gamescope en la pantalla del HDR gamescope dice «bExposeHDRSupport: true» (uMaxLum 409,
+    lo que da el sistema para esa pantalla), «xwm: HDR output enabled», y su capa «server hdr output enabled: true ·
+    hdr formats exposed to client: true»;
+  - sin gamescope, con `PROTON_ENABLE_WAYLAND=1 PROTON_ENABLE_HDR=1 DXVK_HDR=1`: abre y aguanta los 60 s.
+- **La causa de la caída de gamescope, y el HDR con cualquier escalador.** Rodolfo, al leer que con MAKO el HDR de
+  gamescope no se ponía: «Osea que afectaria la estabilidad de gamescope? Pero halla la forma de que el boton active
+  y desactive sin importar el escalador en uso, o la falta de el». La caída («timeline: SyncobjFdToHandle failed»,
+  «vkImportSemaphoreFdKHR failed») es de la sincronización explícita del controlador de NVIDIA entre el programa y
+  gamescope cuando el programa presenta por la capa WSI («wlserver: Using explicit sync when available»; gamescope y
+  el programa van en la misma tarjeta, no es cosa de tener dos). MEDIDO el 29-nov (NVIDIA 620.73, gamescope 3.17.0)
+  con `__NV_DISABLE_EXPLICIT_SYNC=1` en el programa y la capa WSI puesta:
+  - `vkcube` con `-F fsr` (dos veces), con `-F nis` y con `-F fsr --hdr-enabled`: aguanta las cuatro (sin la
+    variable, en la misma prueba, gamescope cae al instante);
+  - Stray con MAKO, `-F fsr` y `--hdr-enabled` (lo que sin ella se cae a los 13 s): 80 s sin un error, y MAKO
+    generando en HDR10 («gamescope_wsi=allowed; hdr_exposure=allowed», «mako-fg operation=context-open …
+    encoding=hdr10-pq-packed», «colour pipeline transitioned in place: mode=hdr10-pq»);
+  - Stray sin MAKO con `-F fsr --hdr-enabled`: 65 s; Stray con MAKO de escalador (×1,5, por `MAKO_ENV=1`, sin tocar
+    su `conf.toml`) y `--hdr-enabled` sin filtro de gamescope: 65 s, MAKO en HDR10 (no llegó a decir «spatial scaling
+    active» dentro de gamescope: si ahí reescala, SIN COMPROBAR);
+  - y sin gamescope, por Wayland, Stray con MAKO de escalador y las variables del HDR: 65 s, «spatial scaling active:
+    source=3840x2160; presentation=5760x3240».
+  Así el botón vale con gamescope y FSR o NIS, con MAKO (generando o reescalando) y sin escalador. Sin el HDR de
+  gamescope la línea sigue como estaba (`DISABLE_GAMESCOPE_WSI=1`), que es lo medido más veces.
+  - SIN MEDIR: lo que cuesta ir sin sincronización explícita (el controlador de NVIDIA no tiene la implícita: podría
+    verse algún cuadro a medio dibujar; en las fotos de las pruebas no se vio nada, pero son una foto por prueba).
+- **Tres cosas que hay que saber** (están en las notas del panel o en la referencia):
+  - **La pantalla manda.** En ventana, gamescope da HDR solo si su ventana está en una pantalla con el HDR encendido
+    en el sistema. En la otra (DP-7, sin HDR) dice «bExposeHDRSupport: false» aunque lleve `--hdr-enabled`. Y KWin
+    abrió gamescope y el juego en DP-7 en todas las pruebas (ni `-O DP-4` ni `--display-index` lo cambian en ventana):
+    para medirlo se llevó la ventana a DP-4 con un guion de KWin cargado y quitado. El panel no mira dónde va a
+    abrirse el juego ni enciende el HDR del sistema.
+  - **Por Wayland el 3D no reconoce el juego.** La ventana de Stray pasa de llamarse `steam_app_1332010` a
+    `stray-win64-shipping.exe`, y OdysseyVK reconoce los juegos por `steam_app_N` o `gamescope` (3D sin preguntar,
+    lo suyo de cada juego, el cuadrito de los FPS). Reconocerlos por su ejecutable queda SIN HACER.
+  - **Que el juego dibuje en HDR depende de él**: en las dos pruebas Stray siguió presentando en sRGB (su HDR se
+    enciende en su propio menú, que no se tocó). Lo medido es que el HDR le llega; un juego dibujando en HDR, SIN
+    PROBAR. Tampoco se probó el HDR con el 3D encima.
+
+## Gamescope con 6K y 8K y sin su capa WSI, y cuánto alisa los cantos cada reescalado (gamescope frente a MAKO) (v1.18)
+
+- Rodolfo: «para Gamescope también añade resolución 6K y 8K, porque creo que llegamos hasta 4K. También comprueba
+  diferencia de rendimiento entre escalado de Gamescope y escalado de Mako y verifica qué tanto se alisan los bordes de
+  los elementos».
+- **6K (5760x3240) y 8K (7680x4320)** en las dos filas de resolución de gamescope (`integ::resoluciones`). De
+  renderizado son supermuestreo: el juego dibuja más grande que la pantalla y gamescope lo baja. De salida solo sirven
+  en una pantalla que las tenga: a pantalla completa la salida es la pantalla (COMPROBADO: 4K dentro de una «salida de
+  8K» en la pantalla de 4K sale punto por punto igual que sin gamescope, 0 puntos distintos, con FSR y con NIS).
+- **Cómo se midieron los cantos.** Una imagen de prueba con seis cantos duros (5, 15, 30, 45, 60 y 80 grados), enseñada
+  por el visor en plano dentro de un KWin aparte a escala 1 y capturada punto por punto a 3840x2160 (el visor enseña
+  la imagen tal cual: 0 puntos distintos). De cada canto: el *escalón* (lo que baila el canto alrededor de su recta,
+  en puntos; un canto duro da ~0,29 y uno perfecto 0), el *ancho* (puntos del 10 al 90 % de la subida: cuánto se
+  emborrona), el *halo* (cuánto se pasa de claro u oscuro junto al canto) y el *error* junto al canto frente a la
+  verdad (la misma geometría con 64 muestras por punto). Media de los seis cantos.
+- **El juego a 4K o más, en la pantalla de 4K** (lo que de verdad se puede hacer con 6K y 8K):
+
+  | qué | escalón | ancho | halo | error |
+  |---|---|---|---|---|
+  | 4K tal cual | 0,225 | 0,72 | 0 % | 2,29 % |
+  | gamescope con salida de 8K (FSR o NIS) | 0,225 | 0,72 | 0 % | 2,29 % |
+  | MAKO ×2 (presenta a «8K»), nitidez 0 | 0,202 | 1,32 | 0 % | 2,17 % |
+  | MAKO ×2, nitidez 0,5 | 0,209 | 1,09 | 0,6 % | 2,13 % |
+  | MAKO ×2, nitidez 0,8 | 0,213 | 0,98 | 1,1 % | 2,17 % |
+  | MAKO ×1,5, nitidez 0,5 | 0,209 | 1,18 | 1,7 % | 2,20 % |
+  | LS1 ×2 | 0,223 | 0,74 | 2,8 % | 2,41 % |
+  | LS1 rendimiento ×2 | 0,221 | 0,67 | 7,3 % | 2,96 % |
+  | **gamescope: dibuja a 6K, baja a 4K** | 0,194 | 1,20 | 0 % | 1,33 % |
+  | **gamescope: dibuja a 8K, baja a 4K** | 0,085 | 1,18 | 0 % | 0,82 % |
+  | la verdad (el canto ideal) | 0,048 | 1,24 | 0 % | 0 % |
+
+  Subir a «8K» lo que el juego dibuja a 4K casi no alisa: MAKO quita un 7-10 % del escalón (emborronando el canto de
+  0,7 a 1-1,3 puntos) y LS1 nada; el dibujo sigue teniendo los mismos escalones, solo se filtran. Lo que alisa es que
+  el juego dibuje más puntos: a 8K dentro de gamescope el escalón baja un 62 % y el error junto al canto un 64 %; a
+  6K, un 14 % y un 42 %. Al bajar, el filtro elegido (FSR, NIS) no cuenta: las tres capturas salen iguales, y la de 8K
+  es la media exacta de cada 2x2 puntos. El precio lo paga el juego: 4 veces los puntos a 8K, 2,25 veces a 6K.
+- **El juego a 1080p, subido a 4K** (para lo que están FSR, NIS y MAKO), con la misma imagen de cantos duros:
+
+  | qué | escalón | ancho | halo | error |
+  |---|---|---|---|---|
+  | vecino más cercano | 0,532 | 0,72 | 0 % | 4,65 % |
+  | gamescope lineal | 0,401 | 2,34 | 0 % | 5,02 % |
+  | gamescope FSR | 0,324 | 1,36 | 8,4 % | 4,69 % |
+  | gamescope NIS | 0,430 | 1,45 | 15,1 % | 7,69 % |
+
+  MAKO no se deja capturar así de 1080p a 4K (en una ventana de Wayland sube lo que la aplicación ya dibuja; ver la
+  entrada de abajo), así que se comparó con su propia herramienta (`mako-cli spatial-quality-regression`, que guarda
+  la fuente a 1080p, lo que genera y la referencia a 4K) pasando su misma fuente por gamescope. Error junto a los
+  cantos frente a su referencia: lineal 2,94 % · gamescope FSR 2,16 % · gamescope NIS 4,43 % · **MAKO nitidez 0,5:
+  2,01 % · MAKO nitidez 0,8: 1,55 %** · LS1 3,61 % · LS1 rendimiento 3,42 %. MAKO es el que más se acerca; FSR queda
+  cerca, con halo; NIS marca los escalones con un halo del 15 % (se ve: una raya clara y otra oscura a cada lado).
+  Ojo: esa escena es la de MAKO, no una neutral.
+- **Rendimiento.** MAKO, con su perfilador (tiempo de tarjeta por cuadro, mediana, RTX 4090): 0,15 ms de 1080p a 4K
+  y 0,59 ms de 4K a 8K (la tabla de la entrada de abajo). Gamescope no tiene cronómetro y `nvidia-smi pmon` no cuenta
+  su proceso; se miró la tarjeta entera con `vkcube` de 1080p a 4K a 165 cuadros, dos tandas de 10 s por filtro: lineal
+  24 y 28 % de uso (16 y 18 de mediana), FSR 31 y 26 % (32 y 18), NIS 33 y 34 % (33 y 33), con la tarjeta entre 37 y
+  43 W en los tres. NO se distingue del ruido: a esa carga la tarjeta va con el reloj bajo y el uso baila de 9 a 57 %
+  dentro de una misma tanda. Lo que sí dice: ninguno de los tres filtros pesa (la tarjeta no pasa de 43 W con ninguno),
+  igual que MAKO (0,15 ms de un cuadro de 6,06). Para ordenarlos hace falta un juego que llene la tarjeta y contar sus
+  cuadros con cada uno: SIN HACER.
+- **La caída de gamescope con FSR o NIS: con `vkcube` sí, con Raji no.** En las pruebas de arriba gamescope 3.17.0
+  con `-F fsr` o `-F nis` se caía en menos de 5 s con `vkcube` dentro («timeline: SyncobjFdToHandle failed» y
+  «vkImportSemaphoreFdKHR failed», cuatro de cuatro; con `-F linear`, ninguna de dos), y con `DISABLE_GAMESCOPE_WSI=1` en
+  `vkcube` aguantaba (seis de seis). Se probó también con un juego: Raji (Proton, DXVK, con la capa WSI de gamescope puesta: «Created swapchain for xid…») de
+  1080p a 4K a pantalla completa, 60 s cada vez: FSR sin la variable, FSR con ella, lineal y NIS sin ella. Las cuatro
+  aguantaron los 60 s sin un solo error. La caída con «salida de 8K» de la entrada de abajo era esta misma de
+  `vkcube`, no cosa del 8K.
+- **`DISABLE_GAMESCOPE_WSI=1` va ahora con gamescope siempre** (salvo con el HDR de gamescope: la entrada de arriba), no solo con MAKO (Rodolfo, al ver lo de arriba y lo de
+  Stray: «Esa línea prevendría errores en varios juegos no?, mejor hazla default»). `integ::linea` la pone en cuanto
+  hay gamescope, y la línea que lleva gamescope sin ella se reescribe (`faltaWsi`). Con ella no se ha caído ninguna
+  prueba (Stray con MAKO, Raji con FSR, `vkcube` con FSR y NIS seis de seis); sin ella caen Stray con MAKO y `vkcube`
+  con FSR o NIS, y Raji no. Quien quiera la capa WSI de gamescope en un juego escribe `ENABLE_GAMESCOPE_WSI=1` o
+  `DISABLE_GAMESCOPE_WSI=0` en «Otros parámetros»: manda eso y no se añade la nuestra. La nota que lo dice pasa del
+  interruptor de MAKO al de Gamescope («Los juegos van con DISABLE_GAMESCOPE_WSI=1…», en los siete idiomas).
+  - Probado con `odysseyvk integraciones linea` en una casa de mentira: gamescope con FSR y sin MAKO sale con la
+    variable; la línea que ya la trae se lee y se escribe igual (con y sin MAKO, con y sin reescalar); sin gamescope,
+    una puesta a mano se queda en «Otros parámetros»; con `ENABLE_GAMESCOPE_WSI=1` o `DISABLE_GAMESCOPE_WSI=0` a mano
+    no se añade.
+  - Lo que cuesta, SIN MEDIR: con ella el juego presenta por el Xwayland de gamescope en vez de por su capa (lo único
+    medido es Stray a 160 fps así, el 28-nov). Lo que esa capa añada (HDR de gamescope, por ejemplo) no se probó.
+  - Y Stray otra vez, el 29-nov, tal como lo lanza su línea (gamescope de 2560x1440 a 3840x2160 con FSR, la capa de
+    OdysseyVK y MAKO; Proton aparte, con el servicio parado): con `DISABLE_GAMESCOPE_WSI=1` gamescope aguantó los 75 s
+    con el menú del juego en pantalla y MAKO abierto («gamescope_wsi=isolated», su perfil de Stray); sin ella se cayó a
+    los 13 s con los dos mismos errores. Ojo: ese día la línea que Steam tenía para Stray era aún la de sin la variable
+    (10 juegos por escribir desde el 27-nov: Steam llevaba abierto desde entonces y el servicio las escribe al
+    cerrarlo). Las partidas y la configuración de Stray, como estaban (53 de 53 por sha256).
+  - La configuración y la partida de Raji, como estaban (copia antes y 39 de 39 ficheros iguales por sha256 después;
+    el juego solo había rotado las carpetas de su informador de errores, que se devolvieron).
+- **Sin probar**: 6K y 8K de renderizado con un juego (solo con el visor en plano dentro de gamescope, que abrió su
+  intercambio de 7680x4320 sin problema); el alisado con una imagen de juego de verdad (los cantos de prueba son
+  duros, sin el suavizado propio del juego, que es el peor caso); el reescalado de MAKO en un juego.
+
+## El reescalado se elige (nada, gamescope o MAKO), y lo que cuesta subir a 8K (v1.18)
+
+- Rodolfo: «en el panel de parámetros de lanzamiento de Steam, si ves que hay un parámetro para escalado con Gamescope,
+  puedes hacer que ese se esconda en opción y opcionalmente puedas añadir escalado con Maco sobre la misma pestaña», y
+  después: «También haz las mediciones, mide escalar a 8K».
+- **En Integraciones**, una sección «Reescalado» con una sola fila, «Reescalar con»: Nada · Gamescope · MAKO. Solo
+  salen los ajustes del elegido: con gamescope, su filtro (FSR o NIS), como antes; con MAKO, el método (MAKO, LS1, LS1
+  rendimiento), el factor (×1,25, ×1,5, ×1,75, ×2; la ayuda dice a qué resolución dibuja el juego en 4K) y la nitidez.
+  Uno u otro: elegir uno apaga el otro. La sección de GAMESCOPE queda plegada mientras gamescope no esté puesto.
+- **El de MAKO va en el perfil del juego** (`scaling_enabled`, `scaling_method`, `scaling_factor`, `scaling_sharpness`
+  en su `[[profile]]` del `conf.toml` de MAKO, con `mako::fijar`: copia de respaldo y `mako-cli validate`), como su
+  generación de cuadros, y pone `ENABLE_MAKO=1` en la línea del juego. Por eso se elige juego a juego (en «todos los
+  juegos» una nota lo dice) y hace falta saber su ejecutable. Un perfil nuevo solo para reescalar lleva la generación
+  de cuadros apagada a las claras. LS1 pide tener Lossless Scaling en Steam.
+  - COMPROBADO con `vkcube` y la capa de MAKO: con un perfil como el que escribe el panel y solo `ENABLE_MAKO=1`, MAKO
+    dice «using profile 'OdysseyVK · vkcube'» y aplica su «spatial scaling swapchain policy». Las variables
+    `MAKO_SCALING_*` no sirven sueltas: sin `MAKO_ENV=1` las ignora, y con ella deja el perfil (y la generación de
+    cuadros que tenga) sin efecto.
+  - Probado en una casa de mentira (un Steam de prueba y un `conf.toml` de prueba; el de verdad no se tocó: misma fecha
+    y misma suma): nada → MAKO → ×2 → nitidez 0,5 → gamescope → nada, con el perfil y `integraciones.conf` como tocan
+    en cada paso, y validando al final. 24 textos nuevos en los siete idiomas (887, 0 sin traducir).
+- **Lo que cuesta subir a 8K con MAKO**, MEDIDO con su perfilador (`mako-cli spatial-profile`, que cronometra en la
+  tarjeta; 300 muestras, tiempo de tarjeta por cuadro, mediana):
+
+  | de → a | método | RTX 4090 | RTX 5080 |
+  |---|---|---|---|
+  | 3840x2160 → 7680x4320 (×2) | MAKO | 0,59 ms | 0,70 ms |
+  | 5120x2880 → 7680x4320 (×1,5) | MAKO | 0,67 ms | 0,75 ms |
+  | 3840x2160 → 7680x4320 | LS1 | 0,75 ms | 0,89 ms |
+  | 3840x2160 → 7680x4320 | LS1 rendimiento | 0,53 ms | 0,61 ms |
+  | 3840x2160 → 7680x4320 | sin escalar (solo copiar) | 0,53 ms | 0,51 ms |
+  | 2560x1440 → 3840x2160 (×1,5) | MAKO | 0,15 ms | 0,20 ms |
+  | 1920x1080 → 3840x2160 (×2) | MAKO | 0,15 ms | 0,18 ms |
+
+  A 165 cuadros por segundo un cuadro son 6,06 ms: subir a 8K con MAKO se lleva un 10-12 % de ese tiempo; subir a 4K,
+  un 2-3 %. Casi todo lo de 8K es mover los puntos (copiar sin escalar ya cuesta 0,5 ms). En la 4090, que lleva el
+  escritorio, el percentil 95 sube a ~1,2 ms; en la 5080, libre, se queda en 0,7.
+  - Ojo: MAKO sube hasta el tamaño de la ventana del juego. En un monitor 4K eso es 4K (las dos últimas filas); un
+    destino de 8K hace falta tenerlo (una pantalla de 8K, o gamescope con salida de 8K).
+- **Lo que NO se pudo medir: gamescope a 8K.** Sin pantalla (`--backend headless`) gamescope no compone (0 % de
+  tarjeta), y en ventana con salida de 7680x4320 sobre el escritorio de verdad se cayó al arrancar en las dos pruebas
+  (FSR y NIS; al cerrarse, `vkImportSemaphoreFdKHR failed`). Sin cifra, no se compara.
+  - Después (la entrada de arriba): esa caída era de `vkcube` con la capa WSI de gamescope y FSR o NIS, no del 8K; y a
+    pantalla completa en una pantalla de 4K una salida de 8K no hace nada.
+- **Sin probar**: el reescalado de MAKO en un juego de verdad (solo con `vkcube` y con su perfilador); LS1 (en la casa
+  de prueba no hay Lossless Scaling); el supermuestreo de MAKO (`scaling_supersampling`), que no se ofrece.
+
+## El panel se abre con un solo pintado, y el desenfoque solo en el escritorio (v1.18)
+
+- Rodolfo: «Mas optimizaciones de rendimiento que se te ocurran?», y a las dos que se le propusieron: «Si, optimiza».
+- **La aparición del panel la hace el compositor** (`Overlay::aparicion` en `overlay.cpp`). Antes el panel se repintaba
+  entero en cada cuadro de la aparición. MEDIDO en el KWin de verdad (DP-4, 3840x2160): 12 cuadros enteros, cada uno
+  10-16 ms de pintado más 2-4 de conversión y envío, uno cada 16-21 ms (unos 55 por segundo, con 8 hilos trabajando).
+  Ahora se pinta una vez, ya entero, en un lienzo con las filas de velo de más que hacen falta por debajo, y en cada
+  cuadro solo se le dice al compositor qué trozo enseñar (`wp_viewport.set_source`: la interfaz, más arriba) y con
+  cuánta opacidad (`wp_alpha_modifier_surface_v1`). El movimiento es el mismo de antes (todo sube desde la pastilla y
+  se hace opaco, 0,16 s con la misma curva): MIRADO en tres capturas de KWin con la aparición estirada a 5 s
+  (`ODYSSEYVK_APARICION_SEG`), a medias sale más arriba y más tenue, y al acabar el lienzo es punto por punto el de
+  antes. En el KWin de verdad: 2 cuadros enteros en vez de 12 (el segundo es el del otro lienzo: KWin no suelta el que
+  enseña hasta que llega otro).
+  - Hace falta el viewport y `alpha-modifier-v1` (el KWin de Plasma 6.8 los tiene); si no, lo de antes.
+    `ODYSSEYVK_APARICION_PINTADA=1` vuelve a lo de antes, para comparar.
+  - El contenido de la pestaña ya no hace además su entrada al abrirse el panel (obligaba a repintar media pantalla en
+    cada cuadro): la hace solo al cambiar de pestaña.
+- **El desenfoque, solo en el escritorio**: sobre un juego KWin tiene que rehacerlo en cada cuadro del juego (MEDIDO en
+  Cyberpunk: un 4 % de sus cuadros con el panel abierto), y sobre el 3D lo que hay detrás es la trama. `desenfoque =
+  siempre` en serve.conf lo deja también ahí; `desenfoque = no` lo quita del todo. COMPROBADO en la traza, en un KWin
+  aparte: en el escritorio, 1 petición; sobre un juego (fingido con `ODYSSEYVK_JUEGO=1`), 0; con `siempre`, 1.
+- **Sin probar**: la apertura nueva sobre un juego de verdad y sobre el 3D; pasar a la columna de una vista previa
+  después de abrir así (el lienzo deja sus filas de más); GNOME y wlroots (si no tienen esos protocolos, va lo de antes).
+- **Otras que se propusieron y no se han hecho**: que la vía de DLSS reconozca la imagen R32 de Cyberpunk.
+
+## La profundidad nativa: con nombre, de fábrica, y la de DLSS ya no llega en Cyberpunk (v1.18)
+
+- Rodolfo: «la profundidad por imagen es mas rapida que la de dlss?, puedes nombrarla de forma especial y hacerla
+  default si si, peri solo si es mas rapido correrlo asi en neuralforge activado». Se entendió «por imagen» como la
+  profundidad por uso (la capa copia el búfer de profundidad del propio juego, sin DLSS).
+- **MEDIDO el 29-nov en Cyberpunk**, dentro de la partida (DLSS Ultra Rendimiento con el preajuste Transformer2 y su
+  generación de cuadros x2), con la capa de esta compilación y `tools/lee-capa.py --fases`:
+  - **La vía de DLSS no entrega ninguna profundidad**, ni con Neural Forge ni sin él: 1,0 y 2,2 millones de
+    lanzamientos de núcleos, 0 con profundidad. La causa, en el registro de la capa: el juego le pide número a DLSS
+    para una imagen 853x480 de formato 98 con vista R32_SFLOAT (una copia de la profundidad en una imagen de color), y
+    esa vía solo reconoce formatos de profundidad (D16, D24, D32). Cuando se escribió (v1.13) sí llegaba: era una D32_SFLOAT.
+  - **La por uso sí la da en los dos casos** (853x480 D32_SFLOAT_S8_UINT, 11 pasadas de dibujo por cuadro), una copia
+    por cuadro de verdad, y copiarla no le quita cuadros que se puedan medir:
+
+    | | sin copiar | copiando |
+    |---|---|---|
+    | con Neural Forge (la línea de Steam de Rodolfo: NF con la 5080, MAKO; el juego va topado a 165) | 164,7 · 164,7 · 164,8 | 164,8 · 164,8 · 164,8 (82,3 copias/s) |
+    | sin Neural Forge (la 4090 al 97-98 %) | 261,4 · 257,9 · 257,3 (media 258,9) | 258,1 · 258,3 · 252,5 (media 256,3; 129 copias/s) |
+
+    Sin Neural Forge la diferencia (1 %) es menor que lo que baila una tanda de otra (de 252 a 261).
+  - O sea: no se pudo comparar «cuál es más rápida» porque la de DLSS no trabaja; la que trabaja no cuesta. Y lo que
+    hace hoy la versión instalada (del 27-nov, sin la vía por uso) en este juego es quedarse sin profundidad del juego
+    y tirar de la red.
+- **De fábrica va ella primero** (`modoUso` en `capa/odysseyvk_capa.cpp`): sin poner nada, la por uso copia siempre que
+  tenga su búfer, y la de DLSS comparte la suya solo si la por uso lleva un segundo sin tenerla (un juego de pasadas de
+  render clásicas, que aún no cuenta). `ODYSSEYVK_PROF_USO=1` vuelve al orden de antes; `2`, solo ella; `0`, solo la de
+  DLSS. COMPROBADO con la capa ya cambiada, otra vez en Cyberpunk con Neural Forge: origen 1 (la nativa), 82,3 copias
+  por segundo, 164,7-164,9 cuadros con y sin copia.
+- **El nombre: «Profundidad nativa»** (Native depth). En el panel: la tesela («Profundidad nativa»), el interruptor
+  de Ajustes («Usar la profundidad nativa», en la sección «En los juegos») con su ayuda rehecha (ya no dice que haga
+  falta DLSS ni NVIDIA, ni que el modo rendimiento no la use: desde hace dos días la usa), la fila de Ajustes
+  («Nativa · 853 × 480»), el aviso del atajo («Profundidad: nativa»), el pie de Juegos y el título del cuadrito de los
+  FPS («Nativa» en vez de «DLSS»). Once textos renombrados y uno nuevo, en los siete idiomas (856, 0 sin traducir). La
+  clave de serve.conf sigue siendo `profundidad_dlss`, para no romper lo guardado.
+- **Sin hacer**: que la vía de DLSS reconozca esa imagen R32 (serviría de reserva de verdad en un juego de pasadas
+  clásicas con DLSS); probarlo con otro juego (Raji, RDR2), con FSR o XeSS en vez de DLSS, y en una AMD.
+- Las partidas de Cyberpunk se copiaron antes (160 ficheros); en cada pasada el juego solo reescribió `user.gls`; se
+  devolvió y quedaron idénticas (sha256). El ajuste del juego, igual. Tres arranques del juego, con el servicio
+  instalado parado mientras duraban.
+
 ## Las vistas previas: la columna a su medida, que se aparta sola, y la imagen sobre el mapa (v1.18)
 
 - Rodolfo: «Verifica si es conveniente reestructurar la vista previa del panel de imagen o del de depth, se te ocurre

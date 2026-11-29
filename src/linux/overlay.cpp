@@ -35,6 +35,9 @@
 #ifdef HAVE_EXT_FONDO
 #include "ext-background-effect-v1-client-protocol.h"
 #endif
+#ifdef HAVE_ALFA_MOD
+#include "alpha-modifier-v1-client-protocol.h"
+#endif
 #ifdef HAVE_KWIN_BLUR
 #include "blur-client-protocol.h"
 #endif
@@ -304,6 +307,43 @@ struct Overlay::Impl {
   /* (v1.18) el compositor tiene puesto un cuadro entero nuestro: falso al quitar la tarjeta, al rehacer la capa o si un
      cuadro no se pudo enviar. Sin el no hay trozos que valgan: el cuadro que venga se pinta y se envia entero */
   bool lienzoPuesto = false;
+  /* (v1.18) La aparicion del panel, hecha por el compositor. Antes el panel se repintaba entero en cada cuadro de la
+     aparicion (MEDIDO en 4K: 9 cuadros de 12-20 ms de pintado mas 3-5 de conversion, a ~23 ms cada uno: 43 por segundo).
+     Ahora se pinta UNA vez, ya entero, en un lienzo con `filasDeMas` filas de velo por debajo, y en cada cuadro solo se
+     le dice al compositor que trozo ensenar (wp_viewport: `filaFuente` filas mas abajo, o sea la interfaz mas arriba) y
+     con cuanta opacidad (wp_alpha_modifier_surface_v1). Sale el mismo movimiento que antes: todo sube de la pastilla y
+     se hace opaco. Hace falta el viewport y el protocolo de la opacidad (KWin los tiene); si no, lo de antes */
+  int filasDeMas = 0;
+  double filaFuente = 0.0;
+  bool fuentePuesta = false;
+  bool aparSola = false;   /* quien ensena el panel pidio esta aparicion (Overlay::aparicion) */
+#ifdef HAVE_ALFA_MOD
+  wp_alpha_modifier_v1 *alfaMgr = nullptr;
+  wp_alpha_modifier_surface_v1 *alfaSup = nullptr;
+#endif
+  int altoLienzo() const { return bufAlto + filasDeMas; }
+  bool puedeAparecerSola() const {
+#if defined(HAVE_ALFA_MOD) && defined(HAVE_FRACTIONAL_SCALE)
+    static const bool no = entornoOdyssey("ODYSSEYVK_APARICION_PINTADA") != nullptr;   /* lo de antes, para comparar */
+    return alfaMgr && viewport && !no;
+#else
+    return false;
+#endif
+  }
+  /* el trozo del lienzo que se ensena: sus `bufAlto` filas desde `filaFuente` (va con el siguiente commit) */
+  void ponFuente() {
+#ifdef HAVE_FRACTIONAL_SCALE
+    if (!viewport) return;
+    if (filasDeMas > 0 && bufAncho > 0 && bufAlto > 0) {
+      const double f = std::max(0.0, std::min((double)filasDeMas, filaFuente));
+      wp_viewport_set_source(viewport, wl_fixed_from_int(0), wl_fixed_from_double(f), wl_fixed_from_int(bufAncho), wl_fixed_from_int(bufAlto));
+      fuentePuesta = true;
+    } else if (fuentePuesta) {
+      wp_viewport_set_source(viewport, wl_fixed_from_int(-1), wl_fixed_from_int(-1), wl_fixed_from_int(-1), wl_fixed_from_int(-1));
+      fuentePuesta = false;
+    }
+#endif
+  }
   static void cuadroAnim(void *data, wl_callback *cb, uint32_t) {
     static_cast<Impl *>(data)->cuadroPedido = false;
     wl_callback_destroy(cb);
@@ -363,6 +403,10 @@ struct Overlay::Impl {
 #ifdef HAVE_EXT_FONDO
     if (fondo) ext_background_effect_surface_v1_destroy(fondo);
     if (fondoMgr) ext_background_effect_manager_v1_destroy(fondoMgr);
+#endif
+#ifdef HAVE_ALFA_MOD
+    if (alfaSup) wp_alpha_modifier_surface_v1_destroy(alfaSup);
+    if (alfaMgr) wp_alpha_modifier_v1_destroy(alfaMgr);
 #endif
 #ifdef HAVE_KWIN_BLUR
     if (blur) org_kde_kwin_blur_release(blur);
@@ -654,7 +698,7 @@ struct Overlay::Impl {
     bool guardado = false;
     for (size_t i = 0; i < bloques.size();) {
       Bloque *bl = bloques[i];
-      if (!todos && (!bl->libre || (bl->ancho == bufAncho && bl->alto == bufAlto && !guardado))) {
+      if (!todos && (!bl->libre || (bl->ancho == bufAncho && bl->alto == altoLienzo() && !guardado))) {
         if (bl->libre) guardado = true;   /* uno libre del tamano bueno se queda para el cuadro que viene */
         ++i;
         continue;
@@ -781,7 +825,7 @@ struct Overlay::Impl {
     Bloque *bl = nullptr;
     std::string err;
     for (Bloque *candidato : bloques)
-      if (candidato->libre && candidato->ancho == bufAncho && candidato->alto == bufAlto) {
+      if (candidato->libre && candidato->ancho == bufAncho && candidato->alto == altoLienzo()) {
         bl = candidato;
         break;
       }
@@ -789,15 +833,15 @@ struct Overlay::Impl {
       /* (v1.18) un lienzo es del compositor hasta que lo suelta; si con tres de este tamano no ha soltado ninguno, se
          vuelve a usar uno que no sea el que se ve (antes se reusaban siempre: asi no se crean sin fin) */
       int deEste = 0;
-      for (Bloque *b : bloques) deEste += b->ancho == bufAncho && b->alto == bufAlto ? 1 : 0;
+      for (Bloque *b : bloques) deEste += b->ancho == bufAncho && b->alto == altoLienzo() ? 1 : 0;
       if (deEste >= 3)
         for (Bloque *b : bloques)
-          if (!bl && b != ultimoBloque && b->ancho == bufAncho && b->alto == bufAlto) bl = b, bl->pintado = false;
+          if (!bl && b != ultimoBloque && b->ancho == bufAncho && b->alto == altoLienzo()) bl = b, bl->pintado = false;
     }
     if (!bl) {
       /* si cambió el tamaño de la tarjeta, los lienzos viejos ya no sirven */
       liberaBloques(false);   /* sueltos pero del tamaño viejo: fuera */
-      bl = nuevoBloque(shm, bufAncho, bufAlto, &err);
+      bl = nuevoBloque(shm, bufAncho, altoLienzo(), &err);
       if (!bl) {
         aviso = err;
         hud.olvidaPintado();   /* este cuadro no se pinto: el que venga, entero */
@@ -896,6 +940,12 @@ struct Overlay::Impl {
       for (std::thread &t : trabajo) t.join();
     }
 
+    /* (v1.18) las filas de mas (la aparicion por el compositor): velo, como la ultima fila pintada. Solo al pintar el
+       lienzo entero; despues nadie las toca */
+    if (filasDeMas > 0 && tw == bufAncho && th == bufAlto) {
+      const uint32_t *ultima = lienzo + (size_t)(bufAlto - 1) * saltoFila;
+      for (int f = 0; f < filasDeMas; f++) std::memcpy(lienzo + (size_t)(bufAlto + f) * saltoFila, ultima, saltoFila * sizeof(uint32_t));
+    }
     if (comprueba) {
       /* el cuadro entero, pintado aparte: el lienzo hecho a trozos tiene que ser el mismo (un nivel de holgura) */
       std::vector<float> todo;
@@ -929,6 +979,7 @@ struct Overlay::Impl {
          vuelve a aparecer nunca. Pasaba al rehacer la capa, que es lo que dejaba el aviso
          "tarjeta puesta" en el registro pero nada en la pantalla. */
       poneRegionEntrada();  /* va en el mismo envio que el lienzo */
+      ponFuente();          /* (v1.18) y el trozo del lienzo que se ensena, si lleva filas de mas */
       wl_surface_attach(surf, bl->buf, 0, 0);
       /* (v1.18) el trozo que cambio, en puntos del lienzo (con dos de holgura: la superficie puede ir escalada); un
          compositor viejo no sabe de trozos del lienzo: la superficie entera */
@@ -991,7 +1042,13 @@ struct Overlay::Impl {
     const int nAncho = (int)std::lround(esPanel ? aw : (float)anchoE - ax);
     const int nAlto = (int)std::lround(esPanel ? ah : (float)altoE - ay);
     if (nAncho < 16 || nAlto < 16) return false;
-    const bool cambio = (nAncho != bufAncho || nAlto != bufAlto);
+    /* (v1.18) con la aparicion por el compositor, el lienzo del panel a pantalla completa lleva debajo las filas que
+       sube la interfaz al aparecer (mas una de holgura); se quedan mientras dure ese panel */
+    const int nDeMas = esPanel && aparSola && puedeAparecerSola() && hud.fondoVelado()
+                           ? (int)std::ceil(hud.subidaAparicion()) + 1 : 0;
+    const bool cambio = (nAncho != bufAncho || nAlto != bufAlto || nDeMas != filasDeMas);
+    filasDeMas = nDeMas;
+    if (nDeMas == 0) filaFuente = 0.0;
     ox = ax;
     oy = ay;
     bufAncho = nAncho;
@@ -1185,6 +1242,10 @@ struct Overlay::Impl {
     else if (!std::strcmp(iface, wp_fractional_scale_manager_v1_interface.name))
       s->escalaMgr = static_cast<wp_fractional_scale_manager_v1 *>(wl_registry_bind(
           reg, name, &wp_fractional_scale_manager_v1_interface, std::min<uint32_t>(version, 1)));
+#ifdef HAVE_ALFA_MOD
+    else if (!std::strcmp(iface, wp_alpha_modifier_v1_interface.name))
+      s->alfaMgr = static_cast<wp_alpha_modifier_v1 *>(wl_registry_bind(reg, name, &wp_alpha_modifier_v1_interface, std::min<uint32_t>(version, 1)));
+#endif
     else if (!std::strcmp(iface, wp_viewporter_interface.name))
       s->viewporter = static_cast<wp_viewporter *>(
           wl_registry_bind(reg, name, &wp_viewporter_interface, std::min<uint32_t>(version, 1)));
@@ -1876,6 +1937,35 @@ Hud &Overlay::hud() { return d->hud; }
 
 void Overlay::desenfoque(bool si) {
   if (d) d->desenfoqueQuerido = si;
+}
+
+bool Overlay::puedeAparecerSola() const { return d && d->puedeAparecerSola(); }
+bool Overlay::lienzoPuesto() const { return d && d->lienzoPuesto; }
+
+bool Overlay::aparicion(float a) {
+#if defined(HAVE_ALFA_MOD) && defined(HAVE_FRACTIONAL_SCALE)
+  if (!d || !d->puedeAparecerSola() || !d->surf) return false;
+  Impl &s = *d;
+  a = std::max(0.0f, std::min(1.0f, a));
+  s.aparSola = true;
+  if (!s.alfaSup) s.alfaSup = wp_alpha_modifier_v1_get_surface(s.alfaMgr, s.surf);
+  if (!s.alfaSup) return false;
+  /* lo mismo que hacia dibujaPanel: la interfaz, (1 - a)^2 de su subida mas arriba, y todo a esa opacidad */
+  s.filaFuente = s.filasDeMas > 0 ? (double)((1.0f - a) * (1.0f - a)) * (double)s.hud.subidaAparicion() : 0.0;
+  wp_alpha_modifier_surface_v1_set_multiplier(s.alfaSup, a >= 1.0f ? UINT32_MAX : (uint32_t)((double)a * 4294967295.0));
+  s.ponFuente();
+  if (!(s.layer && !s.hayConfigure)) {
+    /* el primer lienzo no pudo enviarse si la capa aun no estaba confirmada (pasa siempre al abrir): se pinta ahora,
+       que antes lo hacia el repintado de cada vuelta. Despues, sin lienzo nuevo: no cuesta pintar nada */
+    if (!s.lienzoPuesto && s.tarjetaPuesta) s.pintar();
+    else if (s.lienzoPuesto) wl_surface_commit(s.surf);
+  }
+  wl_display_flush(s.dpy);
+  return true;
+#else
+  (void)a;
+  return false;
+#endif
 }
 
 void Overlay::repaint() {
