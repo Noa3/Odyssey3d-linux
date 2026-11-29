@@ -3629,6 +3629,9 @@ static int cmdIntegraciones(int argc, char **argv) {
       for (const auto &[k, v] : j->second.propios) p += (p.empty() ? "" : " · ") + k + "=" + v;
       std::printf("    lo suyo:   %s\n", p.c_str());
     }
+    /* (v1.18) con anticheat, la capa de OdysseyVK no entra en el juego (integ::efectivo) */
+    if (const std::string ac = integ::sinCapa(id); !ac.empty())
+      std::printf("    anticheat: %s → sin la capa de OdysseyVK (la profundidad, de la red)\n", ac.c_str());
     const std::string l = integ::linea(integ::efectivo(e, id), integ::exeDe(e, id), integ::gpuDe(e, id));
     std::printf("    OdysseyVK: %s%s\n", l.empty() ? "(nada)" : l.c_str(), pend.count(id) ? "   ← por escribir" : "");
   }

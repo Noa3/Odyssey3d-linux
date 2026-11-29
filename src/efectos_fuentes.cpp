@@ -257,9 +257,42 @@ Local indexar(const std::string &carpeta) {
   return l;
 }
 
+/* ---- (v1.18) los efectos de MAKO ----
+   Rodolfo: «anade tambien un descargador e instalador para los efectos de mako» y «que los efectos de mako sean
+   opcionales, boton de descarga bajo un listado dropdown para no ser intrusivo». Son los .fx que MAKO le da a su
+   vkBasalt: cinco suyos (Bleach Bypass, Noir, Clarity, Levels Plus, Crop Stretch; GPL-3.0) y catorce de SweetFX y de
+   crosire con las anotaciones cambiadas (MIT y BSD), mas el ReShade.fxh de crosire (CC0). Estan en su repositorio
+   (eugeniosegala/MAKO, en kMakoBase) y, con MAKO instalado, tambien en /usr/share/mako-render/vkbasalt-shaders.
+   MEDIDO el 28-nov con mako-render 5.0.0: los 23 archivos del paquete son identicos, por su SHA-1 de git, a los del
+   repositorio. Por eso, con MAKO instalado, cada archivo se copia del paquete si es el mismo que dice GitHub (no se baja),
+   y si GitHub no responde se instala lo del paquete tal cual. Aqui corren en el visor, sobre lo capturado, como los
+   demas: no hace falta MAKO ni su vkBasalt para usarlos. ODYSSEYVK_MAKO_EFECTOS: otra carpeta en vez de la del paquete
+   (las pruebas; vacia, ninguna) */
+const char *const kMakoBase = "plugin/py_modules/mako_plugin/vkbasalt_shaders/";
+bool esMako(const Fuente &f) { return std::strcmp(f.id, "mako") == 0; }
+std::string carpetaMakoLocal() {
+  const char *e = std::getenv("ODYSSEYVK_MAKO_EFECTOS");
+  const std::string c = e ? e : "/usr/share/mako-render/vkbasalt-shaders";
+  std::error_code ec;
+  return !c.empty() && fs::is_directory(c, ec) ? c : std::string();
+}
+
 /* la ruta de un archivo del repositorio en la carpeta: lo de despues de su primer «Shaders» o «Textures» (sin mirar
    mayusculas), dentro de la de la carpeta; vacio si no va (README, licencias, lo de otros programas) */
 std::string rutaLocal(const Fuente &f, const std::string &ruta) {
+  if (esMako(f)) {
+    /* (v1.18) los de MAKO: solo los de su carpeta de efectos, sin subcarpetas, a Shaders/MAKO. Sus .fx, con «MAKO_»
+       delante: Clarity, Curves, Vibrance y los demas se llaman como los de ReShade y SweetFX sin ser los mismos (MAKO
+       dice que su Clarity y su Levels Plus son otros), y con el nombre de siempre no entrarian donde ya estan aquellos
+       (nunca se pisa uno que haya) ni se sabria cual es cual en la lista. Su ReShade.fxh va a su lado, sin cambiar, y
+       solo si la carpeta no tiene ya uno (la regla de los nombres de abajo); sus licencias y su SOURCE.md, tambien */
+    const std::string base = kMakoBase;
+    if (ruta.rfind(base, 0) != 0) return {};
+    std::string n = ruta.substr(base.size());
+    if (n.empty() || n.find('/') != std::string::npos) return {};
+    if (n.size() > 3 && minusculas(n.substr(n.size() - 3)) == ".fx") n = "MAKO_" + n;
+    return "Shaders/MAKO/" + n;
+  }
   std::vector<std::string> trozos;
   std::stringstream ss(ruta);
   std::string t;
@@ -293,18 +326,30 @@ struct Plan {
   int nuevos = 0, cambian = 0, conflictos = 0, total = 0;
   long long bytes = 0;
   std::string error;
+  bool delPaquete = false;   /* (v1.18) GitHub no respondio y la lista sale del paquete de MAKO instalado */
 };
 Plan planear(const Fuente &f, const Local &l, const std::string &tmp) {
   Plan p;
   const std::string arbol = tmp + "/arbol-" + f.id + ".json";
   p.error = bajarUrl(urlArbol(f), arbol);
-  if (!p.error.empty()) return p;
   std::string json;
   std::vector<Remoto> rs;
   std::string e;
-  if (!leer(arbol, json) || !leerArbol(json, rs, &e)) {
-    p.error = e.empty() ? "arbol ilegible" : e;
-    return p;
+  if (p.error.empty() && (!leer(arbol, json) || !leerArbol(json, rs, &e))) p.error = e.empty() ? "arbol ilegible" : e;
+  if (!p.error.empty()) {
+    /* (v1.18) los de MAKO, sin GitHub: lo que trae su paquete instalado, con su SHA-1 de git calculado aqui */
+    const std::string local = esMako(f) ? carpetaMakoLocal() : std::string();
+    if (local.empty()) return p;
+    rs.clear();
+    std::error_code ec;
+    for (const auto &en : fs::directory_iterator(local, ec)) {
+      std::string contenido;
+      if (!en.is_regular_file(ec) || !leer(en.path().string(), contenido)) continue;
+      rs.push_back({std::string(kMakoBase) + en.path().filename().string(), blobDe(contenido), (long long)contenido.size()});
+    }
+    if (rs.empty()) return p;
+    std::sort(rs.begin(), rs.end(), [](const Remoto &a, const Remoto &b) { return a.ruta < b.ruta; });
+    p.error.clear(), p.delPaquete = true;
   }
   std::set<std::string> vistas, shasPlan, nombresPlan;
   for (const Remoto &r : rs) {
@@ -424,12 +469,27 @@ bool bajarFuente(const std::string &id, std::string *err) {
   std::error_code ec;
   fs::remove_all(lote, ec);
   long hecho = 0;
+  int delPaqueteN = 0;
   for (const Plan::Pieza &pz : p.bajar) {
     const std::string destino = lote + "/" + pz.rel;
     fs::create_directories(fs::path(destino).parent_path(), ec);
-    const std::string e = bajarUrl(urlArchivo(*f, pz.r.ruta), destino);
+    /* (v1.18) los de MAKO: si su paquete instalado trae ese mismo archivo (por su SHA-1), se copia de ahi y no se baja */
     std::string contenido;
-    if (!e.empty()) return falla(pz.r.ruta + ": " + e);
+    bool copiado = false;
+    if (const std::string local = esMako(*f) ? carpetaMakoLocal() : std::string(); !local.empty()) {
+      const std::string origen = local + "/" + nombreBase(pz.r.ruta);
+      if (leer(origen, contenido) && blobDe(contenido) == pz.r.sha) {
+        std::ofstream sale(destino, std::ios::binary);
+        sale.write(contenido.data(), (std::streamsize)contenido.size());
+        copiado = sale.good();
+        if (copiado) delPaqueteN++;
+      }
+    }
+    if (!copiado) {
+      if (p.delPaquete) return falla(pz.r.ruta + ": no se pudo copiar del paquete de MAKO");
+      const std::string e = bajarUrl(urlArchivo(*f, pz.r.ruta), destino);
+      if (!e.empty()) return falla(pz.r.ruta + ": " + e);
+    }
     if (!leer(destino, contenido) || blobDe(contenido) != pz.r.sha) return falla(pz.r.ruta + ": no es el que dice GitHub");
     anotar("bajando", ++hecho, (long)p.bajar.size(), "");
   }
@@ -453,6 +513,9 @@ bool bajarFuente(const std::string &id, std::string *err) {
   fs::remove_all(lote, ec);
   std::printf("[efectos] %s: %d nuevos puestos en %s (%d con un nombre que ya tenias, sin bajar)\n", id.c_str(), puestos, carpeta.c_str(),
               p.conflictos);
+  if (delPaqueteN > 0)
+    std::printf("[efectos] %s: %d copiados del paquete de MAKO instalado%s\n", id.c_str(), delPaqueteN,
+                p.delPaquete ? " (GitHub no respondio: lo que trae el paquete)" : " (los mismos que en GitHub, sin bajarlos)");
   limpiarDuplicados(true);
   /* y lo que queda (nada, si todo fue bien) */
   Plan despues = planear(*f, indexar(carpeta), tmp);

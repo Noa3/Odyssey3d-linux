@@ -1,5 +1,7 @@
 /* integraciones.cpp — ver integraciones.h */
 #include "integraciones.h"
+
+#include "anticheat.h"
 #include "paramspropios.h"
 #include "mako.h"   /* (v1.18) MAKO_FG_HOST, el generador de MAKO que instala OdysseyVK */
 
@@ -421,8 +423,15 @@ Ajustes efectivo(const Estado &e, const std::string &appid) {
   if (!appid.empty())
     if (const auto it = e.juegos.find(appid); it != e.juegos.end())
       for (const auto &[k, v] : it->second.propios) a[k] = v;
+  /* (v1.18) Rodolfo: «los juegos con dlss que tienen anticheat deberían usar una alternativa para la profundidad y que no
+     se detecte». En un juego con anticheat nuestra capa no entra, este como este su interruptor (el de todos o el suyo):
+     su linea sale sin ODYSSEYVK=1 (ni ODYSSEYVK_CONTAR_MAKO=1, que sale de ella) y la profundidad la pone la red, por
+     fuera. Lo que el usuario dejo puesto se guarda tal cual, por si el juego pierde el anticheat */
+  if (a["odysseyvk"] == "1" && !sinCapa(appid).empty()) a["odysseyvk"] = "0";
   return a;
 }
+
+std::string sinCapa(const std::string &appid) { return appid.empty() ? std::string() : anticheat::deJuego(appid); }
 
 void fijar(Estado &e, const std::string &appid, const std::string &clave, const std::string &valor) {
   auto pon = [&](const std::string &k, const std::string &v) {

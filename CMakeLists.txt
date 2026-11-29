@@ -237,6 +237,7 @@ add_executable(odysseyvk
   src/mako_instalar.cpp
   src/fgvideo.cpp
   src/integraciones.cpp
+  src/anticheat.cpp
   src/efectos.cpp
   src/efectos_vk.cpp
   src/efectos_fuentes.cpp
@@ -386,7 +387,7 @@ install(TARGETS odysseyvk RUNTIME DESTINATION bin)
 # panel lo usa si esta junto a `odysseyvk`; si no, `odysseyvk ajustes`.
 if(WAYLAND_CLIENT_FOUND)
   add_executable(odysseyvk-panel src/panel_main.cpp src/panel_ajustes.cpp ${PLAT}/overlay.cpp src/vkui.cpp src/preferencias.cpp src/monitor.cpp
-                 src/integraciones.cpp src/mako.cpp ${PLAT}/wm.cpp src/ajuste.cpp src/idioma.cpp src/util.cpp ${PLAT_PLATAFORMA} ${PLAT}/atajos.cpp src/pngsave.cpp
+                 src/integraciones.cpp src/anticheat.cpp src/mako.cpp ${PLAT}/wm.cpp src/ajuste.cpp src/idioma.cpp src/util.cpp ${PLAT_PLATAFORMA} ${PLAT}/atajos.cpp src/pngsave.cpp
                  src/efectos.cpp
                  ${PROTO_GEN})
   add_dependencies(odysseyvk-panel fuentes)

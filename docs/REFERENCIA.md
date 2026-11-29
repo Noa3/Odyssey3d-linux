@@ -73,7 +73,7 @@ Lo que tienes:
   aspita lo quita. *Añadir un efecto* abre un selector a lo ancho de la pantalla con los que usan
   la profundidad y los que no, que corre solo con el ratón sobre sus botones. Las *fuentes públicas* (ReShade, SweetFX,
   qUINT, prod80, AstrayFX...) bajan solo los archivos que no tienes, comparados por contenido con GitHub: lo que ya tienes con ese nombre
-  se queda y nunca se reemplaza, y lo bajado que quede duplicado se borra; la que no tiene nada nuevo sale en gris. El compilador es el de ReShade FX (crosire, BSD-3) con los arreglos de vkDaedalus.
+  se queda y nunca se reemplaza, y lo bajado que quede duplicado se borra; la que no tiene nada nuevo sale en gris. Los *efectos de MAKO* (los que trae su vkBasalt: Bleach Bypass, Noir, Clarity, Levels Plus, Crop Stretch y sus versiones de catorce de SweetFX) van aparte, en una sección plegada al final: son opcionales y no se bajan solos. Al pulsar su botón entran en `Shaders/MAKO` con `MAKO_` delante del nombre, sin tocar los tuyos; con MAKO instalado se copian de su paquete (comprobados contra GitHub) y no hace falta MAKO para usarlos. El compilador es el de ReShade FX (crosire, BSD-3) con los arreglos de vkDaedalus.
 - **Teclas de juego.** Solo sobre un juego: `Insert` oculta o muestra la pastilla, `Supr` cambia la profundidad entre
   DLSS y el modelo elegido, `Fin` enciende o apaga la generación de cuadros de MAKO, `RePág` / `AvPág` dan x2 → x3 → x4 y
   al revés, `Inicio` enciende o apaga los efectos del juego (todas se cambian en Atajos de teclado). `Fin` es también la tecla del menú de vkDaedalus: KDE se la queda
@@ -455,6 +455,28 @@ una de las tres cosas: la profundidad de DLSS, el HUD plano y el cuadro de FPS. 
 Fluidez → *Tope de FPS de la capa* limita cuántas profundidades y máscaras del HUD copia la capa por segundo
 dentro del juego (el visor hace 6 mapas de profundidad por segundo de fábrica): el juego gasta menos en
 copias que nadie usa. Se aplica al momento, como media exacta.
+
+### Juegos con anticheat
+
+En un juego con anticheat la capa **no entra**. Lee el búfer de profundidad dentro del proceso del juego, que es
+justo lo que hace una trampa de ver a través de las paredes, y a un anticheat le da igual para qué se use. Así que:
+
+- Integraciones le quita `ODYSSEYVK=1` a la línea de Steam de ese juego (y `ODYSSEYVK_CONTAR_MAKO=1`, que sale de
+  ella), esté como esté la casilla de todos los juegos o la suya. En su página sale el aviso con el anticheat que se
+  le vio y la casilla queda en gris. Lo que tenías puesto se guarda, por si el juego lo pierde.
+- Si aun así se carga (una línea escrita a mano, la variable puesta para todo el escritorio, un lanzador que no es
+  Steam), la capa se queda **inerte**: no engancha ninguna llamada del juego, no le pide extensiones al dispositivo
+  y no abre memoria compartida. Lo dice en su registro (`[anticheat]`).
+- La profundidad del 3D y de los efectos sale entonces de la red, sobre la imagen que el visor captura de la
+  pantalla: todo fuera del juego. OdysseyVK no esconde nada de ningún anticheat; no deja nada suyo dentro.
+
+Cómo se sabe, sin internet: EasyAntiCheat, BattlEye, EA AntiCheat, GameGuard, XIGNCODE3, PunkBuster y otros dejan su
+carpeta o su lanzador en la del juego; VAC no deja archivos y se lee de la caché de Steam (`appcache/appinfo.vdf`,
+la categoría «Valve Anti-Cheat» de la tienda). `odysseyvk integraciones ver` lo dice juego por juego.
+
+Las demás capas de Integraciones (MangoHud, MAKO, vkBasalt…) son de otros programas y sí entran en el juego si las
+enciendes: eso lo decides tú. Un juego que solo usa el anticheat en su modo en línea cuenta igual: no se puede saber
+desde fuera en qué modo se abrió.
 
 ## Integraciones: las opciones de lanzamiento de Steam
 

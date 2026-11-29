@@ -1395,6 +1395,9 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     const auto it = ef.find(k);
     return it == ef.end() ? std::string() : it->second;
   };
+  /* (v1.18) Rodolfo: «los juegos con dlss que tienen anticheat deberían usar una alternativa para la profundidad y que no
+     se detecte»: el anticheat de este juego, si lleva (anticheat.h) */
+  const std::string anticheatJuego = jid.empty() ? std::string() : integ::sinCapa(jid);
   auto interruptor = [&](const char *clave, const std::string &rotulo, const std::string &ayuda) {
     Hud::ItemPanel it;
     it.tipo = Hud::ItemPanel::Interruptor, it.rotulo = rotulo, it.valor = val(clave) == "1", it.ayuda = ayuda;
@@ -1405,6 +1408,10 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     if (!integ::instalado(clave)) {
       it.apagado = true, it.pastilla = idioma::tr("No instalada");
       it.ayuda = std::string(idioma::tr("Esta herramienta no está instalada en el equipo")) + (ayuda.empty() ? "" : " · " + ayuda);
+    } else if (!anticheatJuego.empty() && std::strcmp(clave, "odysseyvk") == 0) {
+      /* (v1.18) con anticheat nuestra capa no entra en el juego, este como este el interruptor (integ::efectivo) */
+      it.apagado = true, it.pastilla = idioma::tr("Anticheat");
+      it.nota = idioma::tr("En este juego no se pone: lleva anticheat");
     } else if (otra[0] && !it.valor && val(otra) == "1") {
       it.apagado = true;
       it.nota = idioma::trf("Es una u otra: está puesto {}", {std::strcmp(otra, "vkdaedalus") == 0 ? "ENABLE_VKDAEDALUS" : "vkdaedalus-run"});
@@ -1447,6 +1454,13 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
       u.valorTexto = idioma::tr("Usar"), u.valor = true;
       pon(u, "integ:usar");
       return;
+    }
+    if (!anticheatJuego.empty()) {   /* (v1.18) */
+      Hud::ItemPanel in;
+      in.tipo = Hud::ItemPanel::Info;
+      in.rotulo = idioma::trf("Este juego lleva anticheat ({}): la capa de OdysseyVK no entra en él", {anticheatJuego == "anticheat" ? std::string(idioma::tr("por sus archivos")) : anticheatJuego});
+      in.nota = idioma::tr("La profundidad del 3D y de los efectos sale de la red, por fuera del juego. Las demás capas de esta lista (MangoHud, MAKO…) son de otros programas y sí entran en el juego si las enciendes.");
+      pon(in, "");
     }
   }
 
@@ -1899,6 +1913,11 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
     /* (v1.15) lo de gris no se enciende: lo que no esta instalado, o con su otra puesta */
     const char *otra = integ::excluyente(que);
     if (nuevo == "1" && (!integ::instalado(que) || (otra[0] && ef.count(otra) && ef.at(otra) == "1"))) return false;
+    /* (v1.18) ni nuestra capa en un juego con anticheat (`ef` ya la trae apagada: integ::efectivo) */
+    if (que == "odysseyvk" && !g_integJuego.empty() && !integ::sinCapa(g_integJuego).empty()) {
+      if (aviso) *aviso = idioma::tr("En este juego no se pone: lleva anticheat");
+      return false;
+    }
   } else if (que == "filtro") {
     nuevo = sub == 1 ? "nis" : "fsr";
   } else if (que == "render" || que == "salida") {
@@ -2768,7 +2787,7 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     else std::snprintf(t, sizeof t, "%.1f MB", (double)b / (1024.0 * 1024.0));
     return std::string(t);
   };
-  for (const efectos::Fuente &f : efectos::fuentesPublicas()) {
+  auto filaFuente = [&](const efectos::Fuente &f) {
     Hud::ItemPanel r;
     r.tipo = Hud::ItemPanel::Boton, r.rotulo = idioma::tr(f.nombre);
     r.nota = std::string(f.repo) + " · " + idioma::tr(f.nota);
@@ -2799,6 +2818,37 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     if (!bajando && baj.id == f.id && !baj.error.empty())
       r.nota += " · " + idioma::trf("no se pudo: {}", {baj.error == "cortada" ? std::string(idioma::tr("se cortó a medias")) : baj.error});
     pon(r, std::string("efx:fuente:") + f.id);
+  };
+  const efectos::Fuente *mako = nullptr;
+  for (const efectos::Fuente &f : efectos::fuentesPublicas()) {
+    if (std::strcmp(f.id, "mako") == 0) mako = &f;
+    else filaFuente(f);
+  }
+  /* (v1.18) los de MAKO, aparte y plegados (Rodolfo: «que los efectos de mako sean opcionales, boton de descarga bajo un
+     listado dropdown para no ser intrusivo»): la seccion sale cerrada y nada se baja solo. Dentro, que son y su boton */
+  if (mako) {
+    Hud::ItemPanel sp;
+    sp.tipo = Hud::ItemPanel::Seccion, sp.rotulo = idioma::tr("EFECTOS DE MAKO"), sp.plegable = true;
+    const auto em = estados.find(mako->id);
+    const bool yaEstan = em != estados.end() && em->second.error.empty() && em->second.total > 0 && em->second.nuevos == 0;
+    sp.nota = idioma::tr(yaEstan ? "Ya los tienes" : "Opcionales: no se bajan solos");
+    sp.valor = seccionesAbiertas().count("efx-mako") > 0 || (baj.enMarcha && baj.id == mako->id);
+    pon(sp, "plegar:efx-mako");
+    if (sp.valor) {
+      Hud::ItemPanel n1;
+      n1.tipo = Hud::ItemPanel::Nota;
+      n1.rotulo = idioma::tr("Los de MAKO: Bleach Bypass, Noir, Clarity, Levels Plus y Crop Stretch.");
+      pon(n1, "");
+      Hud::ItemPanel n2;
+      n2.tipo = Hud::ItemPanel::Nota;
+      n2.rotulo = idioma::tr("Y sus versiones de los de SweetFX: Vibrance, Curves, Technicolor, DPX, Fake HDR, Film Grain…");
+      pon(n2, "");
+      Hud::ItemPanel n3;
+      n3.tipo = Hud::ItemPanel::Nota;
+      n3.rotulo = idioma::tr("Salen en la lista con MAKO_ delante, en su carpeta Shaders/MAKO, sin tocar los tuyos. No hace falta tener MAKO.");
+      pon(n3, "");
+      filaFuente(*mako);
+    }
   }
 }
 

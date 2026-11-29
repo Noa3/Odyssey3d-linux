@@ -78,7 +78,7 @@ What you get:
   effect* opens a full-width picker split into effects that use depth and those that don't, with hover-to-scroll
   buttons. *Public sources* (ReShade, SweetFX, qUINT, prod80, AstrayFX...) download only the files you don't have,
   compared by content against GitHub: files you already have by name are kept and never replaced, and downloaded files that
-  end up duplicated are deleted; a source with nothing new is greyed out. The compiler is ReShade FX
+  end up duplicated are deleted; a source with nothing new is greyed out. *MAKO's effects* (the ones shipped with its vkBasalt: Bleach Bypass, Noir, Clarity, Levels Plus, Crop Stretch and its versions of fourteen SweetFX ones) sit apart, in a folded section at the end: they are optional and never downloaded on their own. Their button puts them in `Shaders/MAKO` with `MAKO_` in front of the name, leaving yours untouched; with MAKO installed they are copied from its package (checked against GitHub), and you don't need MAKO to use them. The compiler is ReShade FX
   (crosire, BSD-3) as patched by vkDaedalus.
 - **A test on every layer change**: another network, DLSS depth coming or going, or another DLSS preset in the game
   gets a 3-second measurement of what runs (game FPS, maps per second, lost refreshes, how busy each card is) in the
@@ -438,6 +438,28 @@ with DLSS turns each of the three things off: the DLSS depth, the flat HUD and t
 Settings → Smoothness → *Layer FPS cap* limits how many depths and HUD masks per second the layer copies
 inside the game (the viewer makes 6 depth maps a second by default), so the game spends less on copies
 nobody uses; it applies at once, as an exact average.
+
+### Games with anti-cheat
+
+In a game with anti-cheat the layer **stays out**. It reads the depth buffer inside the game's process, which is
+exactly what a wallhack does, and an anti-cheat does not care what it is used for. So:
+
+- Integrations removes `ODYSSEYVK=1` from that game's Steam line (and `ODYSSEYVK_CONTAR_MAKO=1`, which follows it),
+  whatever the all-games box or the game's own box says. Its page shows a notice naming the anti-cheat that was
+  found and the box is greyed out. Your setting is kept, in case the game drops its anti-cheat.
+- If it gets loaded anyway (a hand-written line, the variable set for the whole desktop, a launcher that is not
+  Steam), the layer goes **inert**: it hooks none of the game's calls, asks the device for no extensions and opens no
+  shared memory. Its log says so (`[anticheat]`).
+- Depth for 3D and for the effects then comes from the network, on the image the viewer captures from the screen:
+  all of it outside the game. OdysseyVK hides nothing from any anti-cheat; it leaves nothing of its own inside.
+
+How it knows, offline: EasyAntiCheat, BattlEye, EA AntiCheat, GameGuard, XIGNCODE3, PunkBuster and others leave
+their folder or launcher in the game's folder; VAC leaves no files and is read from Steam's cache
+(`appcache/appinfo.vdf`, the store's "Valve Anti-Cheat" category). `odysseyvk integraciones ver` says it game by game.
+
+The other layers in Integrations (MangoHud, MAKO, vkBasalt…) belong to other programs and do go into the game if you
+turn them on: that is your call. A game that only uses anti-cheat in its online mode counts the same: there is no
+telling from outside which mode it was started in.
 
 ## Integrations: Steam launch options
 

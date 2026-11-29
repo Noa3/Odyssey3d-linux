@@ -673,6 +673,8 @@ const std::vector<Fuente> &fuentesPublicas() {
       {"cshade", "CShade", "papadanku/CShade", "Bloom, AA, flujo óptico y más"},
       {"insane", "Insane-Shaders", "LordOfLunacy/Insane-Shaders", "Oilify, ReVeil, Halftone..."},
       {"dh", "DH", "AlucardDH/dh-reshade-shaders", "RTGI, UBR, color..."},
+      /* (v1.18) los de MAKO (ver efectos_fuentes.cpp): opcionales, y en el panel van aparte y plegados */
+      {"mako", "MAKO", "eugeniosegala/MAKO", "Los efectos de su vkBasalt"},
   };
   return f;
 }

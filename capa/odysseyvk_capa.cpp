@@ -79,6 +79,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "anticheat.h"
 #include "protocolo.h"
 
 #define EXPORTA extern "C" __attribute__((visibility("default")))
@@ -98,6 +99,7 @@ std::string carpeta() {
 std::string carpetaVolcados();
 FILE *g_log = nullptr;
 bool sonda();
+bool inerte();   /* (v1.18) el juego lleva anticheat: la capa no hace nada (ver «inerte») */
 int modoUso();   /* (v1.18) ODYSSEYVK_PROF_USO: ver «la profundidad por uso» */
 /* (v1.18) Ningun juego puede escribir una linea por cuadro (Rodolfo: «asegurate de que ningun juego pueda escribir una
    linea por cuadro»). MEDIDO en Raji, 27-nov: una linea que salia en cada cuadro dio 16 000 lineas (3 MB) en 8 minutos
@@ -481,6 +483,66 @@ uint32_t bytesColor(VkFormat f) {
     default:
       return 0;
   }
+}
+/* ---- (v1.18) inerte: en un juego con anticheat la capa no hace nada ----
+   Rodolfo: «los juegos con dlss que tienen anticheat deberían usar una alternativa para la profundidad y que no se
+   detecte». Lo normal es que la capa ni se cargue: Integraciones le quita ODYSSEYVK=1 a la linea de Steam de esos juegos
+   (integ::efectivo). Esto es por si la cargan igual (una linea escrita a mano, la variable puesta para todo el
+   escritorio, un lanzador que no es Steam): no engancha ninguna llamada del juego, no le pide extensiones al dispositivo,
+   no abre memoria compartida ni arranca hilos; solo pasa cada llamada a la capa de abajo. La profundidad la pone la red
+   en el visor, por fuera. No se esconde: sigue en la lista de capas del proceso, sin tocar nada.
+   La carpeta del juego: la que da Steam (STEAM_COMPAT_INSTALL_PATH, tambien con Proton, donde el ejecutable es wine);
+   sin ella, la de steamapps/common del ejecutable, o la suya y la de trabajo, solo por encima. VAC, por el SteamAppId
+   en la cache de Steam (ver anticheat.h) */
+const std::string &anticheatDelJuego() {
+  static const std::string cual = [] {
+    std::string a;
+    const char *steam = std::getenv("STEAM_COMPAT_INSTALL_PATH");
+    if (steam && steam[0]) {
+      a = anticheat::enCarpeta(steam);
+    } else {
+      char exe[1024];
+      const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+      const std::string r(exe, n > 0 ? (size_t)n : 0);
+      static const char kComun[] = "/steamapps/common/";
+      const size_t p = r.find(kComun);
+      if (p != std::string::npos) {
+        a = anticheat::enCarpeta(r.substr(0, r.find('/', p + sizeof kComun - 1)));
+      } else {
+        const size_t b = r.rfind('/');
+        if (b != std::string::npos && b > 0) a = anticheat::enCarpeta(r.substr(0, b), 2, 5000);
+        char cwd[1024];
+        const char *home = std::getenv("HOME");
+        if (a.empty() && getcwd(cwd, sizeof cwd) && std::strcmp(cwd, "/") != 0 && !(home && !std::strcmp(cwd, home)))
+          a = anticheat::enCarpeta(cwd, 2, 5000);
+      }
+    }
+    if (!a.empty() && a != "anticheat") return a;
+    const char *id = std::getenv("SteamAppId");
+    if (!id || !id[0]) id = std::getenv("SteamGameId");
+    const unsigned long appid = id ? std::strtoul(id, nullptr, 10) : 0;
+    if (appid > 0 && appid <= 0xffffffffUL) {
+      std::vector<std::string> donde;
+      if (const char *c = std::getenv("STEAM_COMPAT_CLIENT_INSTALL_PATH")) donde.push_back(c);
+      if (const char *h = std::getenv("HOME")) {
+        donde.push_back(std::string(h) + "/.steam/steam");
+        donde.push_back(std::string(h) + "/.local/share/Steam");
+      }
+      for (const std::string &d : donde) {
+        bool leida = false;
+        const std::set<uint32_t> con = anticheat::vacDeAppinfo(d + "/appcache/appinfo.vdf", &leida);
+        if (!leida) continue;
+        if (con.count((uint32_t)appid)) return std::string("VAC");
+        break;
+      }
+    }
+    return a;
+  }();
+  return cual;
+}
+bool inerte() {
+  static const bool i = !anticheatDelJuego().empty();
+  return i;
 }
 bool sonda() {
   static const bool s = [] {
@@ -2635,7 +2697,7 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice fisico, const VkDev
   VkDeviceCreateInfo c2 = *ci;
   std::vector<const char *> exts(ci->ppEnabledExtensionNames, ci->ppEnabledExtensionNames + ci->enabledExtensionCount);
   bool conHost = false;
-  {
+  if (!inerte()) {   /* (v1.18) con anticheat, el dispositivo tal cual lo pidio el juego */
     uint32_t n = 0;
     std::vector<VkExtensionProperties> todas;
     if (inst->enumExt && inst->enumExt(fisico, nullptr, &n, nullptr) == VK_SUCCESS) {
@@ -2771,6 +2833,9 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *ci, co
   std::lock_guard<std::mutex> g(g_mx);
   g_inst[llave(*inst)] = in;
   anota("[instancia] creada (%s)", ci->pApplicationInfo && ci->pApplicationInfo->pApplicationName ? ci->pApplicationInfo->pApplicationName : "sin nombre");
+  if (inerte())
+    anota("[anticheat] este juego lleva %s: la capa se queda inerte (no engancha nada ni comparte la profundidad); el 3D usa la de la red",
+          anticheatDelJuego().c_str());
   if (nombresActivo()) {   /* (v1.18) la sonda de nombres: sin VK_EXT_debug_utils encendida no puede llegar ninguno */
     bool con = false;
     for (uint32_t i = 0; i < ci->enabledExtensionCount; i++)
@@ -2798,6 +2863,10 @@ VKAPI_ATTR void VKAPI_CALL DestroyInstance(VkInstance inst, const VkAllocationCa
 
 PFN_vkVoidFunction gancho(const char *n) {
 #define G(nombre, fn) if (!std::strcmp(n, nombre)) return (PFN_vkVoidFunction)&fn
+  if (inerte()) {   /* (v1.18) con anticheat: solo soltar lo apuntado al cerrar el dispositivo; lo demas, a la de abajo */
+    G("vkDestroyDevice", DestroyDevice);
+    return nullptr;
+  }
   G("vkCreateImage", CreateImage);
   G("vkDestroyImage", DestroyImage);
   G("vkCreateImageView", CreateImageView);
@@ -2853,6 +2922,7 @@ PFN_vkVoidFunction gancho(const char *n) {
 }
 /* los de NVX solo si el dispositivo de abajo los tiene: si no, devolverlos haria creer que existen */
 PFN_vkVoidFunction ganchoNvx(const char *n) {
+  if (inerte()) return nullptr;   /* (v1.18) */
   if (!std::strcmp(n, "vkGetImageViewHandleNVX")) return (PFN_vkVoidFunction)&GetImageViewHandleNVX;
   if (!std::strcmp(n, "vkGetImageViewHandle64NVX")) return (PFN_vkVoidFunction)&GetImageViewHandle64NVX;
   if (!std::strcmp(n, "vkCmdCuLaunchKernelNVX")) return (PFN_vkVoidFunction)&CmdCuLaunchKernelNVX;
@@ -3040,6 +3110,7 @@ VKAPI_ATTR VkResult VKAPI_CALL ContCreateDevice(VkPhysicalDevice f, const VkDevi
     std::lock_guard<std::mutex> g(g_contMx);
     g_contDisp[claveCont(*dev)] = d;
   }
+  if (inerte()) d.presentar = nullptr;   /* (v1.18) con anticheat ni se cuenta ni se abre la memoria de la cuenta */
   if (d.presentar) abrirFg();
   return r;
 }

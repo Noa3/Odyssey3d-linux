@@ -50,6 +50,55 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## Los juegos con anticheat, sin la capa; y los efectos de MAKO, opcionales (v1.18)
+
+- Rodolfo: «anade tambien un descargador e instalador para los efectos de mako, los juegos con dlss que tienen
+  anticheat deberían usar una alternativa para la profundidad y que no se detecte», y después: «que los efectos de mako
+  sean opcionales, boton de descarga bajo un listado dropdown para no ser intrusivo».
+- **El anticheat.** La capa de Vulkan lee el búfer de profundidad dentro del proceso del juego: lo mismo que hace una
+  trampa de ver a través de las paredes. La salida no es esconderla, sino que no esté:
+  - **La línea de Steam** de un juego con anticheat sale sin `ODYSSEYVK=1` (ni `ODYSSEYVK_CONTAR_MAKO=1`), esté como
+    esté la casilla de todos o la suya (`integ::efectivo`). Lo que el usuario tenía puesto se guarda. En las
+    Integraciones del juego, un aviso con el anticheat que se le vio y la casilla en gris con la pastilla «Anticheat».
+  - **La capa, inerte**, por si la cargan igual (una línea a mano, la variable para todo el escritorio, otro lanzador):
+    solo engancha `vkDestroyDevice` para soltar lo suyo, no le añade `VK_EXT_external_memory_host` al dispositivo, no
+    abre memoria compartida ni hilos, y el contador de MAKO no cuenta. Lo apunta en su registro (`[anticheat]`).
+  - **La profundidad**, de la red sobre la imagen capturada, como en cualquier juego sin la capa: todo por fuera.
+  - **Cómo se sabe** (`capa/anticheat.h`, lo mismo en la capa y en el programa; sin internet): por los nombres de la
+    carpeta del juego, hasta cuatro carpetas de hondo (EasyAntiCheat, BattlEye, EA AntiCheat, GameGuard, XIGNCODE3,
+    PunkBuster, Anti-Cheat Expert, Denuvo Anti-Cheat, mhyprot, Nexon, EQU8, o un nombre que diga «anticheat»); y VAC,
+    que no deja archivos, por la categoría 8 de la tienda en la caché de Steam (`appcache/appinfo.vdf`, binario, en
+    sus formatos 0x07564427, 28 y 29). MEDIDO en la de Rodolfo: 11 MB, 3820 aplicaciones, 112 con VAC, 18 ms en
+    leerla; de sus 12 juegos instalados, ninguno con anticheat.
+  - `odysseyvk integraciones ver` dice el anticheat de cada juego.
+- **Los efectos de MAKO** (los .fx que MAKO le da a su vkBasalt: cinco suyos y catorce de SweetFX y crosire con las
+  anotaciones cambiadas, más su `ReShade.fxh`): una fuente más de `efectos_fuentes.cpp`, `mako`
+  (eugeniosegala/MAKO), con tres cosas suyas:
+  - van a `Shaders/MAKO` y sus .fx con `MAKO_` delante: se llaman como los de ReShade y SweetFX sin ser los mismos
+    (Rodolfo ya tiene `Clarity.fx` y `LevelsPlus.fx`), y con el nombre de siempre no entrarían ni se distinguirían;
+  - con MAKO instalado, cada archivo se copia de su paquete si su SHA-1 de git es el que dice GitHub (MEDIDO con
+    mako-render 5.0.0: los 23 son idénticos), y si GitHub no responde se instala lo del paquete;
+  - en el panel van aparte, en una sección plegada («Efectos de MAKO · Opcionales: no se bajan solos») al final de
+    las fuentes públicas, con qué son y su botón dentro.
+- **Probado**: `tools/prueba_anticheat.cpp` (18 comprobaciones: nombres, carpetas, y una appinfo de mentira en los
+  tres formatos, cortada y ajena). Un Steam de mentira con tres juegos (uno con la carpeta EasyAntiCheat, uno con VAC
+  en su appinfo, uno limpio), los tres con `ODYSSEYVK=1 %command%`: `integraciones escribir` deja sin ella a los dos
+  primeros y no toca el tercero, y a la segunda vez no hay nada que escribir. La capa de esta compilación con `vkcube`
+  dentro de gamescope sin pantalla: en la carpeta limpia engancha la cadena de presentación; con EasyAntiCheat en la
+  carpeta, o con VAC por su `SteamAppId`, se queda inerte y el cubo corre igual. Los efectos, en carpetas de prueba:
+  con MAKO instalado (23 copiados del paquete), sin MAKO (de un espejo de GitHub en `file://`), sin GitHub (del
+  paquete), sin ninguno (dice que no se pudo y no pone nada), con un `Clarity.fx` y un `ReShade.fxh` propios (se
+  quedan; entra `MAKO_Clarity.fx`) y con un archivo alterado (no pone nada). Los 19 compilan con el compilador del
+  visor. El panel, en capturas: la sección cerrada y abierta, y el aviso en español y en inglés.
+  `traducciones.py revisar`: 0 sin traducir (12 textos nuevos).
+- **Sin probar**: un juego de verdad con anticheat (Rodolfo no tiene ninguno instalado): ni que su carpeta se
+  reconozca, ni que el anticheat lo acepte. Los efectos de MAKO sobre un juego (compilan; no se han visto puestos).
+  La bajada de verdad desde GitHub de sus archivos (sí la de su lista; los archivos, de un espejo local). El
+  contador de MAKO con la capa inerte (el cambio es una línea; la prueba del cubo fue con la capa de la profundidad).
+- **Lo que no hace**: no hay forma de forzar la capa en un juego con anticheat (uno que solo lo usa en línea cuenta
+  igual). Las capas de otros (MangoHud, MAKO, vkBasalt) siguen entrando si el usuario las enciende: el aviso lo dice.
+  Un juego de fuera de Steam bajo Wine no se reconoce si no corre desde su carpeta.
+
 ## El README, corto y con dibujos (v1.18)
 
 - Rodolfo: «si, entonces metelo al modo rendimiento, reescribe el git, hazlo simple, corto y con muchas explicaciones

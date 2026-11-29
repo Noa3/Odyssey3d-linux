@@ -70,8 +70,11 @@ struct Estado {
 std::string rutaConf();
 Estado cargar();
 bool guardar(const Estado &e, std::string *err = nullptr);
-/* lo que vale para un juego: lo de todos con lo suyo encima */
+/* lo que vale para un juego: lo de todos con lo suyo encima. (v1.18) Salvo ODYSSEYVK en un juego con anticheat, que sale
+   apagada: nuestra capa no entra en el (ver sinCapa) */
 Ajustes efectivo(const Estado &e, const std::string &appid);
+/* (v1.18) el anticheat por el que ese juego va sin la capa de OdysseyVK («EasyAntiCheat», «VAC»...), o vacio (anticheat.h) */
+std::string sinCapa(const std::string &appid);
 /* cambia una clave en todos (appid vacio) o en un juego: si queda igual que lo de todos, deja de ser propia.
    El reescalado enciende gamescope; apagar gamescope apaga el reescalado (Rodolfo: «la casilla de reescalado
    Gamescope, que al activarla se active lo de gamescope») */
