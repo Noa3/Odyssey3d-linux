@@ -37,7 +37,11 @@
 
    Version 6: `lectorTopeFps`, tambien del visor: cuantas copias por segundo hace la capa como mucho (la
    profundidad y la mascara del HUD); 0 = sin tope. Es el ajuste «Tope de FPS de la capa» (Ajustes → Fluidez):
-   el visor hace 6 mapas por segundo de fabrica y el juego, sin tope, copia en cada cuadro. */
+   el visor hace 6 mapas por segundo de fabrica y el juego, sin tope, copia en cada cuadro.
+
+   (v1.18, sin cambiar de version) `origen`, en el hueco que era relleno: de donde saca la capa la profundidad, para que el
+   visor lo diga. 0 = la que el juego le da a DLSS; 1 = el bufer de profundidad mas usado (la profundidad por uso, sin
+   DLSS y con cualquier tarjeta; llega con un cuadro de retraso). */
 #pragma once
 #include <stdint.h>
 
@@ -71,7 +75,8 @@ typedef struct OdvkProfCabecera {
   uint64_t hudUltimoSeq;                 /* lo escribe la tarjeta; 0 = no hay (o no se encontro) HUD */
   uint32_t hudFuenteAncho, hudFuenteAlto;  /* la imagen del HUD del juego, para el registro */
   uint32_t hudCapasMax;                  /* version 3: ODVK_HUD_CAPAS */
-  uint32_t relleno;
+  uint32_t origen;                       /* (v1.18) de donde sale: 0 = la que el juego le da a DLSS · 1 = el bufer de
+                                            profundidad mas usado, sin DLSS (antes, relleno: los visores viejos no lo miran) */
   uint64_t presentes;                    /* version 4: los cuadros presentados por el juego (offset 112) */
   uint32_t lectorQuiereHud;              /* version 5: lo escribe el visor; 1 = quiere la mascara (offset 120) */
   uint32_t lectorTopeFps;                /* version 6: lo escribe el visor; copias por segundo, 0 = sin tope (124) */

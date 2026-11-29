@@ -65,8 +65,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <thread>
 #include <cerrno>
 #include <chrono>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -96,6 +98,7 @@ std::string carpeta() {
 std::string carpetaVolcados();
 FILE *g_log = nullptr;
 bool sonda();
+int modoUso();   /* (v1.18) ODYSSEYVK_PROF_USO: ver «la profundidad por uso» */
 /* (v1.18) Ningun juego puede escribir una linea por cuadro (Rodolfo: «asegurate de que ningun juego pueda escribir una
    linea por cuadro»). MEDIDO en Raji, 27-nov: una linea que salia en cada cuadro dio 16 000 lineas (3 MB) en 8 minutos
    y 10 MB a los 20, en /tmp (que es memoria) y con una escritura por cuadro en el hilo del juego. El tope va aqui, en la
@@ -326,6 +329,20 @@ struct Dispositivo {
      MEDIDO (fase 3): la salida 4K de DLSS, copiada al volcar, ya tenia trozos del HUD: el juego lo dibuja en
      una imagen propia que comparte memoria con ella. Su alfa seria la mascara exacta. */
   PFN_vkCmdBeginRendering beginRendering = nullptr, beginRenderingKHR = nullptr;
+  /* (v1.18) la profundidad por uso, sin DLSS: ver elegirPorUso */
+  std::unordered_map<VkImage, int> pasadasCuadro;   /* pasadas de dibujo de cada bufer de profundidad en este cuadro */
+  VkImage profUso = VK_NULL_HANDLE, profCandidata = VK_NULL_HANDLE;
+  int candidataVeces = 0;
+  int usoPasadas = 0;            /* las de la elegida en el ultimo cuadro contado */
+  int usoLimpiezas = 0;          /* veces que el juego la limpio en este cuadro */
+  int usoLimpiezasAntes = -1;    /* y en el anterior (para el registro) */
+  long usoCopiadaEn = -1;        /* en que presentacion se copio la ultima vez */
+  long usoCopias = 0;
+  double tLanzamiento = -10.0;   /* la ultima vez que DLSS dio una profundidad (no que lanzo: ver CmdCuLaunchKernelNVX) */
+  /* (v1.18) la sonda de nombres (ODYSSEYVK_CAPA_NOMBRES=1) */
+  PFN_vkSetDebugUtilsObjectNameEXT ponNombre = nullptr;
+  PFN_vkCmdDispatch despacha = nullptr;
+  PFN_vkCmdDispatchIndirect despachaIndirecto = nullptr;
   PFN_vkCmdEndRendering endRendering = nullptr, endRenderingKHR = nullptr;
   PFN_vkCmdBeginRenderPass beginRenderPass = nullptr;
   PFN_vkCmdBeginRenderPass2 beginRenderPass2 = nullptr, beginRenderPass2KHR = nullptr;
@@ -356,6 +373,21 @@ struct Dispositivo {
     VkBuffer buf;
     VkDeviceMemory mem;
   };
+  /* (v1.18) EL ESPEJO, para los controladores que no dejan importar la memoria compartida (MEDIDO con RADV, el de
+     AMD, el 28-nov en una Radeon 610M: «no se pudo importar la memoria compartida en Vulkan»; su importacion de memoria
+     del anfitrion solo admite memoria anonima, y esta es un archivo de /dev/shm). La tarjeta escribe entonces en un
+     bufer normal del controlador, con el mismo dibujo que la region (lo que se graba en el juego no cambia), y un hilo
+     de la capa pasa cada cuadro entero a la memoria compartida de verdad, con el orden del protocolo. Cuesta una copia
+     de la CPU por cuadro (unos MB), en ese hilo y no en los del juego. ODYSSEYVK_CAPA_ESPEJO=1 lo fuerza (para
+     probarlo donde la importacion si va) */
+  struct Espejo {
+    uint8_t *de = nullptr, *a = nullptr;   /* el bufer de la tarjeta, mapeado · la memoria compartida */
+    uint64_t huecos = 0, tamHueco = 0, hudInicio = 0, hudTamHueco = 0;
+    std::atomic<bool> parar{false};
+    std::atomic<long> pasados{0};
+    std::thread hilo;
+  };
+  Espejo *espejo = nullptr;
   std::vector<Retirada> retiradas;
   double shmCreada = 0.0;
   /* (v1.13) lo que la tarjeta del juego lee por nosotros (la profundidad, la capa del HUD, la sonda) no se suelta
@@ -769,7 +801,49 @@ uint64_t monotonoNs() {
    3c, cada vkCmdBeginRendering pasan por el): bloqueo para siempre. Ahora la region vieja se retira entera
    (retirarCompartida) y vive hasta que se cierra el dispositivo: la tarjeta aun puede estar copiando en ella, y
    vkd3d-proton puede volver a enviar un buffer de comandos ya grabado. */
+/* (v1.18) el hilo del espejo (ver Dispositivo::Espejo): mira lo que la tarjeta dejo en su bufer y, cuando hay un cuadro
+   entero nuevo, lo pasa a la memoria compartida con el mismo orden que usaria la tarjeta (protocolo.h): seqAntes, los
+   datos, seqDespues y el ultimoSeq de la cabecera. Si la tarjeta empezo a pisar ese hueco mientras se copiaba (su
+   seqAntes ya no es el mismo), no se da por bueno. No toma g_mx */
+void pasarEspejo(Dispositivo::Espejo *e, uint64_t &hecho, size_t dondeSeq, uint64_t inicio, uint64_t tamHueco) {
+  uint64_t seq;
+  std::memcpy(&seq, e->de + dondeSeq, 8);
+  if (!seq || seq == hecho || !tamHueco) return;
+  const uint64_t off = inicio + (seq % e->huecos) * tamHueco;
+  uint64_t antes, despues;
+  std::memcpy(&antes, e->de + off, 8);
+  std::memcpy(&despues, e->de + off + tamHueco - 8, 8);
+  if (antes != seq || despues != seq) return;   /* aun escribiendose, o ya pisado: al siguiente */
+  std::memcpy(e->a + off, &seq, 8);
+  std::atomic_thread_fence(std::memory_order_release);
+  std::memcpy(e->a + off + 8, e->de + off + 8, tamHueco - 16);
+  std::memcpy(&antes, e->de + off, 8);
+  if (antes != seq) return;
+  std::atomic_thread_fence(std::memory_order_release);
+  std::memcpy(e->a + off + tamHueco - 8, &seq, 8);
+  std::atomic_thread_fence(std::memory_order_release);
+  std::memcpy(e->a + dondeSeq, &seq, 8);
+  hecho = seq;
+  e->pasados++;
+}
+void hiloEspejo(Dispositivo::Espejo *e) {
+  uint64_t prof = 0, hud = 0;
+  while (!e->parar.load()) {
+    pasarEspejo(e, prof, offsetof(OdvkProfCabecera, ultimoSeq), ODVK_PROF_CABECERA, e->tamHueco);
+    pasarEspejo(e, hud, offsetof(OdvkProfCabecera, hudUltimoSeq), e->hudInicio, e->hudTamHueco);
+    std::this_thread::sleep_for(std::chrono::microseconds(1500));
+  }
+}
+void pararEspejo(Dispositivo *d) {
+  if (!d->espejo) return;
+  d->espejo->parar.store(true);
+  if (d->espejo->hilo.joinable()) d->espejo->hilo.join();
+  delete d->espejo;
+  d->espejo = nullptr;
+}
+
 void liberarCompartida(Dispositivo *d, bool borrar) {
+  pararEspejo(d);
   if (d->shmBuf) d->destroyBuffer(d->dev, d->shmBuf, nullptr);
   if (d->shmMem) d->free(d->dev, d->shmMem, nullptr);
   d->shmBuf = VK_NULL_HANDLE;
@@ -786,6 +860,7 @@ void liberarCompartida(Dispositivo *d, bool borrar) {
    objeto (otro inodo, el visor la vuelve a abrir), y la vieja sigue viva mientras este mapeada aqui */
 void retirarCompartida(Dispositivo *d) {
   if (!d->shm) return;
+  pararEspejo(d);   /* el de la region vieja ya no hace falta: la tarjeta puede seguir escribiendo en su bufer, que sigue vivo */
   d->retiradas.push_back({d->shmFd, d->shm, d->shmTam, d->shmBuf, d->shmMem});
   d->shmFd = -1, d->shm = nullptr, d->shmTam = 0, d->shmBuf = VK_NULL_HANDLE, d->shmMem = VK_NULL_HANDLE;
   shm_unlink(nombreShm().c_str());
@@ -862,41 +937,104 @@ bool crearCompartida(Dispositivo *d, const Imagen &im) {
   c->hudCapasMax = ODVK_HUD_CAPAS;
   d->hudSeq = 0;
 
-  VkMemoryHostPointerPropertiesEXT hp{VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT};
-  if (d->hostPtrProps(d->dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, d->shm, &hp) != VK_SUCCESS) {
-    anota("[compartir] vkGetMemoryHostPointerPropertiesEXT fallo");
-    liberarCompartida(d, true);
-    return false;
-  }
-  VkExternalMemoryBufferCreateInfo eb{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO};
-  eb.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
-  VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-  bi.pNext = &eb;
-  bi.size = total;
-  bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-  if (d->createBuffer(d->dev, &bi, nullptr, &d->shmBuf) != VK_SUCCESS) {
-    anota("[compartir] vkCreateBuffer de la memoria compartida fallo");
-    liberarCompartida(d, true);
-    return false;
-  }
-  VkMemoryRequirements mr{};
-  d->bufReqs(d->dev, d->shmBuf, &mr);
-  uint32_t tipo = UINT32_MAX;
-  const uint32_t bits = mr.memoryTypeBits & hp.memoryTypeBits;
-  for (uint32_t i = 0; i < 32; i++)
-    if (bits & (1u << i)) { tipo = i; break; }
-  VkImportMemoryHostPointerInfoEXT imp{VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT};
-  imp.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
-  imp.pHostPointer = d->shm;
-  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-  ai.pNext = &imp;
-  ai.allocationSize = total;
-  ai.memoryTypeIndex = tipo;
-  if (tipo == UINT32_MAX || d->alloc(d->dev, &ai, nullptr, &d->shmMem) != VK_SUCCESS ||
-      d->bind(d->dev, d->shmBuf, d->shmMem, 0) != VK_SUCCESS) {
-    anota("[compartir] no se pudo importar la memoria compartida en Vulkan (tipo %u)", tipo);
-    liberarCompartida(d, true);
-    return false;
+  static const bool kEspejoForzado = [] {
+    const char *e = std::getenv("ODYSSEYVK_CAPA_ESPEJO");
+    return e && e[0] == '1';
+  }();
+  /* primero, que la tarjeta escriba directamente en la memoria compartida (lo de siempre, lo que va en NVIDIA) */
+  auto importar = [&]() -> const char * {
+    if (!d->hostPtrProps) return "el dispositivo no tiene VK_EXT_external_memory_host";
+    if (kEspejoForzado) return "ODYSSEYVK_CAPA_ESPEJO=1";
+    VkMemoryHostPointerPropertiesEXT hp{VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT};
+    if (d->hostPtrProps(d->dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, d->shm, &hp) != VK_SUCCESS)
+      return "vkGetMemoryHostPointerPropertiesEXT fallo";
+    VkExternalMemoryBufferCreateInfo eb{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO};
+    eb.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.pNext = &eb;
+    bi.size = total;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (d->createBuffer(d->dev, &bi, nullptr, &d->shmBuf) != VK_SUCCESS) {
+      d->shmBuf = VK_NULL_HANDLE;
+      return "vkCreateBuffer de la memoria compartida fallo";
+    }
+    VkMemoryRequirements mr{};
+    d->bufReqs(d->dev, d->shmBuf, &mr);
+    uint32_t tipo = UINT32_MAX;
+    const uint32_t bits = mr.memoryTypeBits & hp.memoryTypeBits;
+    for (uint32_t i = 0; i < 32; i++)
+      if (bits & (1u << i)) { tipo = i; break; }
+    VkImportMemoryHostPointerInfoEXT imp{VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT};
+    imp.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+    imp.pHostPointer = d->shm;
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.pNext = &imp;
+    ai.allocationSize = total;
+    ai.memoryTypeIndex = tipo;
+    if (tipo == UINT32_MAX || d->alloc(d->dev, &ai, nullptr, &d->shmMem) != VK_SUCCESS ||
+        d->bind(d->dev, d->shmBuf, d->shmMem, 0) != VK_SUCCESS) {
+      if (d->shmMem) d->free(d->dev, d->shmMem, nullptr);
+      d->destroyBuffer(d->dev, d->shmBuf, nullptr);
+      d->shmBuf = VK_NULL_HANDLE, d->shmMem = VK_NULL_HANDLE;
+      return "el controlador no deja importar la memoria compartida";
+    }
+    return nullptr;
+  };
+  /* y si no, el espejo: un bufer normal del controlador, mapeado, y un hilo que lo pasa (ver Dispositivo::Espejo) */
+  auto espejar = [&]() -> const char * {
+    if (!d->map || !d->inst || !d->inst->memProps) return "sin vkMapMemory";
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = total;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (d->createBuffer(d->dev, &bi, nullptr, &d->shmBuf) != VK_SUCCESS) {
+      d->shmBuf = VK_NULL_HANDLE;
+      return "vkCreateBuffer del espejo fallo";
+    }
+    VkMemoryRequirements mr{};
+    d->bufReqs(d->dev, d->shmBuf, &mr);
+    VkPhysicalDeviceMemoryProperties mp{};
+    d->inst->memProps(d->fisico, &mp);
+    /* visible y coherente para la CPU (lo que escribe la tarjeta se ve sin mas); mejor si ademas es de lectura rapida */
+    const VkMemoryPropertyFlags hace = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    uint32_t tipo = UINT32_MAX;
+    for (int vuelta = 0; vuelta < 2 && tipo == UINT32_MAX; vuelta++)
+      for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
+        const VkMemoryPropertyFlags f = mp.memoryTypes[i].propertyFlags;
+        if (!(mr.memoryTypeBits & (1u << i)) || (f & hace) != hace) continue;
+        if (vuelta == 0 && !(f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) continue;
+        tipo = i;
+        break;
+      }
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = mr.size;
+    ai.memoryTypeIndex = tipo;
+    void *mapa = nullptr;
+    if (tipo == UINT32_MAX || d->alloc(d->dev, &ai, nullptr, &d->shmMem) != VK_SUCCESS ||
+        d->bind(d->dev, d->shmBuf, d->shmMem, 0) != VK_SUCCESS ||
+        d->map(d->dev, d->shmMem, 0, VK_WHOLE_SIZE, 0, &mapa) != VK_SUCCESS || !mapa) {
+      if (d->shmMem) d->free(d->dev, d->shmMem, nullptr);
+      d->destroyBuffer(d->dev, d->shmBuf, nullptr);
+      d->shmBuf = VK_NULL_HANDLE, d->shmMem = VK_NULL_HANDLE;
+      return "no hay memoria del controlador que la CPU pueda leer";
+    }
+    std::memset(mapa, 0, ODVK_PROF_CABECERA);   /* sus ultimoSeq, a cero: aun no hay nada */
+    Dispositivo::Espejo *e = new Dispositivo::Espejo;
+    e->de = (uint8_t *)mapa, e->a = d->shm;
+    e->huecos = ODVK_PROF_HUECOS, e->tamHueco = hueco, e->hudInicio = hudInicio, e->hudTamHueco = hudHueco;
+    e->hilo = std::thread(hiloEspejo, e);
+    d->espejo = e;
+    return nullptr;
+  };
+  const char *porQue = importar();
+  if (porQue) {
+    const char *porQue2 = espejar();
+    if (porQue2) {
+      anota("[compartir] no se pudo compartir la profundidad: %s; y el espejo tampoco: %s", porQue, porQue2);
+      liberarCompartida(d, true);
+      return false;
+    }
+    anota("[compartir] la tarjeta no escribe directamente en la memoria compartida (%s): va por el espejo, un bufer del "
+          "controlador que un hilo de la capa pasa en cada cuadro", porQue);
   }
   d->shmW = im.w, d->shmH = im.h, d->shmFmt = im.formato;
   d->shmCreada = ahora();
@@ -942,18 +1080,23 @@ void grabarCompartida(Dispositivo *d, VkCommandBuffer cb, VkImage img, const Ima
   VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
   ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   ib.image = img;
-  ib.subresourceRange = {(VkImageAspectFlags)(VK_IMAGE_ASPECT_DEPTH_BIT | (conStencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)), 0, 1, 0, 1};
+  /* (v1.18) con los disenos de solo profundidad (los que el juego usa si lleva la profundidad y el estarcido por
+     separado) la barrera va solo sobre la profundidad: el estarcido esta en otro diseno y no se toca */
+  const bool soloProf = desde == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL || desde == VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
+  ib.subresourceRange = {(VkImageAspectFlags)(VK_IMAGE_ASPECT_DEPTH_BIT | (conStencil && !soloProf ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)), 0, 1, 0, 1};
   if (desde != VK_IMAGE_LAYOUT_UNDEFINED) {
     ib.oldLayout = desde, ib.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    ib.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, ib.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    d->barrier(cb, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+    ib.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+    ib.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    d->barrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
   }
   d->copyImgBuf(cb, img, desde != VK_IMAGE_LAYOUT_UNDEFINED ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL,
                 d->shmBuf, 1, &reg);
   if (desde != VK_IMAGE_LAYOUT_UNDEFINED) {
     ib.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ib.newLayout = desde;
-    ib.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT, ib.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    d->barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+    ib.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    ib.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+    d->barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
   }
   paso(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
   d->updateBuf(cb, d->shmBuf, hueco + odvkSeqDespues(c), 8, &seq);
@@ -998,7 +1141,7 @@ void compartir(Dispositivo *d, VkCommandBuffer cb, VkImage img, const Imagen &im
     const char *e = std::getenv("ODYSSEYVK_COMPARTIR");
     return e && e[0] == '0';
   }();
-  if (kApagado || d->shmFallo || !d->hostPtrProps || !d->updateBuf) return;
+  if (kApagado || d->shmFallo || !d->updateBuf) return;   /* (v1.18) sin importacion va el espejo: ver crearCompartida */
   if (im.muestras != VK_SAMPLE_COUNT_1_BIT) return;
   if (d->shm && d->shmW == im.w && d->shmH == im.h && d->shmFmt == im.formato) {
     d->nuevaDesde = -1.0;   /* vuelve la de ahora: la nueva tiene que empezar a contar otra vez */
@@ -1032,7 +1175,304 @@ void compartir(Dispositivo *d, VkCommandBuffer cb, VkImage img, const Imagen &im
   grabarCompartida(d, cb, img, im, desde);
 }
 
+/* ---------- (v1.18) la profundidad por uso: sin DLSS, y con cualquier tarjeta ----------
+   Rodolfo: «tambien quiero esto para que puedan usar mi programa en amd» y, con lo medido, «Sí, escríbela». La de DLSS
+   se encuentra por los nucleos de CUDA, que solo hay en NVIDIA. MEDIDO con la sonda de nombres (abajo) en Cyberpunk,
+   28-nov: el bufer de profundidad de la escena se distingue solo, por el uso: 11 pasadas de dibujo por cuadro contra
+   una de cada uno de los demas, lo mismo con DLSS (853x480) que con FSR2 (1506x847); y el nombre de la textura de FSR
+   no llega a Vulkan en ese juego. Es el metodo de ReShade:
+     - CUAL (elegirPorUso, en cada presentacion): el bufer de profundidad con mas pasadas de dibujo en el cuadro, de
+       entre los que tienen la forma de la pantalla (los de las sombras son cuadrados) y una sola muestra. Para cambiar
+       de elegido, el nuevo tiene que ganar tres cuadros seguidos;
+     - CUANDO (copiaPorUso): justo antes de la pasada que lo LIMPIA, la primera de cada cuadro. Ahi tiene entera la
+       profundidad del cuadro que acaba de terminar, y la propia pasada dice en que diseno esta la imagen, que es lo
+       que hace falta para copiarla bien con los controladores que si miran los disenos (los de AMD e Intel). Llega con
+       un cuadro de retraso;
+     - A DONDE: a la misma memoria compartida, con compartir(): el visor no cambia.
+   ODYSSEYVK_PROF_USO: sin poner (o 1), vale siempre que DLSS no este dando la suya, con cualquier tarjeta (al
+   principio, sin poner, solo valia en las que no son de NVIDIA; desde que el modo rendimiento del visor tambien la
+   toma, Rodolfo: «Sí, hazlo», vale en todas: un juego sin DLSS en una NVIDIA es justo donde hace falta); 2 = siempre,
+   aunque haya DLSS (para compararlas); 0 = nunca. En el visor la apaga el interruptor de la profundidad del juego.
+   Lo que NO hace todavia: los juegos que dibujan con pasadas de render clasicas (vkCmdBeginRenderPass); y si un juego
+   limpia ese bufer mas de una vez por cuadro se copia antes de la primera (se dice en el registro cuantas son). */
+int modoUso() {
+  static const int m = [] {
+    const char *e = std::getenv("ODYSSEYVK_PROF_USO");
+    return e && e[0] >= '0' && e[0] <= '2' ? e[0] - '0' : -1;
+  }();
+  return m;
+}
+/* con g_mx */
+bool usoVale(Dispositivo *d) {
+  const int m = modoUso();
+  if (m == 0) return false;
+  if (m == 2) return true;
+  return ahora() - d->tLanzamiento >= 1.0;   /* no mientras DLSS este dando la suya */
+}
+/* en cada presentacion, con g_mx: cual es, de lo contado en el cuadro */
+void elegirPorUso(Dispositivo *d) {
+  if (d->pasadasCuadro.empty()) return;   /* una presentacion sin dibujos: la del cuadro generado */
+  VkImage mejor = VK_NULL_HANDLE;
+  int pasadas = 0;
+  uint32_t ancho = 0;
+  for (const auto &kv : d->pasadasCuadro) {
+    auto it = d->imagenes.find(kv.first);
+    if (it == d->imagenes.end()) continue;
+    const Imagen &m = it->second;
+    if (!esProfundidad(m.formato) || m.muestras != VK_SAMPLE_COUNT_1_BIT || !(m.uso & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) continue;
+    if (m.w < 320 || m.h < 180) continue;
+    if (d->salidaW && d->salidaH) {   /* la forma de la pantalla, con un 3 % de holgura */
+      const double a = (double)m.w / (double)m.h, sal = (double)d->salidaW / (double)d->salidaH;
+      if (a < sal * 0.97 || a > sal * 1.03) continue;
+    }
+    if (kv.second > pasadas || (kv.second == pasadas && m.w > ancho)) mejor = kv.first, pasadas = kv.second, ancho = m.w;
+  }
+  d->pasadasCuadro.clear();
+  if (d->profUso != VK_NULL_HANDLE) d->usoLimpiezasAntes = d->usoLimpiezas;
+  d->usoLimpiezas = 0;
+  if (mejor == VK_NULL_HANDLE) return;
+  if (mejor == d->profUso) {
+    d->candidataVeces = 0, d->usoPasadas = pasadas;
+    return;
+  }
+  if (mejor != d->profCandidata) d->profCandidata = mejor, d->candidataVeces = 0;
+  const bool sinElegida = d->profUso == VK_NULL_HANDLE || !d->imagenes.count(d->profUso);
+  if (++d->candidataVeces < 3 && !sinElegida) return;
+  d->profUso = mejor, d->candidataVeces = 0, d->usoPasadas = pasadas, d->usoLimpiezasAntes = -1;
+  const Imagen &m = d->imagenes[mejor];
+  if (usoVale(d))
+    anota("[uso] la profundidad por uso: %p %ux%u %s, %d pasadas de dibujo en el cuadro (la pantalla, %ux%u)", (void *)mejor,
+          m.w, m.h, formato(m.formato).c_str(), pasadas, d->salidaW, d->salidaH);
+}
+/* antes de empezar una pasada de dibujo, SIN g_mx: si limpia la elegida, antes se copia lo que tiene */
+void copiaPorUso(Dispositivo *d, VkCommandBuffer cb, const VkRenderingInfo *ri) {
+  const VkRenderingAttachmentInfo *pa = ri->pDepthAttachment;
+  if (!pa || pa->imageView == VK_NULL_HANDLE || pa->loadOp != VK_ATTACHMENT_LOAD_OP_CLEAR) return;
+  if (ri->flags & VK_RENDERING_RESUMING_BIT) return;   /* sigue una pasada suspendida: no se puede grabar nada en medio */
+  std::lock_guard<std::mutex> g(g_mx);
+  if (d->profUso == VK_NULL_HANDLE) return;
+  auto v = d->vistas.find(pa->imageView);
+  if (v == d->vistas.end() || v->second.img != d->profUso) return;
+  d->usoLimpiezas++;
+  if (d->usoCopiadaEn == d->presentes || !usoVale(d)) return;
+  auto it = d->imagenes.find(d->profUso);
+  if (it == d->imagenes.end()) return;
+  d->usoCopiadaEn = d->presentes;
+  const long antes = d->copias;
+  compartir(d, cb, d->profUso, it->second, pa->imageLayout);
+  if (d->shm) ((volatile OdvkProfCabecera *)d->shm)->origen = 1;   /* el visor dice de donde viene */
+  if (d->copias != antes && d->usoCopias++ == 0)
+    anota("[uso] primera copia: antes de la limpieza, en el diseno %d · %d pasadas y %d limpiezas en el cuadro anterior",
+          (int)pa->imageLayout, d->usoPasadas, d->usoLimpiezasAntes);
+}
+
 /* ---------- ganchos de dispositivo ---------- */
+/* ---------- (v1.18) la sonda de nombres: hacia la profundidad de FSR ----------
+   Rodolfo: «hay forma de que veas como leer la profundidad en fsr?» y «Sí, haz la sonda, pero tambien quiero esto para
+   que puedan usar mi programa en amd». La profundidad de DLSS se encuentra por algo que solo tiene NVIDIA (los nucleos
+   de CUDA, arriba). FSR son sombreadores de computo del juego, sin nada de eso; pero (leido en el codigo de AMD) guarda
+   la profundidad del juego en una textura suya, `FSR2_DilatedDepth` (R32_FLOAT, a la resolucion de render; en FSR3,
+   `FSR3UPSCALER_DilatedDepth`), y le pone ese nombre siempre. Con Proton, vkd3d-proton le pasa los nombres a Vulkan
+   (vkSetDebugUtilsObjectNameEXT) si lleva `VKD3D_CONFIG=debug_utils` (la opcion esta en el d3d12core.dll de GE-Proton).
+   Esta sonda no cambia nada del juego: con ODYSSEYVK_CAPA_NOMBRES=1 apunta en
+   /tmp/odysseyvk-capa-<uid>/nombres-<pid>.log
+     - si el programa encendio VK_EXT_debug_utils (sin ella no llega ningun nombre);
+     - los nombres de las imagenes, con su formato y su tamano: las 60 primeras y todas las que suenen a escalador o a
+       profundidad (fsr, xess, dlss, depth, dilated, motion, velocity...);
+     - y una vez por segundo (los 20 primeros; luego cada 10 s): los cuadros, los despachos de computo y los buferes de
+       profundidad en los que mas se dibuja, que es el otro camino si los nombres no llegan (el de ReShade).
+   Sin la variable no engancha nada de esto. */
+bool nombresActivo() {
+  static const bool s = [] {
+    const char *e = std::getenv("ODYSSEYVK_CAPA_NOMBRES");
+    return e && e[0] == '1';
+  }();
+  return s;
+}
+struct SondaNombres {
+  std::mutex mx;   /* se toma siempre DESPUES de g_mx, nunca antes */
+  FILE *f = nullptr;
+  long lineas = 0;
+  long nombres = 0, deImagen = 0, interesan = 0;
+  long despachos = 0, cuadros = 0;
+  int resumenes = 0;
+  double tUltimo = -1.0;
+  std::unordered_map<VkImage, std::string> porImagen;
+  std::unordered_map<VkImage, long> pasadasProf;   /* desde el ultimo resumen */
+  std::unordered_set<std::string> dichos;          /* los nombres de lo que no es imagen, una vez cada uno */
+  bool candidatasDichas = false;
+};
+SondaNombres g_nom;
+/* con g_nom.mx tomado */
+void anotaNom(const char *fmt, ...) {
+  if (g_nom.lineas >= 6000) return;   /* el tope del archivo */
+  if (!g_nom.f) {
+    mkdir(carpeta().c_str(), 0700);
+    g_nom.f = std::fopen((carpeta() + "/nombres-" + std::to_string((long)getpid()) + ".log").c_str(), "we");
+    if (!g_nom.f) return;
+  }
+  va_list ap;
+  va_start(ap, fmt);
+  std::vfprintf(g_nom.f, fmt, ap);
+  va_end(ap);
+  std::fputc('\n', g_nom.f);
+  std::fflush(g_nom.f);
+  if (++g_nom.lineas == 6000) std::fputs("[nombres] tope de lineas: no se apunta mas\n", g_nom.f), std::fflush(g_nom.f);
+}
+bool nombreInteresa(const char *n) {
+  std::string m;
+  for (const char *p = n; *p; p++) m.push_back((char)std::tolower((unsigned char)*p));
+  for (const char *k : {"fsr", "xess", "dlss", "depth", "dilated", "motion", "velocity", "upscal", "reactive"})
+    if (m.find(k) != std::string::npos) return true;
+  return false;
+}
+std::string formato(VkFormat f);
+VKAPI_ATTR VkResult VKAPI_CALL SetDebugUtilsObjectNameEXT(VkDevice device, const VkDebugUtilsObjectNameInfoEXT *info) {
+  Dispositivo *d;
+  bool hayImagen = false;
+  Imagen im{};
+  {
+    std::lock_guard<std::mutex> g(g_mx);
+    d = dispositivo(device);
+    if (info && info->objectType == VK_OBJECT_TYPE_IMAGE) {
+      auto it = d->imagenes.find((VkImage)info->objectHandle);
+      if (it != d->imagenes.end()) im = it->second, hayImagen = true;
+    }
+  }
+  if (info && info->pObjectName) {
+    std::lock_guard<std::mutex> g(g_nom.mx);
+    g_nom.nombres++;
+    const bool interesa = nombreInteresa(info->pObjectName);
+    if (interesa) g_nom.interesan++;
+    if (info->objectType == VK_OBJECT_TYPE_IMAGE) {
+      g_nom.deImagen++;
+      g_nom.porImagen[(VkImage)info->objectHandle] = info->pObjectName;
+      /* las que vkd3d-proton nombra el solo («Placed Texture (cookie 53)») no dicen nada: solo las 60 primeras */
+      const bool deVkd3d = std::strstr(info->pObjectName, " (cookie ") != nullptr;
+      if (interesa || !deVkd3d || g_nom.deImagen <= 60) {
+        if (hayImagen)
+          anotaNom("[nombre] imagen %p «%s» %ux%u %s uso 0x%x%s", (void *)info->objectHandle, info->pObjectName, im.w, im.h,
+                   formato(im.formato).c_str(), (unsigned)im.uso, interesa ? " · INTERESA" : "");
+        else
+          anotaNom("[nombre] imagen %p «%s» (no la vio crear la capa)%s", (void *)info->objectHandle, info->pObjectName,
+                   interesa ? " · INTERESA" : "");
+      }
+    } else if (interesa && g_nom.dichos.size() < 1500 && g_nom.dichos.insert(info->pObjectName).second) {
+      /* cada nombre distinto una vez: los de Streamline se repiten en cada cuadro */
+      anotaNom("[nombre] objeto de tipo %d «%s» · INTERESA", (int)info->objectType, info->pObjectName);
+    }
+  }
+  return d->ponNombre ? d->ponNombre(device, info) : VK_SUCCESS;
+}
+VKAPI_ATTR void VKAPI_CALL CmdDispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z) {
+  Dispositivo *d;
+  {
+    std::lock_guard<std::mutex> g(g_mx);
+    d = dispositivo(cb);
+  }
+  {
+    std::lock_guard<std::mutex> g(g_nom.mx);
+    g_nom.despachos++;
+  }
+  d->despacha(cb, x, y, z);
+}
+VKAPI_ATTR void VKAPI_CALL CmdDispatchIndirect(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o) {
+  Dispositivo *d;
+  {
+    std::lock_guard<std::mutex> g(g_mx);
+    d = dispositivo(cb);
+  }
+  {
+    std::lock_guard<std::mutex> g(g_nom.mx);
+    g_nom.despachos++;
+  }
+  d->despachaIndirecto(cb, b, o);
+}
+/* una pasada de dibujo con bufer de profundidad: se cuenta en cual. Con g_mx SIN tomar */
+void sondaPasada(Dispositivo *d, const VkRenderingInfo *ri) {
+  if (!ri->pDepthAttachment || ri->pDepthAttachment->imageView == VK_NULL_HANDLE) return;
+  VkImage img = VK_NULL_HANDLE;
+  {
+    std::lock_guard<std::mutex> g(g_mx);
+    auto v = d->vistas.find(ri->pDepthAttachment->imageView);
+    if (v != d->vistas.end()) img = v->second.img;
+  }
+  if (img == VK_NULL_HANDLE) return;
+  std::lock_guard<std::mutex> g(g_nom.mx);
+  g_nom.pasadasProf[img]++;
+}
+/* en cada presentacion: el resumen, una vez por segundo los 20 primeros y luego cada 10 s. Con g_mx SIN tomar */
+void sondaPresenta(Dispositivo *d) {
+  const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  std::vector<std::pair<long, VkImage>> prof;
+  {
+    std::lock_guard<std::mutex> g(g_nom.mx);
+    g_nom.cuadros++;
+    if (g_nom.tUltimo < 0.0) g_nom.tUltimo = t;
+    if (t - g_nom.tUltimo < (g_nom.resumenes < 20 ? 1.0 : 10.0)) return;
+    for (const auto &kv : g_nom.pasadasProf) prof.push_back({kv.second, kv.first});
+  }
+  std::sort(prof.begin(), prof.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+  if (prof.size() > 5) prof.resize(5);
+  std::vector<Imagen> ims(prof.size());
+  std::vector<bool> hay(prof.size(), false);
+  {
+    std::lock_guard<std::mutex> g(g_mx);
+    for (size_t i = 0; i < prof.size(); i++) {
+      auto it = d->imagenes.find(prof[i].second);
+      if (it != d->imagenes.end()) ims[i] = it->second, hay[i] = true;
+    }
+  }
+  /* una vez, en el resumen 12: las imagenes de color de un solo canal (o dos) que miden lo mismo que el bufer de
+     profundidad mas usado. Entre ellas estan las copias de la profundidad que hacen los escaladores (la de FSR2 es
+     R32_SFLOAT), tengan nombre o no */
+  std::vector<std::pair<VkImage, Imagen>> cand;
+  bool tocaCandidatas = false;
+  {
+    std::lock_guard<std::mutex> gn(g_nom.mx);
+    tocaCandidatas = !g_nom.candidatasDichas && g_nom.resumenes >= 12 && !prof.empty() && hay[0];
+  }
+  if (tocaCandidatas) {
+    std::lock_guard<std::mutex> g(g_mx);
+    for (const auto &kv : d->imagenes) {
+      const VkFormat f = kv.second.formato;
+      const bool unCanal = f == VK_FORMAT_R32_SFLOAT || f == VK_FORMAT_R32_UINT || f == VK_FORMAT_R16_SFLOAT || f == VK_FORMAT_R16_UNORM ||
+                           f == VK_FORMAT_R32G32_SFLOAT || f == VK_FORMAT_R16G16_SFLOAT;
+      if (unCanal && kv.second.w == ims[0].w && kv.second.h == ims[0].h && cand.size() < 60) cand.push_back(kv);
+    }
+  }
+  std::lock_guard<std::mutex> g(g_nom.mx);
+  if (tocaCandidatas) {
+    g_nom.candidatasDichas = true;
+    anotaNom("[candidatas] imagenes de uno o dos canales de %ux%u (lo que mide el bufer de profundidad mas usado): %zu", ims[0].w,
+             ims[0].h, cand.size());
+    for (const auto &kv : cand) {
+      const auto nm = g_nom.porImagen.find(kv.first);
+      anotaNom("[candidata] %p %s uso 0x%x «%s»", (void *)kv.first, formato(kv.second.formato).c_str(), (unsigned)kv.second.uso,
+               nm != g_nom.porImagen.end() ? nm->second.c_str() : "sin nombre");
+    }
+  }
+  std::string lista;
+  char tmp[256];
+  for (size_t i = 0; i < prof.size(); i++) {
+    const auto nm = g_nom.porImagen.find(prof[i].second);
+    if (hay[i])
+      std::snprintf(tmp, sizeof tmp, " [%ux%u %s x%ld%s%s%s]", ims[i].w, ims[i].h, formato(ims[i].formato).c_str(), prof[i].first,
+                    nm != g_nom.porImagen.end() ? " «" : "", nm != g_nom.porImagen.end() ? nm->second.c_str() : "",
+                    nm != g_nom.porImagen.end() ? "»" : "");
+    else
+      std::snprintf(tmp, sizeof tmp, " [%p x%ld]", (void *)prof[i].second, prof[i].first);
+    lista += tmp;
+  }
+  anotaNom("[resumen] %.0f s: %ld cuadros · %ld despachos de computo · nombres %ld (%ld de imagen, %ld que interesan) · pasadas "
+           "con profundidad, por bufer:%s",
+           t - g_nom.tUltimo, g_nom.cuadros, g_nom.despachos, g_nom.nombres, g_nom.deImagen, g_nom.interesan,
+           lista.empty() ? " ninguna" : lista.c_str());
+  g_nom.tUltimo = t, g_nom.cuadros = 0, g_nom.despachos = 0;
+  g_nom.pasadasProf.clear();
+  g_nom.resumenes++;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL CreateImage(VkDevice device, const VkImageCreateInfo *ci, const VkAllocationCallbacks *a, VkImage *img) {
   Dispositivo *d;
   {
@@ -1064,6 +1504,13 @@ VKAPI_ATTR void VKAPI_CALL DestroyImage(VkDevice device, VkImage img, const VkAl
     std::lock_guard<std::mutex> g(g_mx);
     d = dispositivo(device);
     d->imagenes.erase(img);
+    d->pasadasCuadro.erase(img);
+    if (d->profUso == img) d->profUso = VK_NULL_HANDLE;
+    if (d->profCandidata == img) d->profCandidata = VK_NULL_HANDLE;
+    if (nombresActivo()) {
+      std::lock_guard<std::mutex> gn(g_nom.mx);
+      g_nom.porImagen.erase(img), g_nom.pasadasProf.erase(img);
+    }
     d->vistasDeProfundidad.erase(img);
     d->colorDlss.erase(img);
     if (d->ultimaPedida == img) d->ultimaPedida = VK_NULL_HANDLE;
@@ -1354,7 +1801,15 @@ VKAPI_ATTR void VKAPI_CALL CmdCuLaunchKernelNVX(VkCommandBuffer cb, const VkCuLa
       anota("[volcar] por la profundidad de DLSS que el juego usa en este cuadro (los parametros no la nombran)");
       grabarCopia(d, cb, elegida, imElegida);
     }
-    if (elegida != VK_NULL_HANDLE) compartir(d, cb, elegida, imElegida);   /* fase 2 */
+    /* fase 2 (con ODYSSEYVK_PROF_USO=2, la de DLSS se calla: solo va la profundidad por uso, para compararlas) */
+    /* (v1.18) mientras DLSS de una profundidad, la profundidad por uso no copia. Cuenta que la DE, no que lance:
+       MEDIDO en el menu de Cyberpunk, DLSS lanza nucleos en cada cuadro (la generacion de cuadros) sin pedir ninguna
+       imagen de profundidad («0 pedidas»), y con contar los lanzamientos la de por uso no entraba nunca ahi */
+    if (elegida != VK_NULL_HANDLE) d->tLanzamiento = ahora();
+    if (elegida != VK_NULL_HANDLE && modoUso() != 2) {
+      compartir(d, cb, elegida, imElegida);
+      if (d->shm) ((volatile OdvkProfCabecera *)d->shm)->origen = 0;
+    }
     if (prof != VK_NULL_HANDLE) {
       d->conProfundidad++;
       if (!d->vistasDeProfundidad.count(prof)) {
@@ -1571,10 +2026,19 @@ VKAPI_ATTR VkResult VKAPI_CALL QueuePresentKHR(VkQueue q, const VkPresentInfoKHR
   Dispositivo *d;
   bool capturar;
   std::vector<Dispositivo::Aplazado> soltar;
+  if (nombresActivo()) {   /* (v1.18) la sonda de nombres: su resumen */
+    Dispositivo *dn;
+    {
+      std::lock_guard<std::mutex> g(g_mx);
+      dn = dispositivo(q);
+    }
+    if (dn) sondaPresenta(dn);
+  }
   {
     std::lock_guard<std::mutex> g(g_mx);
     d = dispositivo(q);
     d->presentes++;
+    if (modoUso() != 0) elegirPorUso(d);   /* (v1.18) la profundidad por uso */
     contarReal();   /* (v1.18) para la generacion de cuadros de MAKO: ver el contador, abajo */
     /* (v1.13) lo apartado que ya cumplio sus kAplazar presentaciones */
     if (!d->aplazados.empty()) {
@@ -1697,7 +2161,10 @@ void empezarAmbito(Dispositivo *d, VkCommandBuffer cb, const VkRenderingInfo *ri
   a.conProf = ri->pDepthAttachment && ri->pDepthAttachment->imageView != VK_NULL_HANDLE;
   if (a.conProf) {   /* (v1.13) el juego la usa en este cuadro: se puede copiar (ver elegirProfundidad) */
     auto v = d->vistas.find(ri->pDepthAttachment->imageView);
-    if (v != d->vistas.end()) d->usoComoProfundidad[v->second.img] = d->presentes;
+    if (v != d->vistas.end()) {
+      d->usoComoProfundidad[v->second.img] = d->presentes;
+      d->pasadasCuadro[v->second.img]++;   /* (v1.18) para la profundidad por uso */
+    }
   }
   cachear(d, cb);
 }
@@ -1857,7 +2324,7 @@ void mirarHud(Dispositivo *d, VkCommandBuffer cb, const Ambito &a) {
     if (!d->shm || (kRecrear > 0.0 && ahora() - d->shmCreada > kRecrear)) {
       const uint32_t lado = d->shmW == 64 ? 32 : 64;
       const Imagen falsa{VK_FORMAT_D32_SFLOAT, lado, lado, VK_SAMPLE_COUNT_1_BIT, 0};
-      if (!d->hostPtrProps || !crearCompartida(d, falsa)) d->shmFallo = true;
+      if (!crearCompartida(d, falsa)) d->shmFallo = true;
     }
   }
   if (!d->shm) return;
@@ -1971,6 +2438,8 @@ VKAPI_ATTR void VKAPI_CALL CmdBeginRendering(VkCommandBuffer cb, const VkRenderi
     d = dispositivo(cb);
   }
   if (ri) empezarAmbito(d, cb, ri);
+  if (ri && nombresActivo()) sondaPasada(d, ri);
+  if (ri && modoUso() != 0) copiaPorUso(d, cb, ri);
   d->beginRendering(cb, ri);
 }
 VKAPI_ATTR void VKAPI_CALL CmdBeginRenderingKHR(VkCommandBuffer cb, const VkRenderingInfo *ri) {
@@ -1980,6 +2449,8 @@ VKAPI_ATTR void VKAPI_CALL CmdBeginRenderingKHR(VkCommandBuffer cb, const VkRend
     d = dispositivo(cb);
   }
   if (ri) empezarAmbito(d, cb, ri);
+  if (ri && nombresActivo()) sondaPasada(d, ri);
+  if (ri && modoUso() != 0) copiaPorUso(d, cb, ri);
   d->beginRenderingKHR(cb, ri);
 }
 VKAPI_ATTR void VKAPI_CALL CmdEndRendering(VkCommandBuffer cb) {
@@ -2251,6 +2722,9 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice fisico, const VkDev
   CARGA(bindImg2, "vkBindImageMemory2");
   CARGA(bindImg2KHR, "vkBindImageMemory2KHR");
   CARGA(blit, "vkCmdBlitImage");
+  CARGA(ponNombre, "vkSetDebugUtilsObjectNameEXT");
+  CARGA(despacha, "vkCmdDispatch");
+  CARGA(despachaIndirecto, "vkCmdDispatchIndirect");
   if (conHost) CARGA(hostPtrProps, "vkGetMemoryHostPointerPropertiesEXT");
 #undef CARGA
   if (conHost && inst->props2) {
@@ -2297,6 +2771,17 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *ci, co
   std::lock_guard<std::mutex> g(g_mx);
   g_inst[llave(*inst)] = in;
   anota("[instancia] creada (%s)", ci->pApplicationInfo && ci->pApplicationInfo->pApplicationName ? ci->pApplicationInfo->pApplicationName : "sin nombre");
+  if (nombresActivo()) {   /* (v1.18) la sonda de nombres: sin VK_EXT_debug_utils encendida no puede llegar ninguno */
+    bool con = false;
+    for (uint32_t i = 0; i < ci->enabledExtensionCount; i++)
+      con = con || !std::strcmp(ci->ppEnabledExtensionNames[i], VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    std::lock_guard<std::mutex> gn(g_nom.mx);
+    anotaNom("[instancia] %s · motor %s · VK_EXT_debug_utils %s",
+             ci->pApplicationInfo && ci->pApplicationInfo->pApplicationName ? ci->pApplicationInfo->pApplicationName : "sin nombre",
+             ci->pApplicationInfo && ci->pApplicationInfo->pEngineName ? ci->pApplicationInfo->pEngineName : "?",
+             con ? "encendida: los nombres pueden llegar"
+                 : "SIN encender: no llegara ningun nombre (en vkd3d-proton la enciende VKD3D_CONFIG=debug_utils)");
+  }
   return VK_SUCCESS;
 }
 VKAPI_ATTR void VKAPI_CALL DestroyInstance(VkInstance inst, const VkAllocationCallbacks *a) {
@@ -2337,7 +2822,15 @@ PFN_vkVoidFunction gancho(const char *n) {
     G("vkCmdEndRendering", CmdEndRendering);
     G("vkCmdEndRenderingKHR", CmdEndRenderingKHR);
   }
-  if (sonda() || hudActivo() || compartirActivo()) G("vkQueuePresentKHR", QueuePresentKHR);   /* los cuadros */
+  if (sonda() || hudActivo() || compartirActivo() || nombresActivo()) G("vkQueuePresentKHR", QueuePresentKHR);   /* los cuadros */
+  if (nombresActivo()) {   /* (v1.18) la sonda de nombres: ver SetDebugUtilsObjectNameEXT */
+    G("vkSetDebugUtilsObjectNameEXT", SetDebugUtilsObjectNameEXT);
+    G("vkCmdDispatch", CmdDispatch);
+    G("vkCmdDispatchIndirect", CmdDispatchIndirect);
+    G("vkCreateImageView", CreateImageView);
+    G("vkCmdBeginRendering", CmdBeginRendering);
+    G("vkCmdBeginRenderingKHR", CmdBeginRenderingKHR);
+  }
   if (sonda()) {   /* fase 3: el cuadro presentado, solo con la sonda */
     G("vkGetDeviceQueue", GetDeviceQueue);
     G("vkGetDeviceQueue2", GetDeviceQueue2);

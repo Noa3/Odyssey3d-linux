@@ -1326,7 +1326,9 @@ bool DepthNet::estimate(const uint8_t *rgba, int w, int h, std::vector<uint8_t> 
   if (cambioFuente) {
     usandoJuego_.store(delJuego);
     if (delJuego)
-      std::printf("[red] la profundidad del juego (la de DLSS, %s) en lugar de la red\n", juego_->descripcion().c_str());
+      std::printf("[red] la profundidad del juego (%s, %s) en lugar de %s\n",
+                  juego_->porUso() ? "su bufer mas usado, sin DLSS" : "la de DLSS", juego_->descripcion().c_str(),
+                  sinRed_ ? "la de la imagen (modo rendimiento)" : "la red");
     else
       std::printf("[red] sin profundidad del juego: vuelve %s\n", sinRed_ ? "la profundidad sin red" : "la red");
     std::fflush(stdout);
@@ -2429,14 +2431,14 @@ float anclarTexto(const uint8_t *rgba, int w, int h, std::vector<uint8_t> &mapa,
 }
 
 /* (v1.18) si se toma la profundidad del juego: el interruptor de la ventana de ajustes (o, sin orden, el entorno al
-   arrancar) y nunca en el modo rendimiento, que va sin red y sin DLSS (ver depth.h) */
+   arrancar). Tambien en el modo rendimiento (antes no: ver depth.h): cuando el juego la da, en vez de la de la imagen */
 bool DepthNet::quiereJuego() const {
   static const bool kEntorno = [] {
     const char *e = entornoOdyssey("ODYSSEYVK_PROFUNDIDAD_JUEGO");
     return !(e && e[0] == '0');
   }();
   const int u = usarJuego_.load();
-  return (u < 0 ? kEntorno : u != 0) && sinRed_ == 0;
+  return u < 0 ? kEntorno : u != 0;
 }
 
 /* ---------- (v1.13, fase 3c) el HUD del juego ---------- */

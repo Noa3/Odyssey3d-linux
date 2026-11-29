@@ -34,6 +34,9 @@ public:
   bool leer(std::vector<float> &cercania, int lado);
   /* lo que se leyo la ultima vez, para el registro: «1920x1080 D32_SFLOAT, Z invertida» */
   const std::string &descripcion() const { return desc_; }
+  /* (v1.18) lo ultimo leido no es lo que el juego le da a DLSS, sino su bufer de profundidad mas usado (la capa, sin
+     DLSS: con FSR, con otra tarjeta...). Llega con un cuadro de retraso */
+  bool porUso() const { return porUso_; }
   /* (fase 3c) la mascara del HUD del juego: el alfa de su capa del HUD reducida a w x h (960 x 540, el cuadro
      entero; 0 = nada de HUD); si el cuadro tuvo dos capas (un menu encima), la union. Falso si la capa no la escribe (otro juego, ODYSSEYVK_HUD=0), si lo ultimo tiene
      mas de medio segundo o si salio a medio escribir. Despues de leer(), en el mismo hilo. */
@@ -52,6 +55,7 @@ private:
   size_t tam_ = 0;
   uint64_t inodo_ = 0;
   uint64_t ultimoSeq_ = 0;
+  bool porUso_ = false;
   double cuandoCambio_ = 0.0, ultimoIntento_ = -10.0, avisoDescarte_ = -10.0;
   uint64_t descartados_ = 0;   /* cuadros tirados por no ser una profundidad (ver leer) */
   uint64_t hudSeq_ = 0;

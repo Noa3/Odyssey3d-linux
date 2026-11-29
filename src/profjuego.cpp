@@ -266,6 +266,7 @@ bool ProfundidadJuego::leer(std::vector<float> &cercania, int lado) {
   }
   desc_ = std::to_string(w) + "x" + std::to_string(h) + " " + nombreFormato(formato) + ", Z " +
           (invertida ? "invertida" : "normal");
+  porUso_ = ((const volatile OdvkProfCabecera *)base_)->origen == 1;   /* (v1.18) sin DLSS: protocolo.h */
   return true;
 }
 

@@ -50,6 +50,83 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## La profundidad del juego sin DLSS, y la capa en AMD (v1.18)
+
+- Rodolfo: «tambien quiero esto para que puedan usar mi programa en amd», «Sí, escríbela», y, con Raji: «recuerda que
+  si raji tiene raytracing apagalo».
+- **La profundidad por uso** (`capa/odysseyvk_capa.cpp`): la capa elige el búfer de profundidad con más pasadas de
+  dibujo por cuadro (con la forma de la pantalla y una sola muestra) y lo copia a la memoria compartida justo antes de
+  la pasada que lo limpia, que es cuando tiene entera la profundidad del cuadro que acaba de terminar y cuando se sabe
+  en qué estado está la imagen. Llega con un cuadro de retraso. No usa nada de NVIDIA ni de ningún escalador.
+  `ODYSSEYVK_PROF_USO`: sin poner, vale siempre que DLSS no esté dando la suya, con cualquier tarjeta; 2, siempre; 0,
+  nunca. **Cambia lo que pasa en NVIDIA con un juego sin DLSS**: antes iba la red; ahora, la profundidad del juego. El
+  interruptor de la profundidad del juego, en Ajustes, la apaga.
+- **El modo rendimiento la toma** (Rodolfo: «y el metodo que usaste de profundidad sin dlss se puede usar tambien en la
+  pantalla normal?, como para reemplazar modelos en el modo rendimiento», «Sí, hazlo»). Antes ese modo no usaba nunca
+  la profundidad del juego (su regla de entonces: «rendimiento se deberia desconectar de cualquier modelo incluido
+  dlss»); ahora, cuando el juego la da, la usa en vez de la de la imagen, y cuando no, sigue como antes. No carga
+  ningún modelo. Sus preajustes de relieve, topes y paralaje son los mismos.
+  Probado con Cyberpunk y el visor de esta compilación en modo rendimiento: en ShaderHub con MXAO y en una sesión 3D
+  de verdad en el monitor (lente y scaler en 3D, 164,8 cuadros por segundo), el visor dice «la profundidad del juego (su
+  bufer mas usado, sin DLSS, 853x480 D32_SFLOAT_S8_UINT, Z invertida) en lugar de la de la imagen (modo rendimiento)» y
+  el mapa baja de 11-14 ms a 7-8. Cómo se ve ese 3D no se ha mirado: hace falta estar delante del monitor.
+- **Un fallo de la primera versión, cazado al probar eso**: la profundidad por uso se callaba mientras DLSS «lanzara», y
+  en el menú de Cyberpunk DLSS lanza en cada cuadro (la generación de cuadros) sin dar ninguna profundidad: ahí no
+  entraba nunca. Ahora se calla solo mientras DLSS dé una profundidad.
+- **El espejo**: MEDIDO en una Radeon 610M, con el controlador de AMD la capa no podía compartir nada («no se pudo
+  importar la memoria compartida en Vulkan»: RADV no admite la memoria de `/dev/shm`). Ahora, si la importación falla,
+  la tarjeta escribe en un búfer del controlador y un hilo de la capa pasa cada cuadro a la memoria compartida.
+- El visor dice de dónde viene la profundidad («su búfer más usado, sin DLSS» o «la de DLSS»): un campo de la cabecera
+  que era relleno (`origen`), sin cambiar de versión del protocolo.
+- `tools/lee-capa.py`, la pareja de `simula-capa.py`: hace de visor y guarda la profundidad que la capa le da.
+- **MEDIDO**:
+  - Raji en la RTX 4090 (el menú, 1708x964, con el trazado de rayos oculto con `VKD3D_CONFIG=nodxr`): el búfer elegido
+    por su uso es el mismo que lee DLSS; las dos profundidades, en dos arranques, con la misma media (0,004705 y
+    0,004704) y una diferencia mediana del 0,02 % del rango; a la vista, la misma escena;
+  - Cyberpunk, el menú: por uso, 191 copias por segundo de una profundidad coherente (DLSS ahí no da ninguna);
+  - la Radeon 610M con `vkcube` y el modo de prueba: entra el espejo y llega la profundidad del cubo, a 165 copias por
+    segundo; en la RTX 4090, forzando el espejo, lo mismo que sin él.
+  - de punta a punta, con el servicio y el visor de esta compilación sobre Cyberpunk (ShaderHub, con MXAO puesto y
+    `ODYSSEYVK_PROF_USO=2`): el visor dice «la profundidad del juego (su bufer mas usado, sin DLSS, 853x480
+    D32_SFLOAT_S8_UINT, Z invertida) en lugar de la red», la red deja su tarjeta (del 13 al 1 %) y el mapa baja de 33 a
+    6 ms; al quitar el efecto, la capa deja de copiar.
+- **Lo que no está probado**: la elección por uso con un juego en AMD (Cyberpunk y Raji no llegaron a dibujar en la
+  Radeon 610M en 5 minutos); dentro de una partida; los juegos con pasadas de render clásicas, que la capa aún no
+  cuenta; y un juego que limpie ese búfer más de una vez por cuadro. Los rótulos del panel siguen diciendo «DLSS».
+- Los ajustes de Cyberpunk y de Raji se guardaron antes de cada pasada y quedaron idénticos (Raji reescribe su
+  configuración al arrancar: se devolvió cada vez).
+
+## La profundidad de FSR: la sonda, y lo que midió (v1.18)
+
+- Rodolfo: «hay forma de que veas como leer la profundidad en fsr?» y «Sí, haz la sonda, pero tambien quiero esto para
+  que puedan usar mi programa en amd».
+- **Por qué no vale lo de DLSS**: la capa la encuentra por los núcleos de CUDA que DLSS lanza por Vulkan, que solo hay
+  en NVIDIA. FSR son sombreadores de cómputo del juego.
+- **Lo leído** en el código de AMD: FSR2 guarda la profundidad en una textura suya, `FSR2_DilatedDepth` (`R32_FLOAT`,
+  a la resolución de render), y le pone ese nombre siempre.
+- **La sonda** (`capa/odysseyvk_capa.cpp`, con `ODYSSEYVK_CAPA_NOMBRES=1`; sin ella no engancha nada): apunta en
+  `/tmp/odysseyvk-capa-<uid>/nombres-<pid>.log` si el programa encendió `VK_EXT_debug_utils`, los nombres de las imágenes
+  (las 60 primeras y las que suenan a escalador o a profundidad) y, cada segundo, los cuadros, los despachos de cómputo y
+  los búferes de profundidad en los que más se dibuja. No cambia nada del juego.
+- **MEDIDO** con Cyberpunk en el menú y la capa de esta compilación:
+  - sin `VKD3D_CONFIG=debug_utils` no llega ningún nombre; con ella, vkd3d-proton enciende la extensión y llegan, también
+    los de las bibliotecas de terceros (XeSS, Streamline). Los de FSR no, porque el juego estaba en DLSS;
+  - la opción no cuesta cuadros: 373 por segundo con ella y 372 sin ella;
+  - el búfer de profundidad más usado es el de la resolución de render (853x480: unas 2000 pasadas por segundo contra 180
+    de los demás): el otro camino, sin nombres, también se ve.
+- **Con FSR2 elegido** (Rodolfo: «Sí, cámbialo»; su `UserSettings.json` con copia, devuelto y comprobado idéntico):
+  FSR2 corre (el juego dibuja a 1506x847) y sus texturas de profundidad están (cinco `R32_SFLOAT` y cuatro `R32_UINT` a
+  esa resolución), pero con el nombre que les pone vkd3d-proton, no con el de FSR: **el camino del nombre no vale en
+  Cyberpunk**. El búfer de profundidad más usado se distingue igual (11 pasadas por cuadro contra una). Con `FSR3`
+  escrito a mano el juego se quedó sin escalador.
+- La sonda apunta también, una vez, las imágenes de uno o dos canales que miden como el búfer más usado, y cada nombre
+  de lo que no es imagen una sola vez.
+- `docs/PROFUNDIDAD-FSR.md`: los dos caminos, lo medido y cómo sería la lectura por el búfer más usado.
+- **Lo que no está hecho**: leer esa profundidad (la capa sigue dándola solo con DLSS) y nada probado con el
+  controlador de AMD.
+- En la primera pasada el juego cargó la capa instalada y no la de prueba (se llamaban igual): la de prueba se carga con
+  otro nombre de capa.
+
 ## ShaderHub: la profundidad solo cuando hace falta, y un modo rendimiento sin ella (v1.18)
 
 - Rodolfo: «la profundidad gasta mucho rendimiento en el modo no 3d?, si lo hace considera un modo rendimiento en shaderhub

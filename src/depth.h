@@ -252,8 +252,13 @@ public:
      ODYSSEYVK_PROFUNDIDAD_JUEGO=0 la apaga al arrancar.
      (v1.18) «Usar la profundidad de DLSS» de la ventana de ajustes vale al momento (la orden `profundidad_dlss`,
      Rodolfo: «apagar profundidad de DLSS no manda a los modelos locales»): apagada, vuelve la red en el cuadro
-     siguiente y la capa deja de copiar (sin latido, a los 2 s). Y el modo rendimiento no la usa nunca (Rodolfo:
-     «rendimiento se deberia desconectar de cualquier modelo incluido dlss»): sin red ni DLSS, solo la imagen. */
+     siguiente y la capa deja de copiar (sin latido, a los 2 s). El modo rendimiento no la usaba (Rodolfo:
+     «rendimiento se deberia desconectar de cualquier modelo incluido dlss»): sin red ni DLSS, solo la imagen.
+     (v1.18, despues) Ahora SI la usa cuando la hay, y si no, sigue con la imagen. Rodolfo, con la profundidad por uso
+     ya hecha (la capa la saca del bufer de profundidad del juego, sin DLSS ni ningun modelo): «y el metodo que usaste
+     de profundidad sin dlss se puede usar tambien en la pantalla normal?, como para reemplazar modelos en el modo
+     rendimiento» y «Sí, hazlo». No es un modelo: es la geometria del juego, y al visor no le cuesta ninguna red. Los
+     numeros del modo rendimiento (sus preajustes de relieve, topes y paralaje) siguen siendo los suyos. */
   void setPermitirJuego(bool p) { permitirJuego_.store(p); }
   void setUsarJuego(bool u) { usarJuego_.store(u ? 1 : 0); }
   bool usandoJuego() const { return usandoJuego_.load(); }
