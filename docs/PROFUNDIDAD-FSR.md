@@ -100,11 +100,26 @@ fuerza donde la importación sí va.
   espejo y llega la profundidad del cubo (de 0,956 a 1, el fondo limpio a 1), a 165 copias por segundo. En la RTX 4090,
   forzando el espejo: lo mismo que sin él.
 
+### Lo que le cuesta al juego (28-nov, dentro de una partida)
+
+Cyberpunk, en la ciudad, con la RTX 4090 al 97-98 % (300 W): la tarjeta llena, que es donde se notaría. Con
+`tools/lee-capa.py --fases`, que alterna tandas en las que el visor lee (y la capa copia en cada cuadro) con tandas en
+las que no, sin tocar nada más:
+
+| | cuadros presentados por segundo | copias por segundo |
+|---|---|---|
+| sin copiar (3 tandas) | 259,9 · 258,0 · 254,4 (media 257,4) | 0 |
+| copiando (3 tandas) | 256,6 · 255,4 · 259,7 (media 257,2) | 128 a 130 |
+
+**No se nota**: la diferencia (0,1 %) es menor que lo que varía de una tanda a otra. Es una copia de 853x480 por
+cuadro de verdad (la mitad de los presentados son de la generación de cuadros). La profundidad de la partida sale
+bien: el interior del coche cerca y la calle lejos. El búfer elegido tenía de 23 a 46 pasadas por cuadro.
+
 ## Lo que falta
 
 1. **Un juego de verdad en AMD.** Cyberpunk y Raji no llegaron a dibujar nada en la Radeon 610M en 5 minutos (es poca
    tarjeta), así que en AMD está probado el camino de la copia (con el cubo), no la elección por uso con un juego.
-2. Dentro de la partida, no solo en el menú, y comparada ahí con la de DLSS.
+2. Compararla con la de DLSS dentro de la partida (en el menú de Raji salieron iguales).
 3. Los juegos que dibujan con pasadas de render clásicas (`vkCmdBeginRenderPass`): la capa aún no cuenta sus pasadas.
 4. Un juego que limpie ese búfer más de una vez por cuadro: se copia antes de la primera, que puede no ser la buena.
    El registro dice cuántas limpiezas hubo.

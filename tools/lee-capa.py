@@ -3,6 +3,12 @@
 profundidad del juego, la que el visor recibiria. Es la pareja de simula-capa.py, que hace de capa.
 
   python3 tools/lee-capa.py SALIDA [--segundos 20] [--espera 60]
+  python3 tools/lee-capa.py - --fases no:15,si:15,no:15,si:15 [--tarjeta 0]
+
+Con --fases no guarda nada: mide. En cada fase «si» le dice a la capa que lee (y la capa copia la profundidad en cada
+cuadro); en cada «no», calla (y a los 2 s la capa deja de copiar). De cada una dice los cuadros que presenta el juego
+por segundo (los cuenta la capa, con visor o sin el), las copias por segundo y, con --tarjeta N, lo que marca nvidia-smi
+de esa tarjeta. Los 3 primeros segundos de cada fase no cuentan. Es lo que le cuesta al juego dar su profundidad.
 
 Deja SALIDA.r32f (float32, la fila de arriba primero), SALIDA.png (de negro = 0 a blanco = el maximo) y dice sus medidas.
 ODYSSEYVK_PROFUNDIDAD_SHM cambia la memoria compartida, como en la capa y en el visor. D32 y D16 (con o sin estarcido).
@@ -22,6 +28,8 @@ def main():
     p.add_argument("salida")
     p.add_argument("--segundos", type=float, default=20.0, help="cuanto se lee antes de guardar")
     p.add_argument("--espera", type=float, default=60.0, help="cuanto se espera a que la capa cree la memoria")
+    p.add_argument("--fases", help="medir en vez de guardar: no:15,si:15,... (si = se lee y la capa copia)")
+    p.add_argument("--tarjeta", type=int, default=-1, help="con --fases: la tarjeta de nvidia-smi que se apunta")
     a = p.parse_args()
     nombre = os.environ.get("ODYSSEYVK_PROFUNDIDAD_SHM", f"/odysseyvk-profundidad-{os.getuid()}")
     ruta = "/dev/shm" + nombre
@@ -57,6 +65,58 @@ def main():
     cab = lambda: struct.unpack_from("<IIiIIIIIQQQ", m, 0)
     magia, version, pid, ancho, alto, formato, bpp, huecos, tam, _, _ = cab()
     print(f"[lee] version {version} · juego {pid} · {ancho}x{alto} formato {formato} ({bpp} bytes por punto) · {huecos} huecos")
+    if a.fases:
+        import subprocess
+
+        def tarjeta():
+            if a.tarjeta < 0:
+                return None
+            try:
+                o = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,power.draw", "--format=csv,noheader,nounits",
+                                    "-i", str(a.tarjeta)], capture_output=True, text=True, timeout=3).stdout.strip().split(",")
+                return float(o[0]), float(o[1])
+            except Exception:
+                return None
+
+        for fase in a.fases.split(","):
+            lee, dur = fase.split(":")
+            lee, dur = lee == "si", float(dur)
+            t_f, ini, usos, cambio = time.monotonic(), None, [], False
+            sig = 0.0
+            while time.monotonic() - t_f < dur:
+                try:
+                    if os.stat(ruta).st_ino != inodo:
+                        r = abre()
+                        if r is not None:
+                            m, inodo = r
+                            cambio = True
+                            ini = None
+                except OSError:
+                    pass
+                if lee:
+                    struct.pack_into("<Q", m, 48, time.monotonic_ns())
+                    struct.pack_into("<II", m, 120, 0, 0)
+                t = time.monotonic() - t_f
+                if t >= 3.0:
+                    if ini is None:
+                        ini = (time.monotonic(), struct.unpack_from("<Q", m, 112)[0], cab()[9])
+                    if t >= sig:
+                        sig = t + 1.0
+                        u = tarjeta()
+                        if u:
+                            usos.append(u)
+                time.sleep(0.05)
+            if ini is None:
+                print(f"[mide] {'lee' if lee else 'no lee'}: fase demasiado corta")
+                continue
+            dt = time.monotonic() - ini[0]
+            pres = (struct.unpack_from("<Q", m, 112)[0] - ini[1]) / dt
+            cop = (cab()[9] - ini[2]) / dt
+            tj = f" · tarjeta {a.tarjeta}: {sum(x[0] for x in usos) / len(usos):.0f} % {sum(x[1] for x in usos) / len(usos):.0f} W" if usos else ""
+            _, _, _, an, al = cab()[:5]
+            print(f"[mide] {'lee   ' if lee else 'no lee'}: {pres:7.1f} cuadros presentados/s · {cop:6.1f} copias/s · profundidad {an}x{al}{tj}"
+                  f"{' · la capa rehizo la memoria en esta fase' if cambio else ''}", flush=True)
+        return
     seq0, tini = None, time.monotonic()
     while time.monotonic() - tini < a.segundos:
         # la capa rehace la memoria cuando cambia la medida de la profundidad (otro modo del escalador): se sigue a la nueva

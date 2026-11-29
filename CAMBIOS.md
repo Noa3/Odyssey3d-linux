@@ -50,6 +50,21 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## La profundidad por uso no le cuesta cuadros al juego (v1.18, medido en una partida)
+
+- Rodolfo: «y baja mucho los cuadros esa profundidad?, revisalo en una partida».
+- **MEDIDO** en Cyberpunk, dentro de la partida (en la ciudad, la RTX 4090 al 97-98 %), con `tools/lee-capa.py --fases`
+  (nuevo: alterna tandas en las que hace de visor que lee, y la capa copia, con tandas en las que calla): 257,4 cuadros
+  presentados por segundo sin copiar y 257,2 copiando (tres tandas de cada; de 254 a 260 en todas). La diferencia, un
+  0,1 %, es menor que lo que varía de una tanda a otra. 128 a 130 copias por segundo, una por cuadro de verdad.
+- La profundidad de la partida sale bien (el interior del coche cerca, la calle lejos por el parabrisas), y el búfer
+  elegido tenía de 23 a 46 pasadas por cuadro.
+- Para entrar en la partida: un teclado virtual y capturas de pantalla para ver cada paso. El juego avisó de que la
+  partida se hizo con mods (el arranque de prueba no los carga) y se confirmó. De la carpeta de partidas (copiada
+  antes, 160 ficheros) el juego solo reescribió `user.gls`; se devolvió y quedó idéntica. No hubo guardado nuevo.
+- **Lo que no se midió**: el coste con otro escalador u otra resolución de render (aquí, 853x480), ni con la vía
+  alternativa de AMD, que añade una copia de la CPU.
+
 ## La profundidad del juego sin DLSS, y la capa en AMD (v1.18)
 
 - Rodolfo: «tambien quiero esto para que puedan usar mi programa en amd», «Sí, escríbela», y, con Raji: «recuerda que
