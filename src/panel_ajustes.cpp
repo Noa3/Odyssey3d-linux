@@ -178,6 +178,11 @@ int cmdAjustes(int argc, char **argv) {
   st.marco = !(entornoOdyssey("ODYSSEYVK_PANEL_VIEJO") && entornoOdyssey("ODYSSEYVK_PANEL_VIEJO")[0] == '1');
   st.aparicion = st.marco ? 0.0f : 1.0f;
   if (st.marco) grande = true;
+  /* (v1.18) las animaciones (vkui.h): este bucle repinta mientras quede algo en camino (lo marca la capa, al ritmo de la
+     pantalla). ODYSSEYVK_SIN_ANIMACIONES=1 las quita sin tocar el ajuste (las pruebas que comparan volcados) */
+  ov.hud().animaciones(prefs::leer().animaciones && !entornoOdyssey("ODYSSEYVK_SIN_ANIMACIONES"));
+  /* (v1.18) y el desenfoque de lo de detras (el compositor lo hace: overlay.cpp); `desenfoque = no` en serve.conf lo quita */
+  ov.desenfoque(prefs::leer().desenfoque);
   /* (v1.16) abierto con la vista de depuracion del visor ya puesta (Ctrl+Mayus+9, o se cerro el panel con ella): en la
      columna de la izquierda y sin velo hasta que se quite. La casilla refleja lo del visor */
   if (st.marco && haySesion) {
@@ -199,6 +204,7 @@ int cmdAjustes(int argc, char **argv) {
     if (st.desplegado >= 0 && (size_t)st.desplegado < ids.size())
       cabezaDesp = ids[(size_t)st.desplegado].substr(0, ids[(size_t)st.desplegado].find('\x1f'));
     prefs::llenar(st, prefs::leer(), juegos, ids);
+    ov.hud().animaciones(prefs::leer().animaciones && !entornoOdyssey("ODYSSEYVK_SIN_ANIMACIONES"));   /* (v1.18) el ajuste, al momento */
     st.desplegado = -1;
     if (!cabezaDesp.empty())
       for (size_t k = 0; k < ids.size(); k++)

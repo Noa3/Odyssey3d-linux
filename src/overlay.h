@@ -70,6 +70,9 @@ public:
      movimiento ni clics y suelta el cursor; un clic en ella llega como `kClicFuera`. */
   void showPanel(bool grande, bool velo = false);
   void repaint();
+  /* (v1.18) pedirle al compositor que desenfoque lo de detras del panel a pantalla completa (de fabrica, si); `no` lo
+     quita: el ajuste `desenfoque` de serve.conf */
+  void desenfoque(bool si);
   bool takeGolpe(Golpe &g);
   /* El teclado (v1.09): con `tomarTeclado(true)` la capa se queda con todo el teclado mientras este
      puesta (el juego o el video de debajo no reciben teclas). `takeTecla` da cada combinacion

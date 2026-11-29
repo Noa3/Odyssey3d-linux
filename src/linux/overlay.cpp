@@ -32,6 +32,9 @@
 #endif
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#ifdef HAVE_EXT_FONDO
+#include "ext-background-effect-v1-client-protocol.h"
+#endif
 #ifdef HAVE_KWIN_BLUR
 #include "blur-client-protocol.h"
 #endif
@@ -191,6 +194,17 @@ struct Overlay::Impl {
 #endif
 #ifdef HAVE_FRACTIONAL_SCALE
   wp_fractional_scale_manager_v1 *escalaMgr = nullptr;
+#ifdef HAVE_EXT_FONDO
+  /* (v1.18) lo mismo por el protocolo comun (ext-background-effect-v1), que es el que anuncia el KWin de ahora.
+     `fondoSabe`: el compositor dijo que sabe desenfocar */
+  ext_background_effect_manager_v1 *fondoMgr = nullptr;
+  ext_background_effect_surface_v1 *fondo = nullptr;
+  bool fondoSabe = false;
+  static void fondoCapacidades(void *data, ext_background_effect_manager_v1 *, uint32_t flags) {
+    static_cast<Impl *>(data)->fondoSabe = (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+  }
+  static const struct ext_background_effect_manager_v1_listener fondoListener;
+#endif
 #ifdef HAVE_KWIN_BLUR
   org_kde_kwin_blur_manager *blurMgr = nullptr;   /* KWin desenfoca lo que hay detras de la region que se le diga */
   org_kde_kwin_blur *blur = nullptr;
@@ -271,8 +285,30 @@ struct Overlay::Impl {
     int fd = -1;
     int ancho = 0, alto = 0;
     bool libre = false;
+    /* (v1.18) el repintado por zonas: `pintado` = lleva un cuadro entero de esta misma caja; `falta` (x0, y0, x1, y1), lo
+       que se repinto en los cuadros que fueron a otros lienzos mientras este esperaba: le toca al volver a usarlo */
+    bool pintado = false;
+    int falta[4] = {0, 0, 0, 0};
   };
   std::vector<Bloque *> bloques;
+  Bloque *ultimoBloque = nullptr;   /* el que se ve: el del ultimo cuadro enviado */
+  /* (v1.18) la caja con que se pinto el ultimo cuadro (si cambia, todo de nuevo) y la version de wl_compositor (desde la
+     4 se puede decir que trozo del lienzo cambio) */
+  double pintOx = -1.0, pintOy = -1.0;
+  int pintAncho = 0, pintAlto = 0;
+  uint32_t compVersion = 1;
+  /* (v1.18) el ritmo de las animaciones: tras enviar un cuadro con algo aun en camino se pide al compositor que avise
+     cuando lo haya pintado, y el siguiente se pinta entonces: uno por cuadro de la pantalla, ni mas ni menos */
+  bool cuadroPedido = false;
+  double tCuadroPedido = 0.0;
+  /* (v1.18) el compositor tiene puesto un cuadro entero nuestro: falso al quitar la tarjeta, al rehacer la capa o si un
+     cuadro no se pudo enviar. Sin el no hay trozos que valgan: el cuadro que venga se pinta y se envia entero */
+  bool lienzoPuesto = false;
+  static void cuadroAnim(void *data, wl_callback *cb, uint32_t) {
+    static_cast<Impl *>(data)->cuadroPedido = false;
+    wl_callback_destroy(cb);
+  }
+  static const struct wl_callback_listener cuadroAnimListener;
   Bloque *barraBloque = nullptr;   /* el pixel de la entrada en la barra de tareas (v1.04) */
   Bloque *veloBloque = nullptr;    /* el lienzo transparente del velo (rama experimental) */
   std::vector<float> acum;        /* RGBA premultiplicado, para mezclar como hace la GPU */
@@ -324,6 +360,10 @@ struct Overlay::Impl {
     if (viewport) wp_viewport_destroy(viewport);
     if (viewporter) wp_viewporter_destroy(viewporter);
     if (escalaMgr) wp_fractional_scale_manager_v1_destroy(escalaMgr);
+#ifdef HAVE_EXT_FONDO
+    if (fondo) ext_background_effect_surface_v1_destroy(fondo);
+    if (fondoMgr) ext_background_effect_manager_v1_destroy(fondoMgr);
+#endif
 #ifdef HAVE_KWIN_BLUR
     if (blur) org_kde_kwin_blur_release(blur);
     if (blurMgr) org_kde_kwin_blur_manager_destroy(blurMgr);
@@ -619,6 +659,7 @@ struct Overlay::Impl {
         ++i;
         continue;
       }
+      if (bl == ultimoBloque) ultimoBloque = nullptr;
       if (bl->buf) wl_buffer_destroy(bl->buf);
       if (bl->pozo) wl_shm_pool_destroy(bl->pozo);
       if (bl->mapa) ::munmap(bl->mapa, bl->tam);
@@ -634,6 +675,10 @@ struct Overlay::Impl {
      del escritorio al 150% el escritorio mide 1440 de alto: la tarjeta se mide ahi, si no sale
      un 50% mas grande que cualquier ventana normal. */
   int regionCuadrada[4] = {-1, -1, -1, -1};  /* la ultima caja de entrada mandada a la capa */
+  /* (v1.18) el desenfoque de lo de detras: `desenfoqueQuerido` (el ajuste `desenfoque` de serve.conf) y si la ultima
+     region mandada lo llevaba */
+  bool desenfoqueQuerido = true;
+  int desenfoqueMandado = -1;
 
   float altoLogico() const { return (float)altoE / (escala > 0.25 ? escala : 1.0); }
 
@@ -653,22 +698,42 @@ struct Overlay::Impl {
       caja[2] = (int)std::ceil(aw / e);
       caja[3] = (int)std::ceil(ah / e);
     }
+    /* ODYSSEYVK_SIN_DESENFOQUE=1: sin pedirle el desenfoque al compositor (para medir lo que cuesta) */
+    static const bool sinDesenfoque = entornoOdyssey("ODYSSEYVK_SIN_DESENFOQUE") != nullptr;
+    /* (v1.18) solo detras del panel a pantalla completa, que es donde se ve (Hud::fondoVelado) */
+    const bool desenfoca = desenfoqueQuerido && !sinDesenfoque && tarjetaPuesta && hud.fondoVelado() && caja[2] > 0 && caja[3] > 0;
     if (caja[0] == regionCuadrada[0] && caja[1] == regionCuadrada[1] && caja[2] == regionCuadrada[2] &&
-        caja[3] == regionCuadrada[3])
+        caja[3] == regionCuadrada[3] && (int)desenfoca == desenfoqueMandado)
       return;  /* la misma caja que el cuadro anterior: no hay nada que mandar */
+    desenfoqueMandado = (int)desenfoca;
     struct wl_region *r = wl_compositor_create_region(comp);
     if (!r) return;
     if (caja[2] > 0 && caja[3] > 0) wl_region_add(r, caja[0], caja[1], caja[2], caja[3]);
     wl_surface_set_input_region(surf, r);  /* caja vacia = aqui no se pica nada: pasa todo */
+#ifdef HAVE_EXT_FONDO
+    /* (v1.18) y la misma caja, desenfocada por detras, por el protocolo comun (ext-background-effect-v1: el del KWin de
+       Plasma 6.8, que ya no trae el suyo). Va con el siguiente commit. Sin velo, se quita */
+    if (fondoMgr && (desenfoca || fondo)) {
+      if (!fondo) fondo = ext_background_effect_manager_v1_get_background_effect(fondoMgr, surf);
+      if (fondo) ext_background_effect_surface_v1_set_blur_region(fondo, desenfoca ? r : nullptr);
+    }
+#endif
 #ifdef HAVE_KWIN_BLUR
     /* y la misma caja, desenfocada por detras (v0.91): la pastilla y el panel son translucidos y el
        video se ve a traves; con el desenfoque de KWin se leen mejor y parecen de cristal. Se manda
        con el siguiente commit de la superficie. */
-    if (blurMgr) {
+    if (blurMgr && (desenfoca || blur)) {
       if (!blur) blur = org_kde_kwin_blur_manager_create(blurMgr, surf);
       if (blur) {
-        org_kde_kwin_blur_set_region(blur, (caja[2] > 0 && caja[3] > 0) ? r : nullptr);
-        org_kde_kwin_blur_commit(blur);
+        if (desenfoca) {
+          org_kde_kwin_blur_set_region(blur, r);
+          org_kde_kwin_blur_commit(blur);
+        } else {
+          /* (v1.18) fuera del velo, sin desenfoque: en este protocolo una region nula es «toda la superficie» */
+          org_kde_kwin_blur_manager_unset(blurMgr, surf);
+          org_kde_kwin_blur_release(blur);
+          blur = nullptr;
+        }
       }
     }
 #endif
@@ -697,11 +762,20 @@ struct Overlay::Impl {
     if (entornoOdyssey("ODYSSEYVK_DEBUG_UI"))
       std::printf("[depurar capa] al dibujar: hud %.2f | recorte ox=%.0f buf=%dx%d\n",
                   hud.scale(), ox, bufAncho, bufAlto);
-    const size_t npx = (size_t)bufAncho * (size_t)bufAlto;
     static const bool medirPintado = entornoOdyssey("ODYSSEYVK_DEBUG_UI") != nullptr;
-    const auto tP0 = std::chrono::steady_clock::now();
-    hud.pintarCpu((float)ox, (float)oy, bufAncho, bufAlto, acum);   /* el mismo pintado que `ctl hud --png` */
-    const auto tP1 = std::chrono::steady_clock::now();
+    /* (v1.18) Solo se repinta lo que cambio desde el cuadro anterior (Hud::zonaCambiada): el realce de una fila o una
+       caratula que se inclina son un trozo de la pantalla, y pintar los 8 millones de puntos del panel en 4K para eso
+       (MEDIDO: ~19 ms el pintado y otro tanto la conversion y el envio) no deja animar nada con soltura.
+       ODYSSEYVK_PINTA_TODO=1 vuelve a lo de antes; ODYSSEYVK_PINTA_COMPRUEBA=1 pinta ademas el cuadro entero y dice si
+       el lienzo, hecho a trozos, es igual */
+    static const bool pintaTodo = entornoOdyssey("ODYSSEYVK_PINTA_TODO") != nullptr;
+    static const bool comprueba = entornoOdyssey("ODYSSEYVK_PINTA_COMPRUEBA") != nullptr;
+    float zx = 0.0f, zy = 0.0f, zw = 0.0f, zh = 0.0f;
+    const bool cambio = hud.zonaCambiada(&zx, &zy, &zw, &zh);
+    const bool mismaCaja = !pintaTodo && lienzoPuesto && ox == pintOx && oy == pintOy && bufAncho == pintAncho && bufAlto == pintAlto;
+    if (!mismaCaja)
+      for (Bloque *b : bloques) b->pintado = false;
+    pintOx = ox, pintOy = oy, pintAncho = bufAncho, pintAlto = bufAlto;
 
     /* ARGB8888 sin premultiplicar (así lo pide wl_shm) */
     Bloque *bl = nullptr;
@@ -712,62 +786,173 @@ struct Overlay::Impl {
         break;
       }
     if (!bl) {
+      /* (v1.18) un lienzo es del compositor hasta que lo suelta; si con tres de este tamano no ha soltado ninguno, se
+         vuelve a usar uno que no sea el que se ve (antes se reusaban siempre: asi no se crean sin fin) */
+      int deEste = 0;
+      for (Bloque *b : bloques) deEste += b->ancho == bufAncho && b->alto == bufAlto ? 1 : 0;
+      if (deEste >= 3)
+        for (Bloque *b : bloques)
+          if (!bl && b != ultimoBloque && b->ancho == bufAncho && b->alto == bufAlto) bl = b, bl->pintado = false;
+    }
+    if (!bl) {
       /* si cambió el tamaño de la tarjeta, los lienzos viejos ya no sirven */
       liberaBloques(false);   /* sueltos pero del tamaño viejo: fuera */
       bl = nuevoBloque(shm, bufAncho, bufAlto, &err);
       if (!bl) {
         aviso = err;
+        hud.olvidaPintado();   /* este cuadro no se pinto: el que venga, entero */
         return;
       }
       bloques.push_back(bl);
     }
-    uint32_t *pinta = reinterpret_cast<uint32_t *>(bl->mapa);
+    /* la zona de este cuadro en puntos del lienzo (con uno de holgura) y lo que le toca a este lienzo: eso mas lo que
+       se perdio mientras esperaba, o todo si aun no lleva un cuadro entero */
+    int zona[4] = {0, 0, 0, 0};
+    if (cambio) {
+      zona[0] = std::max(0, (int)std::floor(zx - (float)ox) - 1), zona[1] = std::max(0, (int)std::floor(zy - (float)oy) - 1);
+      zona[2] = std::min(bufAncho, (int)std::ceil(zx + zw - (float)ox) + 1), zona[3] = std::min(bufAlto, (int)std::ceil(zy + zh - (float)oy) + 1);
+      if (zona[2] <= zona[0] || zona[3] <= zona[1]) zona[0] = zona[1] = zona[2] = zona[3] = 0;
+    }
+    auto une = [](int *a, const int *b) {
+      if (b[2] <= b[0] || b[3] <= b[1]) return;
+      if (a[2] <= a[0] || a[3] <= a[1]) {
+        a[0] = b[0], a[1] = b[1], a[2] = b[2], a[3] = b[3];
+        return;
+      }
+      a[0] = std::min(a[0], b[0]), a[1] = std::min(a[1], b[1]), a[2] = std::max(a[2], b[2]), a[3] = std::max(a[3], b[3]);
+    };
+    int toca[4] = {0, 0, bufAncho, bufAlto};
+    if (bl->pintado) {
+      toca[0] = zona[0], toca[1] = zona[1], toca[2] = zona[2], toca[3] = zona[3];
+      une(toca, bl->falta);
+    }
+    for (Bloque *b : bloques)
+      if (b != bl && b->pintado) une(b->falta, zona);
+    const int tw = toca[2] - toca[0], th = toca[3] - toca[1];
+    const bool puedeEnviar = surf && !(layer && !hayConfigure);
+    /* tras enviar un cuadro con algo en camino, que el compositor avise cuando lo pinte: ahi va el siguiente */
+    auto pideCuadro = [&] {
+      if (!hud.animando() || cuadroPedido) return;
+      if (wl_callback *cb = wl_surface_frame(surf)) {
+        wl_callback_add_listener(cb, &cuadroAnimListener, this);
+        cuadroPedido = true;
+        tCuadroPedido = ahoraSeg();
+      }
+    };
+    if (tw <= 0 || th <= 0) {
+      /* nada que pintar: el lienzo que se ve ya es este cuadro. Lo demas (la region de entrada) va igual */
+      if (puedeEnviar) {
+        poneRegionEntrada();
+        pideCuadro();
+        wl_surface_commit(surf);
+      }
+      return;
+    }
+    const size_t npx = (size_t)tw * (size_t)th;
+    const auto tP0 = std::chrono::steady_clock::now();
+    hud.pintarCpu((float)ox + (float)toca[0], (float)oy + (float)toca[1], tw, th, acum);   /* el mismo pintado que `ctl hud --png` */
+    const auto tP1 = std::chrono::steady_clock::now();
+    bl->pintado = true;
+    bl->falta[0] = bl->falta[1] = bl->falta[2] = bl->falta[3] = 0;
+    /* cada fila del trozo, a su sitio del lienzo */
+    uint32_t *const lienzo = reinterpret_cast<uint32_t *>(bl->mapa);
+    const size_t saltoFila = (size_t)bufAncho, anchoTrozo = (size_t)tw;
+    uint32_t *const pinta0 = lienzo + (size_t)toca[1] * saltoFila + (size_t)toca[0];
     const float *fuente = acum.data();
     /* (v1.16) mas deprisa y en varios hilos: MEDIDO en 4K a pantalla completa, esta vuelta costaba 50-55 ms por cuadro
        (cuatro std::lround y cuatro productos por punto, y con el velo todos los puntos pasan por aqui), y era lo que
        hacia lenta la animacion del panel sobre un video. El redondeo (x + 0,5 truncado) da lo mismo que lround para
        valores positivos */
-    auto convierte = [pinta, fuente](size_t desde, size_t hasta) {
-      for (size_t p = desde; p < hasta; p++) {
-        const float A = fuente[p * 4u + 3u];
-        if (A <= 0.0001f) {
-          pinta[p] = 0u;
-          continue;
+    /* (v1.18) por filas del trozo: cada una va a su sitio del lienzo */
+    auto convierte = [pinta0, fuente, saltoFila, anchoTrozo](size_t filaDesde, size_t filaHasta) {
+      for (size_t fila = filaDesde; fila < filaHasta; fila++) {
+        uint32_t *pinta = pinta0 + fila * saltoFila;
+        const float *f = fuente + fila * anchoTrozo * 4u;
+        for (size_t p = 0; p < anchoTrozo; p++, f += 4) {
+          const float A = f[3];
+          if (A <= 0.0001f) {
+            pinta[p] = 0u;
+            continue;
+          }
+          const float k = 255.0f / A;
+          auto canal = [k](float c) -> uint32_t {
+            const float v = c * k;
+            return v <= 0.0f ? 0u : (v >= 255.0f ? 255u : (uint32_t)(v + 0.5f));
+          };
+          const uint32_t aa = A >= 1.0f ? 255u : (uint32_t)(A * 255.0f + 0.5f);
+          pinta[p] = (aa << 24) | (canal(f[0]) << 16) | (canal(f[1]) << 8) | canal(f[2]);
         }
-        const float k = 255.0f / A;
-        auto canal = [k](float c) -> uint32_t {
-          const float v = c * k;
-          return v <= 0.0f ? 0u : (v >= 255.0f ? 255u : (uint32_t)(v + 0.5f));
-        };
-        const uint32_t aa = A >= 1.0f ? 255u : (uint32_t)(A * 255.0f + 0.5f);
-        pinta[p] = (aa << 24) | (canal(fuente[p * 4u]) << 16) | (canal(fuente[p * 4u + 1u]) << 8) | canal(fuente[p * 4u + 2u]);
       }
     };
-    const unsigned hilos = npx >= 1000000u ? std::max(1u, std::min(8u, std::thread::hardware_concurrency())) : 1u;
+    const size_t filas = (size_t)th;
+    const unsigned hilos = npx >= 300000u ? std::max(1u, std::min({8u, std::thread::hardware_concurrency(), (unsigned)(npx / 150000u)})) : 1u;
     if (hilos <= 1) {
-      convierte(0, npx);
+      convierte(0, filas);
     } else {
       std::vector<std::thread> trabajo;
-      const size_t trozo = (npx + hilos - 1) / hilos;
-      for (unsigned h = 1; h < hilos; h++) trabajo.emplace_back(convierte, std::min(npx, h * trozo), std::min(npx, (h + 1) * trozo));
-      convierte(0, std::min(npx, trozo));
+      const size_t trozo = (filas + hilos - 1) / hilos;
+      for (unsigned h = 1; h < hilos; h++) trabajo.emplace_back(convierte, std::min(filas, h * trozo), std::min(filas, (h + 1) * trozo));
+      convierte(0, std::min(filas, trozo));
       for (std::thread &t : trabajo) t.join();
     }
 
-    if (surf && !(layer && !hayConfigure)) {
+    if (comprueba) {
+      /* el cuadro entero, pintado aparte: el lienzo hecho a trozos tiene que ser el mismo (un nivel de holgura) */
+      std::vector<float> todo;
+      hud.pintarCpu((float)ox, (float)oy, bufAncho, bufAlto, todo);
+      size_t distintos = 0;
+      int peor = 0;
+      for (size_t p = 0; p < (size_t)bufAncho * (size_t)bufAlto; p++) {
+        const float A = todo[p * 4u + 3u];
+        uint32_t v = 0u;
+        if (A > 0.0001f) {
+          const float k = 255.0f / A;
+          auto canal = [k](float cc) -> uint32_t {
+            const float q = cc * k;
+            return q <= 0.0f ? 0u : (q >= 255.0f ? 255u : (uint32_t)(q + 0.5f));
+          };
+          const uint32_t aa = A >= 1.0f ? 255u : (uint32_t)(A * 255.0f + 0.5f);
+          v = (aa << 24) | (canal(todo[p * 4u]) << 16) | (canal(todo[p * 4u + 1u]) << 8) | canal(todo[p * 4u + 2u]);
+        }
+        int dif = 0;
+        for (int k = 0; k < 4; k++) dif = std::max(dif, std::abs((int)((v >> (8 * k)) & 0xFFu) - (int)((lienzo[p] >> (8 * k)) & 0xFFu)));
+        /* con muy poca opacidad el color (que va sin multiplicar) baila mas: se mira lo que se ve, color por opacidad */
+        if (dif > 1 && ((v >> 24) > 8u || (lienzo[p] >> 24) > 8u)) distintos++, peor = std::max(peor, dif);
+      }
+      std::printf("[capa] comprueba: zona %dx%d en %d,%d de %dx%d · %s\n", tw, th, toca[0], toca[1], bufAncho, bufAlto,
+                  distintos == 0 ? "igual que el cuadro entero" : ("DISTINTO en " + std::to_string(distintos) + " puntos (hasta " + std::to_string(peor) + " niveles)").c_str());
+      std::fflush(stdout);
+    }
+    if (puedeEnviar) {
       /* enganchar un lienzo antes de la primera confirmacion de tamano es un error de
          protocolo: el compositor cierra la conexion de la capa y desde ahi la tarjeta ya no
          vuelve a aparecer nunca. Pasaba al rehacer la capa, que es lo que dejaba el aviso
          "tarjeta puesta" en el registro pero nada en la pantalla. */
       poneRegionEntrada();  /* va en el mismo envio que el lienzo */
       wl_surface_attach(surf, bl->buf, 0, 0);
-      wl_surface_damage(surf, 0, 0, supAncho, supAlto);
+      /* (v1.18) el trozo que cambio, en puntos del lienzo (con dos de holgura: la superficie puede ir escalada); un
+         compositor viejo no sabe de trozos del lienzo: la superficie entera */
+      if (compVersion >= 4 && (tw < bufAncho || th < bufAlto))
+        wl_surface_damage_buffer(surf, std::max(0, toca[0] - 2), std::max(0, toca[1] - 2), tw + 4, th + 4);
+      else
+        wl_surface_damage(surf, 0, 0, supAncho, supAlto);
+      pideCuadro();
       wl_surface_commit(surf);
+      bl->libre = false;   /* es del compositor hasta que lo suelte */
+      ultimoBloque = bl;
+      lienzoPuesto = true;
+    } else {
+      /* no se pudo enviar: el compositor no tiene este cuadro, asi que el que venga va entero */
+      lienzoPuesto = false;
     }
     if (medirPintado) {
       const auto tP2 = std::chrono::steady_clock::now();
-      std::printf("[depurar capa] cuadro de %dx%d: pintado %.1f ms, conversion y envio %.1f ms\n", bufAncho, bufAlto,
-                  std::chrono::duration<double, std::milli>(tP1 - tP0).count(), std::chrono::duration<double, std::milli>(tP2 - tP1).count());
+      static double tAnterior = 0.0;
+      const double tAhora = ahoraSeg();
+      std::printf("[depurar capa] cuadro de %dx%d, zona de %dx%d: pintado %.1f ms, conversion y envio %.1f ms · a %.1f ms del anterior%s\n", bufAncho,
+                  bufAlto, tw, th, std::chrono::duration<double, std::milli>(tP1 - tP0).count(),
+                  std::chrono::duration<double, std::milli>(tP2 - tP1).count(), (tAhora - tAnterior) * 1000.0, hud.animando() ? " · algo en camino" : "");
+      tAnterior = tAhora;
     }
   }
 
@@ -840,6 +1025,7 @@ struct Overlay::Impl {
     }
     ofrecidoAncho = ofrecidoAlto = 0;
     hayConfigure = false;   /* la capa nueva tiene que esperar su propia confirmacion */
+    lienzoPuesto = false;
   }
 
   void limpiaTarjeta() {
@@ -848,6 +1034,7 @@ struct Overlay::Impl {
       wl_surface_attach(surf, nullptr, 0, 0);
       wl_surface_commit(surf);
     }
+    lienzoPuesto = false;   /* (v1.18) la superficie se queda sin lienzo: el siguiente cuadro, entero */
     tarjetaPuesta = false;
   }
 
@@ -947,7 +1134,7 @@ struct Overlay::Impl {
     Impl *s = static_cast<Impl *>(data);
     if (!std::strcmp(iface, wl_compositor_interface.name))
       s->comp = static_cast<wl_compositor *>(
-          wl_registry_bind(reg, name, &wl_compositor_interface, std::min<uint32_t>(version, 4)));
+          wl_registry_bind(reg, name, &wl_compositor_interface, s->compVersion = std::min<uint32_t>(version, 4)));
     else if (!std::strcmp(iface, wl_shm_interface.name))
       s->shm = static_cast<wl_shm *>(wl_registry_bind(reg, name, &wl_shm_interface, std::min<uint32_t>(version, 1)));
     else if (!std::strcmp(iface, xdg_wm_base_interface.name))
@@ -982,6 +1169,13 @@ struct Overlay::Impl {
       }
       s->monitores.push_back(m);
     }
+#ifdef HAVE_EXT_FONDO
+    else if (!std::strcmp(iface, ext_background_effect_manager_v1_interface.name)) {
+      s->fondoMgr = static_cast<ext_background_effect_manager_v1 *>(
+          wl_registry_bind(reg, name, &ext_background_effect_manager_v1_interface, std::min<uint32_t>(version, 1)));
+      if (s->fondoMgr) ext_background_effect_manager_v1_add_listener(s->fondoMgr, &fondoListener, s);
+    }
+#endif
 #ifdef HAVE_KWIN_BLUR
     else if (!std::strcmp(iface, org_kde_kwin_blur_manager_interface.name))
       s->blurMgr = static_cast<org_kde_kwin_blur_manager *>(
@@ -1011,6 +1205,7 @@ struct Overlay::Impl {
            pondrá en la que siga en pie */
         s->quitaEscuchaLayer();
         if (s->layer) { zwlr_layer_surface_v1_destroy(s->layer); s->layer = nullptr; }
+        s->lienzoPuesto = false;
         s->capaEn = nullptr;
         s->tarjetaPuesta = false;
       }
@@ -1215,6 +1410,8 @@ struct Overlay::Impl {
       firmaVista = firma;
       sucio = true;
     }
+    /* (v1.18) o si lo que hay debajo sigue al raton: una caratula, que se inclina hacia el */
+    if (hud.ratonVivo((float)ratonX, (float)ratonY)) sucio = true;
   }
   void panelBoton(bool apretado) {
     int &arrastrando = hud.state().arrastrando;
@@ -1482,6 +1679,10 @@ const struct wl_pointer_listener Overlay::Impl::pointerListener = {
 
 const struct wl_buffer_listener Overlay::Impl::bufferListener = {Impl::bufferReleased};
 const struct wl_callback_listener Overlay::Impl::cuadroMovListener = {Impl::cuadroMov};
+const struct wl_callback_listener Overlay::Impl::cuadroAnimListener = {Impl::cuadroAnim};
+#ifdef HAVE_EXT_FONDO
+const struct ext_background_effect_manager_v1_listener Overlay::Impl::fondoListener = {Impl::fondoCapacidades};
+#endif
 
 #ifdef HAVE_FRACTIONAL_SCALE
 const struct wp_fractional_scale_v1_listener Overlay::Impl::escalaListener = {Impl::escalaSuperficie};
@@ -1581,22 +1782,32 @@ int Overlay::waitAndDispatch(int ms) {
   /* con una tecla abajo, se despierta a tiempo para su repeticion (v1.15) */
   if (d->repTecla != 0 && d->repRitmo > 0 && d->tecladoPedido != 0)
     ms = std::max(0, std::min(ms, (int)std::ceil((d->repSiguiente - Impl::ahoraSeg()) * 1000.0)));
+  /* (v1.18) con algo animandose se vuelve pronto: en cuanto el compositor avise de que pinto el cuadro anterior (el
+     aviso despierta la espera) o, si no avisa (la capa tapada), a los 50 ms */
+  const bool animando = d->tarjetaPuesta && d->hud.animando();
+  if (animando) ms = std::min(ms, d->cuadroPedido ? std::max(1, (int)std::ceil((d->tCuadroPedido + 0.05 - Impl::ahoraSeg()) * 1000.0)) : 0);
   struct pollfd p{wl_display_get_fd(d->dpy), POLLIN, 0};
   int n = ::poll(&p, 1, ms);
+  int r = 0;
   if (n > 0) {
     wl_display_read_events(d->dpy);
-    const int r = wl_display_dispatch_pending(d->dpy);
+    r = wl_display_dispatch_pending(d->dpy);
     if (wl_display_get_error(d->dpy) != 0) d->marcaConexionCaida();
-    if (d->sucio && d->tarjetaPuesta) {
+  } else {
+    wl_display_cancel_read(d->dpy);
+  }
+  if (d->tarjetaPuesta && !d->conexionCaida) {
+    /* se pinta si algo lo pidio (el raton, una tecla) o si queda algo en camino; pero con una animacion en marcha, un
+       cuadro por cada uno de la pantalla: mientras el compositor no haya pintado el anterior, este espera */
+    const bool esperaCuadro = d->cuadroPedido && Impl::ahoraSeg() - d->tCuadroPedido < 0.05;
+    if ((d->sucio || d->hud.animando()) && !(esperaCuadro && d->hud.animando())) {
       d->sucio = false;
+      d->cuadroPedido = false;
       d->pintar();
     }
-    d->repetir();
-    return r;
   }
-  wl_display_cancel_read(d->dpy);
   d->repetir();
-  return 0;
+  return r;
 }
 
 void Overlay::showAsk(const std::string &titulo, const std::string &cuerpo) {
@@ -1650,6 +1861,7 @@ void Overlay::showAsk(const std::string &titulo, const std::string &cuerpo) {
   if (s.viewport) wp_viewport_set_destination(s.viewport, s.supAncho, s.supAlto);
 #endif
   s.hayConfigure = false;
+  s.lienzoPuesto = false;
   wl_surface_commit(s.surf);
 
   /* el compositor tiene que confirmar el tamaño antes de poner el lienzo encima */
@@ -1661,6 +1873,10 @@ void Overlay::showAsk(const std::string &titulo, const std::string &cuerpo) {
 }
 
 Hud &Overlay::hud() { return d->hud; }
+
+void Overlay::desenfoque(bool si) {
+  if (d) d->desenfoqueQuerido = si;
+}
 
 void Overlay::repaint() {
   if (d && d->tarjetaPuesta) d->pintar();
@@ -1761,6 +1977,7 @@ void Overlay::showPanel(bool grande, bool velo) {
   if (s.viewport) wp_viewport_set_destination(s.viewport, s.supAncho, s.supAlto);
 #endif
   s.hayConfigure = false;
+  s.lienzoPuesto = false;
   wl_surface_commit(s.surf);
 
   /* el compositor tiene que confirmar el tamaño antes de poner el lienzo encima */
@@ -1952,9 +2169,10 @@ bool Overlay::dumpPng(const std::string &ruta, std::string *err) {
     if (err) *err = "no hay nada dibujado que volcar";
     return false;
   }
-  const uint32_t *pinta = nullptr;
+  /* (v1.18) el lienzo que se ve (con el repintado por zonas, los otros pueden ir un cuadro atras) */
+  const uint32_t *pinta = d->ultimoBloque ? reinterpret_cast<const uint32_t *>(d->ultimoBloque->mapa) : nullptr;
   for (Impl::Bloque *b : d->bloques)
-    if (b->buf) {
+    if (!pinta && b->buf) {
       pinta = reinterpret_cast<const uint32_t *>(b->mapa);
       break;
     }

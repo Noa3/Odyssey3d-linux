@@ -381,6 +381,8 @@ pide tu clave), reinicia el servicio y reabre el vídeo o juego que estaba en 3D
 | `vrr_en_3d = si` | dejar la frecuencia variable (VRR) durante el 3D; de fábrica se apaga mientras dura el 3D (con ella puesta, los juegos por debajo del refresco daban tirones) |
 | `atajo_3d = Ctrl+Shift+1` | un atajo (los escribe el panel): `atajo_profundidad_menos`, `atajo_profundidad_mas`, `atajo_salida_menos`, `atajo_salida_mas`, `atajo_pastilla_menos`, `atajo_pastilla_mas`, `atajo_pastilla` |
 | `barra_tareas = no` / `bandeja = no` | quitar OdysseyVK de la barra de tareas / de la bandeja |
+| `desenfoque = no` | sin desenfocar lo que hay detrás del panel de ajustes (lo hace el compositor, si tiene `ext-background-effect-v1`: el KWin de Plasma 6.8 lo trae) |
+| `animaciones = no` | la interfaz sin animaciones: nada de transiciones ni de carátulas que se inclinan hacia el ratón (Ajustes → Programa → «Animaciones de la interfaz») |
 | `actualizaciones = no` / `actualizar_auto = si` | sin tarjeta de actualización / instalar solo |
 | `actualizaciones_cada = 6` | horas entre miradas a este repositorio |
 

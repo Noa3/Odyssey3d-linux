@@ -75,6 +75,7 @@ static bool esOrdenTexto(const std::string &nombre) {
          nombre == "cargar_red" ||   /* `cargar_red = si` (v0.94): la red de profundidad recien bajada, al visor */
          nombre == "modelo_video" ||   /* (v1.16) `modelo_video = RUTA|no`: la red de video, puesta o quitada en el panel */
          nombre == "ver_profundidad" ||   /* (v1.16) `ver_profundidad = 1|0`: la vista de depuracion, desde el panel */
+         nombre == "ver_mezcla" ||        /* (v1.18) `ver_mezcla = 0..100`: en esa vista, la imagen sobre el mapa */
          nombre == "monitor" ||   /* (v1.17) `monitor = a,b,...|no`: lo que vigila el cuadrito de los FPS */
          nombre == "profundidad_dlss" || nombre == "hud_plano" ||   /* (v1.18) los de «Juegos con DLSS», al momento */
          nombre == "idioma" ||        /* `idioma = fr` (v1.07): el panel cambio el idioma; la pastilla tambien */

@@ -3930,6 +3930,119 @@ static int cmdHudSelfTest(int argc, char **argv) {
     std::printf("  autocorrer: %d de %d cuadros movieron · grupos corridos %.0f y %.0f puntos · corriendo %s\n", movidos, cuadros,
                 hud.state().despCorrida[0], hud.state().despCorrida[1], hud.autodesplazando() ? "si" : "no");
   }
+  /* (v1.18) ODYSSEYVK_HUD_ANIMA="MS x,y; MS pestana N; MS rueda PUNTOS; MS pica": las animaciones, cuadro a cuadro y con
+     el reloj a mano (60 por segundo). Cada paso dura MS milisegundos: `x,y` lleva el raton hasta ahi en ese tiempo;
+     `pestana N` pasa a esa pestana y espera; `rueda PUNTOS` corre la lista y espera; `pica` cambia lo que hay bajo el raton
+     (un interruptor, una opcion, la pastillita 2D | 3D) solo en lo que se ve, sin guardar nada, y espera.
+     En cada cuadro se repinta solo la zona que cambio (Hud::zonaCambiada), como hace la capa de Wayland, y se compara con
+     el cuadro pintado entero: tienen que salir iguales. ODYSSEYVK_HUD_ANIMA_PNG=PREFIJO deja cada cuadro en PREFIJO000.png
+     (ODYSSEYVK_HUD_ANIMA_RECORTE=x,y,ancho,alto: solo ese trozo; ODYSSEYVK_HUD_ANIMA_CADA=N: uno de cada N) */
+  if (const char *an = std::getenv("ODYSSEYVK_HUD_ANIMA")) {
+    hud.animaciones(!(std::getenv("ODYSSEYVK_HUD_ANIMA_SIN") != nullptr));
+    double t = 100.0;
+    hud.relojDePrueba(t);
+    float rx = -1.0f, ry = -1.0f;
+    if (const char *raton = std::getenv("ODYSSEYVK_HUD_RATON")) std::sscanf(raton, "%f,%f", &rx, &ry);
+    hud.begin(W, H);
+    std::vector<float> lienzo, trozo, entero;
+    float zx = 0, zy = 0, zw = 0, zh = 0;
+    hud.zonaCambiada(&zx, &zy, &zw, &zh);
+    hud.pintarCpu(0.0f, 0.0f, W, H, lienzo);
+    const char *prefijo = std::getenv("ODYSSEYVK_HUD_ANIMA_PNG");
+    int rc[4] = {0, 0, W, H};
+    if (const char *r = std::getenv("ODYSSEYVK_HUD_ANIMA_RECORTE")) std::sscanf(r, "%d,%d,%d,%d", &rc[0], &rc[1], &rc[2], &rc[3]);
+    rc[0] = std::max(0, std::min(W - 1, rc[0])), rc[1] = std::max(0, std::min(H - 1, rc[1]));
+    rc[2] = std::max(1, std::min(W - rc[0], rc[2])), rc[3] = std::max(1, std::min(H - rc[1], rc[3]));
+    const int cada = std::max(1, std::getenv("ODYSSEYVK_HUD_ANIMA_CADA") ? std::atoi(std::getenv("ODYSSEYVK_HUD_ANIMA_CADA")) : 1);
+    int cuadro = 0, guardados = 0, conCambio = 0, animados = 0;
+    double areaSuma = 0.0, msParcial = 0.0, msEntero = 0.0;
+    float peor = 0.0f;
+    auto unCuadro = [&] {
+      t += 1.0 / 60.0;
+      hud.relojDePrueba(t);
+      hud.setMouse(rx, ry);
+      hud.begin(W, H);
+      if (hud.animando()) animados++;
+      const auto t0 = std::chrono::steady_clock::now();
+      if (hud.zonaCambiada(&zx, &zy, &zw, &zh)) {
+        const int x0 = (int)zx, y0 = (int)zy, w = (int)zw, h = (int)zh;
+        hud.pintarCpu((float)x0, (float)y0, w, h, trozo);
+        for (int fy = 0; fy < h; fy++)
+          std::memcpy(&lienzo[((size_t)(y0 + fy) * (size_t)W + (size_t)x0) * 4u], &trozo[(size_t)fy * (size_t)w * 4u], (size_t)w * 4u * sizeof(float));
+        conCambio++;
+        areaSuma += (double)w * (double)h / ((double)W * (double)H);
+      }
+      const auto t1 = std::chrono::steady_clock::now();
+      hud.pintarCpu(0.0f, 0.0f, W, H, entero);
+      const auto t2 = std::chrono::steady_clock::now();
+      msParcial += std::chrono::duration<double, std::milli>(t1 - t0).count();
+      msEntero += std::chrono::duration<double, std::milli>(t2 - t1).count();
+      for (size_t p = 0; p < entero.size(); p++) peor = std::max(peor, std::fabs(entero[p] - lienzo[p]));
+      if (prefijo && cuadro % cada == 0) {
+        std::vector<uint8_t> rgba((size_t)rc[2] * (size_t)rc[3] * 4u);
+        for (int fy = 0; fy < rc[3]; fy++)
+          for (int fx = 0; fx < rc[2]; fx++) {
+            const float *o = &lienzo[((size_t)(rc[1] + fy) * (size_t)W + (size_t)(rc[0] + fx)) * 4u];
+            uint8_t *d = &rgba[((size_t)fy * (size_t)rc[2] + (size_t)fx) * 4u];
+            /* sobre el gris oscuro de un escritorio, para verlo como se ve */
+            const float fondo[3] = {40.0f / 255.0f, 44.0f / 255.0f, 52.0f / 255.0f};
+            for (int k = 0; k < 3; k++) d[k] = (uint8_t)std::lround(255.0f * std::max(0.0f, std::min(1.0f, o[k] + fondo[k] * (1.0f - o[3]))));
+            d[3] = 255;
+          }
+        char ruta[600];
+        std::snprintf(ruta, sizeof ruta, "%s%03d.png", prefijo, guardados);
+        glPngSave(ruta, rc[2], rc[3], rgba.data());
+        std::printf("  anima: cuadro %03d, raton en %.0f,%.0f\n", guardados++, rx, ry);   /* para dibujarlo al montar la muestra */
+      }
+      cuadro++;
+    };
+    std::string todo = an, paso;
+    std::stringstream ss(todo);
+    while (std::getline(ss, paso, ';')) {
+      std::stringstream sp(paso);
+      double ms = 0.0;
+      std::string que, arg;
+      sp >> ms >> que >> arg;
+      const int n = std::max(1, (int)std::lround(ms * 60.0 / 1000.0));
+      float ax = rx, ay = ry, bx = rx, by = ry;
+      if (que == "pestana") {
+        hud.state().pestana = std::atoi(arg.c_str());
+        hud.state().corrida = 0.0f;
+        std::vector<std::string> ids;
+        prefs::llenar(hud.state(), prefs::leer(), prefs::juegosSteam(), ids);
+      } else if (que == "rueda") {
+        hud.correr((float)std::atof(arg.c_str()));
+      } else if (que == "pica") {
+        int item = -1, sub = 0;
+        float frac = 0.0f;
+        if (hud.hitDetalle(rx, ry, &item, &sub, &frac) == Hud::HitPanelItem && item >= 0 && (size_t)item < hud.state().items.size()) {
+          Hud::ItemPanel &it = hud.state().items[(size_t)item];
+          if (it.tipo == Hud::ItemPanel::Opciones) it.elegido = sub;
+          else if (it.tipo == Hud::ItemPanel::Deslizador) it.frac = frac;
+          else it.valor = !it.valor;
+          std::printf("  anima: pica la fila %d (%s), sub %d\n", item, it.rotulo.c_str(), sub);
+        } else {
+          std::printf("  anima: pica en %.0f,%.0f: ahi no hay fila\n", rx, ry);
+        }
+      } else if (std::sscanf(que.c_str(), "%f,%f", &bx, &by) == 2) {
+        if (ax < 0.0f) ax = bx, ay = by;
+      }
+      for (int k = 1; k <= n; k++) {
+        const float f = (float)k / (float)n;
+        rx = ax + (bx - ax) * f, ry = ay + (by - ay) * f;
+        unCuadro();
+      }
+    }
+    /* y quieto hasta que acabe todo (como mucho dos segundos) */
+    int cola = 0;
+    while (hud.animando() && cola < 120) unCuadro(), cola++;
+    std::printf("  anima: %d cuadros (%d con algo en camino, %d de cola hasta parar%s) · %d repintaron, de media el %.1f %% de la ventana\n",
+                cuadro, animados, cola, hud.animando() ? ": NO PARO" : "", conCambio, conCambio ? 100.0 * areaSuma / conCambio : 0.0);
+    std::printf("  anima: repintar la zona %.2f ms por cuadro · el cuadro entero %.2f ms · diferencia maxima entre los dos %.5f (%s)\n",
+                msParcial / std::max(1, cuadro), msEntero / std::max(1, cuadro), peor, peor < 0.004f ? "iguales" : "DISTINTOS");
+    if (prefijo) std::printf("  anima: %d cuadros en %s*.png\n", guardados, prefijo);
+    hud.relojDePrueba(-1.0);
+  }
   /* (v1.18) ODYSSEYVK_HUD_MOVIENDO=fila: arrastrando ese efecto por su agarre, con el raton en ODYSSEYVK_HUD_RATON; dice
      en que puesto caeria (y la imagen lleva la raya) */
   if (const char *mv = std::getenv("ODYSSEYVK_HUD_MOVIENDO")) {

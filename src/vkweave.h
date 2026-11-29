@@ -133,6 +133,9 @@ public:
      (rejillaSaliencia, lado x lado, R8). */
   void setVerProfundidad(bool v) { verProfundidad_ = v; }
   bool verProfundidad() const { return verProfundidad_; }
+  /* (v1.18) en esa vista, cuanto de la imagen se ve sobre el mapa (0 = solo el mapa, 1 = solo la imagen) */
+  void setVerMezcla(float f) { verMezcla_ = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f); }
+  float verMezcla() const { return verMezcla_; }
   bool setSaliencia(const uint8_t *s, int lado, std::string *err);
   /* cuantos pases de afinado se han dibujado y cuantos se ahorraron por no haber cambiado nada */
   void cuentaAfinado(long *hechos, long *ahorrados) const { *hechos = finoHechos_, *ahorrados = finoAhorrados_; }
@@ -307,6 +310,7 @@ private:
   long finoHechos_ = 0, finoAhorrados_ = 0;
   std::vector<uint8_t> mapRG_;   /* el mapa ya partido por ojo, antes de subirlo */
   bool verProfundidad_ = false;  /* ver setVerProfundidad */
+  float verMezcla_ = 0.0f;       /* ver setVerMezcla */
   VkImg sal_{};                  /* la rejilla de la saliencia (R8), solo con la vista de depuracion */
   int salLado_ = 0;
   VkBuffer salStage_ = VK_NULL_HANDLE;

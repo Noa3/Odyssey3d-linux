@@ -134,6 +134,16 @@ if(WAYLAND_CLIENT_FOUND)
       list(APPEND PROTO_PROTOCOLS blur)
       add_compile_definitions(HAVE_KWIN_BLUR=1)
     endif()
+    # (v1.18) y por el protocolo comun, ext-background-effect-v1: el KWin de Plasma 6.8 ya no anuncia el suyo de arriba
+    # (MEDIDO: ni una mencion en sus binarios), asi que el desenfoque de la v0.91 nunca llego a verse
+    find_file(EXT_FONDO_XML NAMES ext-background-effect-v1.xml
+              PATHS /usr/share/wayland-protocols/staging/ext-background-effect
+                    /usr/local/share/wayland-protocols/staging/ext-background-effect)
+    if(EXT_FONDO_XML)
+      set(PROTO_XML_ext-background-effect-v1 ${EXT_FONDO_XML})
+      list(APPEND PROTO_PROTOCOLS ext-background-effect-v1)
+      add_compile_definitions(HAVE_EXT_FONDO=1)
+    endif()
     # wlr-layer-shell no esta en el paquete wayland-protocols: lo llevamos nosotros
     # (la copia es la de swaybg, MIT; ver protocols/LEEME.txt).
     set(PROTO_XML_wlr-layer-shell-unstable-v1 ${CMAKE_SOURCE_DIR}/protocols/wlr-layer-shell-unstable-v1.xml)

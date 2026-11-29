@@ -1041,7 +1041,8 @@ void VkWeave::fillUbo(uint8_t *dst) {
   float *t11 = (float *)(dst + kOffTun11);
   t11[0] = franjaEntera_ ? 1.0f : 0.0f;
   t11[1] = verProfundidad_ ? 1.0f : 0.0f;   /* la vista de depuracion (v1.12) */
-  t11[2] = t11[3] = 0.0f;
+  t11[2] = verMezcla_;                      /* (v1.18) y cuanto de la imagen se ve sobre el mapa */
+  t11[3] = 0.0f;
   hazAlUbo(dst);   /* (v1.18) ShaderBeam: tun12 y tun13 */
   /* Red de seguridad contra NaN y infinito. Un solo numero que no sea un numero dentro de los
      parametros vuelve loco al sombreador: `clamp`, `mix` y hasta la coordenada de una textura con

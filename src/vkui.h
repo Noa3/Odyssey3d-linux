@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -513,6 +514,32 @@ public:
     return true;
   }
   bool pillBounds(float *x, float *y, float *w, float *h) const;
+
+  /* ---- (v1.18) las animaciones ----
+     Rodolfo: «crea animaciones discretas y elegantes para todo elemento de la interfaz que consideres apropiado, como por
+     ejemplo una inclinacion de las tarjetas de juego hacia la posicion del mouse».
+     La interfaz se rehace entera en cada `begin`; lo que se anima es un numero con nombre (el realce de una fila, la bola
+     de un interruptor, la inclinacion de una caratula) que en cada `begin` se acerca a donde tiene que estar, segun el
+     tiempo que paso desde el anterior. La primera vez que se ve, nace ya en su sitio: un solo `begin` (un volcado, la
+     tarjeta del servicio) pinta lo de siempre. Solo se animan si quien ensena la interfaz lo pide (`animaciones(true)`):
+     tiene que volver a pintar mientras `animando()` diga que queda algo en camino. */
+  void animaciones(bool si) { animar_ = si; }
+  bool conAnimaciones() const { return animar_; }
+  bool animando() const { return animar_ && animando_; }
+  /* el reloj a mano, en segundos (las pruebas: `ctl hud` con ODYSSEYVK_HUD_ANIMA); negativo, el de verdad */
+  void relojDePrueba(double t) { relojPrueba_ = t; }
+  /* el raton sobre algo que lo sigue aunque no cambie de sitio (una caratula, que se inclina hacia el): hay que repintar */
+  bool ratonVivo(float mx, float my) const;
+  /* Lo que cambio desde el ultimo pintado, en pixeles de la ventana (los de los vertices): la caja que encierra todo
+     cuadro o caratula que no estaba igual. Falso si no cambio nada. Quien pinta en la CPU (la capa de Wayland) repinta
+     solo esa caja: MEDIDO en 4K, el panel entero cuesta ~19 ms y una caratula que se inclina, menos de 1.
+     La primera vez, o tras `olvidaPintado`, es la ventana entera. Apunta lo de ahora como pintado. */
+  bool zonaCambiada(float *x, float *y, float *w, float *h);
+  /* (v1.18) el panel a pantalla completa con su velo: lo de detras se ve a traves, oscurecido. Solo ahi vale la pena
+     pedirle al compositor que lo desenfoque (la tarjeta de la orilla, la columna de la vista previa y la ventana del
+     escritorio son casi opacas: el desenfoque no se veria y costaria igual) */
+  bool fondoVelado() const { return st_.panel && st_.marco && !st_.marcoVentana && !st_.depuracion && !st_.vistaEfectos; }
+  void olvidaPintado() { pintado_.clear(), hayPintado_ = false; }
   /* caja de la casilla de la pastilla, en pixeles reales (para la prueba y para ODYSSEY_GOLPE) */
   bool recordarBounds(float *x, float *y, float *w, float *h) const {
     if (chkRecordar_.w <= 0.0f) return false;
@@ -562,7 +589,19 @@ private:
     size_t orden = 0;        /* (v1.14) cuantos vertices habia en v_ al ponerla: se pinta en su turno, no encima de todo */
     float alfa = 1.0f;       /* (v1.16) con el panel apareciendo, se hace opaca con el */
     bool gris = false;       /* (v1.16) sin color y mas oscura */
+    /* (v1.18) la carta que se inclina hacia el raton: girada `incX` radianes en torno a su eje horizontal e `incY` en
+       torno al vertical (el lado del raton se aleja, como si se apretara ahi), vista en perspectiva desde enfrente de su
+       centro y agrandada `escala`. `filo`: un marco de ese grueso (puntos) en `filoColor`, con `filoAlfa`, que se
+       inclina con ella; `brillo`: un reflejo suave en ese punto de la carta (0..1 de su ancho y de su alto), de esa
+       fuerza. Sin `px`, la carta es lisa, de `color` (el juego sin caratula) */
+    float incX = 0.0f, incY = 0.0f, escala = 1.0f;
+    float filo = 0.0f, filoColor[3] = {0.0f, 0.0f, 0.0f}, filoAlfa = 0.0f;
+    float brilloX = 0.5f, brilloY = 0.5f, brillo = 0.0f;
+    float color[3] = {0.0f, 0.0f, 0.0f};
+    bool lisa = false;
   };
+  /* donde cae en la pantalla el punto (x, y) de una carta inclinada (los mismos puntos del lienzo que su caja) */
+  static void proyecta(const ImagenCpu &im, float x, float y, float *sx, float *sy);
   std::vector<ImagenCpu> imagenes_;
   float text(const std::string &s, float x, float y, float size, float cr, float cg, float cb, float ca,
              bool center = false);
@@ -709,6 +748,51 @@ private:
   Rect panelVolver_{-10.0f, -10.0f, 0.0f, 0.0f};   /* (v1.16) la flecha de volver a la pastilla */
   std::vector<ZonaItem> zonas_;
   float contenidoAlto_ = 0.0f;
+  /* (v1.18) la columna de las vistas previas (la de depuracion de la profundidad y la de los efectos), a la medida de
+     sus filas: lo que midieron la ultima vez (la caja se pinta antes de saberlo; si no acerto, `begin` rehace el panel
+     ese mismo cuadro) y si el raton ya entro en ella desde que salio (hasta entonces no se aparta) */
+  float altoColumna_ = -1.0f;
+  bool rehacerPanel_ = false, columnaAntes_ = false, ratonEntroColumna_ = false;
+
+  /* ---- (v1.18) las animaciones (ver arriba) ---- */
+  struct Anim {
+    float v = 0.0f;
+    uint32_t visto = 0;   /* el `begin` en que se uso por ultima vez: lo que deja de usarse se olvida */
+  };
+  std::unordered_map<uint64_t, Anim> anims_;
+  bool animar_ = false, animando_ = false;
+  uint32_t cuadroAnim_ = 0;
+  double tAnim_ = -1.0, relojPrueba_ = -1.0;
+  float dtAnim_ = 0.0f;
+  /* El numero `clave`, un paso mas cerca de `objetivo`: se acerca en proporcion a lo que le falta (`tau`, en segundos:
+     a los tres tau va por el 95 %) y nunca mas despacio que cruzando `rango` en cuatro tau, asi que acaba. `desde`: de
+     donde parte la primera vez que se ve (sin el, nace en el objetivo) */
+  float anima(uint64_t clave, float objetivo, float tau = 0.070f, float rango = 1.0f, float desde = -1e30f);
+  /* el realce de algo con el raton encima, de 0 a 1 */
+  float realce(uint64_t clave, bool encima) { return anima(clave, encima ? 1.0f : 0.0f, 0.055f); }
+  static uint64_t clv(int clase, uint64_t a = 0, uint64_t b = 0) {
+    uint64_t h = ((uint64_t)(unsigned)clase + 1u) * 0x9E3779B97F4A7C15ull;
+    h ^= (a + 0x7F4A7C15ull) * 0xC2B2AE3D27D4EB4Full;
+    h = (h << 29) | (h >> 35);
+    h ^= (b + 0x165667B1ull) * 0x9E3779B97F4A7C15ull;
+    return h ^ (h >> 31);
+  }
+  static uint64_t clvTexto(const std::string &s) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : s) h = (h ^ c) * 1099511628211ull;
+    return h;
+  }
+  static float mezcla(float a, float b, float t) { return a + (b - a) * t; }
+  /* dos colores de la paleta mezclados: canal k de `a` a `b` */
+  static float canalMezcla(uint32_t a, uint32_t b, int k, float t) { return canal(a, k) + (canal(b, k) - canal(a, k)) * t; }
+  /* lo del ultimo pintado, para `zonaCambiada`: la huella de cada cuadro y de cada caratula, con su caja */
+  struct Huella {
+    uint64_t h;
+    float x0, y0, x1, y1;
+  };
+  std::vector<Huella> pintado_;
+  bool hayPintado_ = false;
+  int pintadoW_ = 0, pintadoH_ = 0;
 };
 
 #endif

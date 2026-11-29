@@ -820,8 +820,91 @@ void Hud::pintarCpu(float ox, float oy, int ancho, int alto, std::vector<float> 
     }
   }
   };
+  /* (v1.18) una carta inclinada hacia el raton (ImagenCpu::incX...): por cada punto de la pantalla, el rayo que sale de
+     quien mira (enfrente del centro de la carta) y pasa por el da en el plano de la carta en un punto suyo; de ahi, el
+     color de la caratula, el marco y el reflejo. Las mismas cuentas que Hud::proyecta, al reves */
+  auto pintaCarta = [&](const ImagenCpu &im, int banda0, int banda1) {
+    const float cw = im.caja.w * sc_, ch = im.caja.h * sc_, esc = std::max(0.05f, im.escala);
+    const float ccx = (im.caja.x + im.caja.w * 0.5f) * sc_, ccy = (im.caja.y + im.caja.h * 0.5f) * sc_;
+    const float f = std::max(0.0f, im.filo) * sc_, rad = im.radio * sc_;
+    /* la caja de la pantalla que ocupa: sus cuatro esquinas (con el marco), proyectadas */
+    float bx0 = 1e30f, by0 = 1e30f, bx1 = -1e30f, by1 = -1e30f;
+    for (int k = 0; k < 4; k++) {
+      float sx = 0.0f, sy = 0.0f;
+      proyecta(im, k % 2 ? im.caja.x + im.caja.w + im.filo : im.caja.x - im.filo, k / 2 ? im.caja.y + im.caja.h + im.filo : im.caja.y - im.filo,
+               &sx, &sy);
+      bx0 = std::min(bx0, sx * sc_), by0 = std::min(by0, sy * sc_), bx1 = std::max(bx1, sx * sc_), by1 = std::max(by1, sy * sc_);
+    }
+    const float rx0 = std::max(bx0 - 1.0f, im.recorte.x * sc_), ry0 = std::max(by0 - 1.0f, im.recorte.y * sc_);
+    const float rx1 = std::min(bx1 + 1.0f, (im.recorte.x + im.recorte.w) * sc_), ry1 = std::min(by1 + 1.0f, (im.recorte.y + im.recorte.h) * sc_);
+    const int px0 = std::max(0, (int)std::ceil(rx0 - ox - 0.5f)), py0 = std::max(0, (int)std::ceil(ry0 - oy - 0.5f));
+    const int px1 = std::min(ancho, (int)std::ceil(rx1 - ox - 0.5f)), py1 = std::min(alto, (int)std::ceil(ry1 - oy - 0.5f));
+    const float cY = std::cos(im.incY), sY = std::sin(im.incY), cX = std::cos(im.incX), sX = std::sin(im.incX);
+    /* los ejes de la carta ya girada (u a su derecha, v hacia abajo) y su normal */
+    const float ux = cY, uy = sY * sX, uz = -sY * cX, vy = cX, vz = sX, nx = sY, ny = -cY * sX, nz = cY * cX;
+    const float D = 2.4f * std::max(cw, ch);
+    const bool conImagen = im.px && im.w > 0 && im.h > 0;
+    for (int py = std::max(py0, banda0); py < std::min(py1, banda1); py++) {
+      const float Y = (float)py + 0.5f + oy - ccy;
+      float *d = acum.data() + ((size_t)py * (size_t)ancho + (size_t)px0) * 4u;
+      for (int px = px0; px < px1; px++, d += 4) {
+        const float X = (float)px + 0.5f + ox - ccx;
+        const float den = nz * D - nx * X - ny * Y;
+        if (den <= 1e-3f) continue;
+        const float t = nz * D / den;
+        const float hx = t * X, hy = t * Y, hz = D - t * D;
+        /* el punto de la carta, medido desde su esquina de arriba a la izquierda, en pixeles */
+        const float x = (hx * ux + hy * uy + hz * uz) / esc + cw * 0.5f, y = (hy * vy + hz * vz) / esc + ch * 0.5f;
+        if (x < -f - 1.0f || y < -f - 1.0f || x > cw + f + 1.0f || y > ch + f + 1.0f) continue;
+        /* cuanto cubre la carta este punto: entero por dentro; solo junto al borde hay que medir (y la raiz, solo en las
+           esquinas) */
+        const float dx = std::max(0.0f, std::max(rad - x, x - (cw - rad))), dy = std::max(0.0f, std::max(rad - y, y - (ch - rad)));
+        const float lejos = dx > 0.0f && dy > 0.0f ? std::sqrt(dx * dx + dy * dy) : std::max(dx, dy);
+        const float cubre = std::max(0.0f, std::min(1.0f, (rad - lejos) * esc + 0.5f));
+        if (cubre < 1.0f && f > 0.0f && im.filoAlfa > 0.0f) {   /* el marco, debajo: solo se ve fuera de la carta */
+          const float xo = x + f, yo = y + f, ro = rad + f;
+          const float ex = std::max(0.0f, std::max(ro - xo, xo - (cw + 2.0f * f - ro))), ey = std::max(0.0f, std::max(ro - yo, yo - (ch + 2.0f * f - ro)));
+          const float le = ex > 0.0f && ey > 0.0f ? std::sqrt(ex * ex + ey * ey) : std::max(ex, ey);
+          const float af = std::max(0.0f, std::min(1.0f, (ro - le) * esc + 0.5f)) * im.filoAlfa * im.alfa;
+          if (af > 0.0f) {
+            for (int c = 0; c < 3; c++) d[c] = im.filoColor[c] * af + d[c] * (1.0f - af);
+            d[3] = af + d[3] * (1.0f - af);
+          }
+        }
+        const float a = cubre * im.alfa;
+        if (a <= 0.0f) continue;
+        float col[3] = {im.color[0], im.color[1], im.color[2]};
+        if (conImagen) {
+          const float fx = std::max(0.0f, std::min((float)im.w - 1.001f, x / cw * (float)im.w - 0.5f));
+          const float fy = std::max(0.0f, std::min((float)im.h - 1.001f, y / ch * (float)im.h - 0.5f));
+          const int ix = (int)fx, iy = (int)fy;
+          const float tx = fx - (float)ix, ty = fy - (float)iy;
+          const uint8_t *p00 = im.px + ((size_t)iy * im.w + ix) * 4u, *p10 = p00 + 4, *p01 = p00 + (size_t)im.w * 4u, *p11 = p01 + 4;
+          for (int c = 0; c < 3; c++)
+            col[c] = ((p00[c] * (1 - tx) + p10[c] * tx) * (1 - ty) + (p01[c] * (1 - tx) + p11[c] * tx) * ty) / 255.0f;
+        }
+        if (im.gris) {
+          const float l = (0.299f * col[0] + 0.587f * col[1] + 0.114f * col[2]) * 0.5f;
+          col[0] = col[1] = col[2] = l;
+        }
+        if (im.brillo > 0.0f) {
+          /* el reflejo: una mancha clara y ancha (media carta) donde esta el raton, que se apaga hacia fuera */
+          const float qx = x / cw - im.brilloX, qy = (y / ch - im.brilloY) * (ch / std::max(1.0f, cw));
+          const float g = std::max(0.0f, 1.0f - (qx * qx + qy * qy) / 0.42f);
+          const float luz = im.brillo * g * g;
+          for (int c = 0; c < 3; c++) col[c] = std::min(1.0f, col[c] + luz * (1.0f - col[c] * 0.5f));
+        }
+        for (int c = 0; c < 3; c++) d[c] = col[c] * a + d[c] * (1.0f - a);
+        d[3] = a + d[3] * (1.0f - a);
+      }
+    }
+  };
   /* una caratula, con las esquinas redondeadas por cuenta propia */
   auto pintaImagen = [&](const ImagenCpu &im, int banda0, int banda1) {
+    if (im.lisa || im.incX != 0.0f || im.incY != 0.0f || im.escala != 1.0f || im.filoAlfa > 0.0f || im.brillo > 0.0f) {
+      pintaCarta(im, banda0, banda1);   /* (v1.18) inclinada, agrandada, con marco o lisa */
+      return;
+    }
     if (!im.px || im.w <= 0 || im.h <= 0) return;
     const float cx0 = im.caja.x * sc_, cy0 = im.caja.y * sc_, cw = im.caja.w * sc_, ch = im.caja.h * sc_;
     const float rx0 = std::max(cx0, im.recorte.x * sc_), ry0 = std::max(cy0, im.recorte.y * sc_);
@@ -869,7 +952,10 @@ void Hud::pintarCpu(float ox, float oy, int ancho, int alto, std::vector<float> 
     pintaCuadros(hecho, v_.size(), banda0, banda1);
   };
   static const bool unHilo = std::getenv("ODYSSEYVK_PINTA_HILOS") && std::getenv("ODYSSEYVK_PINTA_HILOS")[0] == '1';   /* pruebas */
-  const unsigned hilos = unHilo ? 1u : (size_t)ancho * (size_t)alto >= 1000000u ? std::max(1u, std::min(8u, std::thread::hardware_concurrency())) : 1u;
+  /* (v1.18) y un trozo mediano (la zona que cambio: una carta que se inclina en 4K son ~300 000 puntos), en los hilos que
+     le toquen: uno por cada 60 000 puntos */
+  const size_t puntos = (size_t)ancho * (size_t)alto;
+  const unsigned hilos = unHilo ? 1u : puntos >= 120000u ? std::max(1u, std::min({8u, std::thread::hardware_concurrency(), (unsigned)(puntos / 60000u)})) : 1u;
   if (hilos <= 1 || alto < 64) {
     franja(0, alto);
     return;
@@ -1004,20 +1090,26 @@ void Hud::dibujaPastilla2D(int vw, const float accent[3], const float ink[4], co
     const float v = hov ? 0.32f : 0.24f;
     mask9(r, 0, 4.0f, v, v + 0.02f, v + 0.05f, 0.95f);
   };
+  /* (v1.18) un boton que se enciende: del gris a su color poco a poco, y un poco mas claro con el raton */
+  auto enciende = [&](const Rect &r, int cual, bool on, bool h, const float *color) {
+    const float en = anima(clv(71, (uint64_t)cual), on ? 1.0f : 0.0f, 0.070f), rh = realce(clv(72, (uint64_t)cual), h);
+    const float t = 1.0f + 0.10f * rh, v = 0.24f + 0.08f * rh;
+    mask9(r, 0, 4.0f, mezcla(v, std::min(1.0f, color[0] * t), en), mezcla(v + 0.02f, std::min(1.0f, color[1] * t), en),
+          mezcla(v + 0.05f, std::min(1.0f, color[2] * t), en), 0.95f);
+  };
   /* el aspa */
   p2dCerrar_ = {x0 + aire, y, alto, alto};
   {
     const bool h = p2dCerrar_.inside(mx_, my_);
-    gris(p2dCerrar_, h);
+    const float gr[3] = {0.24f, 0.26f, 0.29f};
+    enciende(p2dCerrar_, 0, false, h, gr);
     icono({p2dCerrar_.x + 8.0f, p2dCerrar_.y + 8.0f, 16.0f, 16.0f}, icoCerrar_, ink[0], ink[1], ink[2], h ? 1.0f : 0.80f);
   }
   /* los efectos */
   p2dEfectos_ = {p2dCerrar_.x + alto + 12.0f, y, wEfx, alto};
   {
     const bool h = p2dEfectos_.inside(mx_, my_), on = st_.efectosPuestos;
-    const float t = h ? 1.10f : 1.0f;
-    if (on) mask9(p2dEfectos_, 0, 4.0f, std::min(1.0f, accent[0] * t), std::min(1.0f, accent[1] * t), std::min(1.0f, accent[2] * t), 0.95f);
-    else gris(p2dEfectos_, h);
+    enciende(p2dEfectos_, 1, on, h, accent);
     const float c = on ? 0.08f : ink[0], c1 = on ? 0.09f : ink[1], c2 = on ? 0.11f : ink[2];
     icono({p2dEfectos_.x + 10.0f, p2dEfectos_.y + 7.0f, 18.0f, 18.0f}, icoEfectos_, c, c1, c2, on || h ? 1.0f : 0.80f);
     text(tEfx, p2dEfectos_.x + 36.0f, p2dEfectos_.y + (alto - tam) * 0.5f - 1.0f, tam, c, c1, c2, on || h ? 1.0f : 0.85f);
@@ -1026,10 +1118,8 @@ void Hud::dibujaPastilla2D(int vw, const float accent[3], const float ink[4], co
   p2dRend_ = {p2dEfectos_.x + wEfx + 12.0f, y, wRend, alto};
   {
     const bool h = p2dRend_.inside(mx_, my_), on = st_.p2dRendimiento;
-    const float t = h ? 1.10f : 1.0f;
     const float ambar[3] = {0xDE / 255.0f, 0xAA / 255.0f, 0x7C / 255.0f};   /* el acento de la paleta del rendimiento (vkui.h) */
-    if (on) mask9(p2dRend_, 0, 4.0f, std::min(1.0f, ambar[0] * t), std::min(1.0f, ambar[1] * t), std::min(1.0f, ambar[2] * t), 0.95f);
-    else gris(p2dRend_, h);
+    enciende(p2dRend_, 2, on, h, ambar);
     const float c = on ? 0.08f : ink[0], c1 = on ? 0.09f : ink[1], c2 = on ? 0.11f : ink[2];
     icono({p2dRend_.x + 10.0f, p2dRend_.y + 7.0f, 18.0f, 18.0f}, icoRayo_, on ? c : ambar[0], on ? c1 : ambar[1], on ? c2 : ambar[2],
           on || h ? 1.0f : 0.80f);
@@ -1354,9 +1444,148 @@ bool Hud::menuFgBounds(float *x, float *y, float *w, float *h) const {
   return true;
 }
 
+/* ---------------------------------------------------------------------------------------------
+   (v1.18) Las animaciones: ver vkui.h
+   --------------------------------------------------------------------------------------------- */
+float Hud::anima(uint64_t clave, float objetivo, float tau, float rango, float desde) {
+  auto it = anims_.find(clave);
+  if (it == anims_.end()) {
+    const float v0 = animar_ && desde > -1e29f ? desde : objetivo;
+    anims_.emplace(clave, Anim{v0, cuadroAnim_});
+    if (v0 != objetivo) animando_ = true;
+    return v0;
+  }
+  Anim &a = it->second;
+  a.visto = cuadroAnim_;
+  if (!animar_) return a.v = objetivo;
+  const float falta = objetivo - a.v;
+  if (falta == 0.0f) return a.v;
+  tau = std::max(0.001f, tau);
+  /* lo que le toca: su parte de lo que falta, o el paso minimo (el rango entero en cuatro tau) si esa ya es menor */
+  const float paso = std::max(std::fabs(falta) * (1.0f - std::exp(-dtAnim_ / tau)), rango * dtAnim_ / (4.0f * tau));
+  if (paso >= std::fabs(falta) || std::fabs(falta) < 0.002f * rango) return a.v = objetivo;
+  a.v += falta > 0.0f ? paso : -paso;
+  animando_ = true;
+  return a.v;
+}
+
+bool Hud::ratonVivo(float mx, float my) const {
+  if (!animar_ || !st_.panel) return false;
+  int item = -1, sub = 0;
+  float fr = 0.0f;
+  if (hitDetalle(mx, my, &item, &sub, &fr) != HitPanelItem || item < 0 || (size_t)item >= st_.items.size()) return false;
+  const ItemPanel &it = st_.items[(size_t)item];
+  return it.tipo == ItemPanel::Juego && !it.gris;
+}
+
+void Hud::proyecta(const ImagenCpu &im, float x, float y, float *sx, float *sy) {
+  const float cx = im.caja.x + im.caja.w * 0.5f, cy = im.caja.y + im.caja.h * 0.5f;
+  const float lx = (x - cx) * im.escala, ly = (y - cy) * im.escala;
+  /* primero en torno al eje vertical y luego al horizontal; z, hacia quien mira */
+  const float cY = std::cos(im.incY), sY = std::sin(im.incY), cX = std::cos(im.incX), sX = std::sin(im.incX);
+  const float x1 = lx * cY, z1 = -lx * sY;
+  const float y2 = ly * cX - z1 * sX, z2 = ly * sX + z1 * cX;
+  const float d = 2.4f * std::max(im.caja.w, im.caja.h), k = d / std::max(1.0f, d - z2);
+  if (sx) *sx = cx + x1 * k;
+  if (sy) *sy = cy + y2 * k;
+}
+
+bool Hud::zonaCambiada(float *x, float *y, float *w, float *h) {
+  /* la huella de un trozo de memoria, de ocho en ocho bytes */
+  auto huella = [](const void *p, size_t n, uint64_t h0) {
+    const unsigned char *b = static_cast<const unsigned char *>(p);
+    uint64_t hh = h0;
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+      uint64_t q;
+      std::memcpy(&q, b + i, 8);
+      hh = (hh ^ q) * 0x9E3779B97F4A7C15ull;
+      hh = (hh << 27) | (hh >> 37);
+    }
+    for (; i < n; i++) hh = (hh ^ b[i]) * 1099511628211ull;
+    return hh ^ (hh >> 29);
+  };
+  std::vector<Huella> ahora;
+  ahora.reserve(v_.size() / 6 + imagenes_.size());
+  for (size_t i = 0; i + 5 < v_.size(); i += 6) {
+    Huella q{huella(&v_[i], sizeof(HudVertex) * 6u, 0x51ED270B0F1A2B3Cull), 1e30f, 1e30f, -1e30f, -1e30f};
+    for (int k = 0; k < 6; k++) {
+      q.x0 = std::min(q.x0, v_[i + (size_t)k].x), q.y0 = std::min(q.y0, v_[i + (size_t)k].y);
+      q.x1 = std::max(q.x1, v_[i + (size_t)k].x), q.y1 = std::max(q.y1, v_[i + (size_t)k].y);
+    }
+    ahora.push_back(q);
+  }
+  for (const ImagenCpu &im : imagenes_) {
+    /* lo que la define (sin su turno, que cambia con cualquier cuadro de antes) y la caja de su proyeccion, holgada */
+    float d[24] = {im.caja.x, im.caja.y, im.caja.w, im.caja.h, im.recorte.x, im.recorte.y, im.recorte.w, im.recorte.h,
+                   (float)im.w, (float)im.h, im.radio, im.alfa, im.gris ? 1.0f : 0.0f, im.incX, im.incY, im.escala,
+                   im.filo, im.filoAlfa, im.brilloX, im.brilloY, im.brillo, im.color[0] + 2.0f * im.color[1] + 4.0f * im.color[2],
+                   im.filoColor[0] + 2.0f * im.filoColor[1] + 4.0f * im.filoColor[2], im.lisa ? 1.0f : 0.0f};
+    uint64_t hh = huella(d, sizeof d, 0x2545F4914F6CDD1Dull);
+    hh = huella(&im.px, sizeof im.px, hh);
+    Huella q{hh, 1e30f, 1e30f, -1e30f, -1e30f};
+    const float m = im.filo + 2.0f;
+    const float ex[4] = {im.caja.x - m, im.caja.x + im.caja.w + m, im.caja.x - m, im.caja.x + im.caja.w + m};
+    const float ey[4] = {im.caja.y - m, im.caja.y - m, im.caja.y + im.caja.h + m, im.caja.y + im.caja.h + m};
+    for (int k = 0; k < 4; k++) {
+      float sx = ex[k], sy = ey[k];
+      proyecta(im, ex[k], ey[k], &sx, &sy);
+      q.x0 = std::min(q.x0, sx), q.y0 = std::min(q.y0, sy), q.x1 = std::max(q.x1, sx), q.y1 = std::max(q.y1, sy);
+    }
+    q.x0 = std::max(q.x0, im.recorte.x), q.y0 = std::max(q.y0, im.recorte.y);
+    q.x1 = std::min(q.x1, im.recorte.x + im.recorte.w), q.y1 = std::min(q.y1, im.recorte.y + im.recorte.h);
+    q.x0 = q.x0 * sc_ - 1.0f, q.y0 = q.y0 * sc_ - 1.0f, q.x1 = q.x1 * sc_ + 1.0f, q.y1 = q.y1 * sc_ + 1.0f;
+    if (q.x1 > q.x0 && q.y1 > q.y0) ahora.push_back(q);
+  }
+  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+  if (!hayPintado_ || pintadoW_ != W_ || pintadoH_ != H_) {
+    x0 = 0.0f, y0 = 0.0f, x1 = (float)W_, y1 = (float)H_;
+  } else {
+    /* lo de ahora que no estaba y lo de antes que ya no esta. Sin mirar el orden: dos cuadros iguales que solo cambien
+       de turno no se dan (cada fila pinta lo suyo siempre en el mismo orden) */
+    auto faltan = [&](const std::vector<Huella> &estos, const std::vector<Huella> &enEsos) {
+      std::unordered_map<uint64_t, int> cuenta;
+      cuenta.reserve(enEsos.size() * 2u);
+      for (const Huella &q : enEsos) cuenta[q.h]++;
+      for (const Huella &q : estos) {
+        auto it = cuenta.find(q.h);
+        if (it != cuenta.end() && it->second > 0) {
+          it->second--;
+          continue;
+        }
+        x0 = std::min(x0, q.x0), y0 = std::min(y0, q.y0), x1 = std::max(x1, q.x1), y1 = std::max(y1, q.y1);
+      }
+    };
+    faltan(ahora, pintado_);
+    faltan(pintado_, ahora);
+  }
+  pintado_.swap(ahora);
+  hayPintado_ = true;
+  pintadoW_ = W_, pintadoH_ = H_;
+  x0 = std::max(0.0f, std::floor(x0)), y0 = std::max(0.0f, std::floor(y0));
+  x1 = std::min((float)W_, std::ceil(x1)), y1 = std::min((float)H_, std::ceil(y1));
+  if (x1 <= x0 || y1 <= y0) return false;
+  if (x) *x = x0;
+  if (y) *y = y0;
+  if (w) *w = x1 - x0;
+  if (h) *h = y1 - y0;
+  return true;
+}
+
 void Hud::begin(int w, int h, float altoLogico) {
   v_.clear();
   imagenes_.clear();
+  {
+    /* (v1.18) el reloj de las animaciones: lo que paso desde el `begin` anterior (como mucho un cuadro a 30 por segundo:
+       tras un rato quieta, la interfaz no da un salto) y fuera lo que el `begin` anterior ya no uso */
+    const double ahora = relojPrueba_ >= 0.0 ? relojPrueba_
+                                             : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    dtAnim_ = tAnim_ < 0.0 ? 0.0f : (float)std::max(0.0, std::min(1.0 / 30.0, ahora - tAnim_));
+    tAnim_ = ahora;
+    for (auto it = anims_.begin(); it != anims_.end();) it = it->second.visto != cuadroAnim_ ? anims_.erase(it) : ++it;
+    cuadroAnim_++;
+    animando_ = false;
+  }
   W_ = w;
   H_ = h;
   /* La interfaz se dibuja en un lienzo virtual y luego se escala al pixel real del panel.
@@ -1408,6 +1637,9 @@ void Hud::begin(int w, int h, float altoLogico) {
     dibujaCuadroFps((float)vw, st_.legado ? 76.0f : 56.0f, !st_.legado, true, accent, ink, dim);
     dibujaMenuFg(accent, ink, dim);
   }
+  /* (v1.18) la pastilla, al volver a ensenarse, se hace opaca poco a poco (lo que deja de pintarse se olvida: cada vez
+     que sale, parte de cero) */
+  if (st_.overlayOn) alfaGlobal_ = anima(clv(70), 1.0f, 0.065f, 1.0f, 0.0f);
   if (st_.overlayOn && st_.pastilla2D) {
     dibujaPastilla2D(vw, accent, ink, dim);   /* (v1.18) en una pantalla sin 3D: efectos y generacion de cuadros */
   } else if (st_.overlayOn) {
@@ -1508,15 +1740,12 @@ void Hud::begin(int w, int h, float altoLogico) {
     {
       const bool hov3 = sw3D_.inside(mx_, my_);
       const Rect ico{sw3D_.x + 6.0f, sw3D_.y + 6.0f, 20.0f, 20.0f};
-      if (st_.weaveOn) {
-        const float t = hov3 ? 1.12f : 1.0f;
-        mask9(sw3D_, 0, 4.0f, std::min(1.0f, accent[0] * t), std::min(1.0f, accent[1] * t), std::min(1.0f, accent[2] * t), 0.95f);
-        icono(ico, icoEncender_, 1.0f, 1.0f, 1.0f, 1.0f);
-      } else {
-        const float g = hov3 ? 0.32f : 0.24f;
-        mask9(sw3D_, 0, 4.0f, g, g + 0.02f, g + 0.05f, 0.95f);
-        icono(ico, icoEncender_, 0.80f, 0.82f, 0.86f, hov3 ? 1.0f : 0.85f);
-      }
+      /* (v1.18) del gris al acento al encenderse, y un poco mas claro con el raton, poco a poco */
+      const float en = anima(clv(60), st_.weaveOn ? 1.0f : 0.0f, 0.070f), r3 = realce(clv(61), hov3);
+      const float t = 1.0f + 0.12f * r3, g = 0.24f + 0.08f * r3;
+      mask9(sw3D_, 0, 4.0f, mezcla(g, std::min(1.0f, accent[0] * t), en), mezcla(g + 0.02f, std::min(1.0f, accent[1] * t), en),
+            mezcla(g + 0.05f, std::min(1.0f, accent[2] * t), en), 0.95f);
+      icono(ico, icoEncender_, mezcla(0.80f, 1.0f, en), mezcla(0.82f, 1.0f, en), mezcla(0.86f, 1.0f, en), mezcla(0.85f + 0.15f * r3, 1.0f, en));
     }
     /* ---- el interruptor Neural | Rendimiento (v1.12), el mismo del panel ----
        Azul con el chip a la izquierda (con la red) o ambar con el rayo a la derecha (sin red); un clic en
@@ -1526,14 +1755,16 @@ void Hud::begin(int w, int h, float altoLogico) {
       pillModo_ = {sw3D_.x + sw3D_.w + 12.0f, y0 + 17.0f + dy, anchoModo, 32.0f};
       const bool rend = st_.rendimiento, hovM = pillModo_.inside(mx_, my_);
       const float c[3] = {accent[0], accent[1], accent[2]};   /* (v1.16) el morado o el ambar de la paleta soft */
-      const float t = hovM ? 1.08f : 1.0f;
+      const float t = 1.0f + 0.08f * realce(clv(62), hovM);
       mask9(pillModo_, 0, 4.0f, std::min(1.0f, c[0] * t), std::min(1.0f, c[1] * t), std::min(1.0f, c[2] * t), 0.95f);
-      const Rect bolaM{rend ? pillModo_.x + pillModo_.w - 4.0f - 26.0f : pillModo_.x + 4.0f, pillModo_.y + 3.0f, 26.0f, 26.0f};
+      /* (v1.18) la bola se desliza de un extremo al otro */
+      const float pm = anima(clv(63), rend ? 1.0f : 0.0f, 0.070f);
+      const Rect bolaM{pillModo_.x + 4.0f + pm * (pillModo_.w - 8.0f - 26.0f), pillModo_.y + 3.0f, 26.0f, 26.0f};
       mask9(bolaM, 0, 4.0f, 0.97f, 0.97f, 0.99f, 1.0f);
       icono({bolaM.x + 4.0f, bolaM.y + 4.0f, 18.0f, 18.0f}, rend ? icoRayo_ : icoChip_, c[0] * 0.85f, c[1] * 0.85f, c[2] * 0.85f, 1.0f);
       const char *nombreModo = rend ? nRendModo : nNeural;
       const float huecoM = wModo - textWidth(nombreModo, 13.0f);
-      const float xtM = (rend ? pillModo_.x + 14.0f : bolaM.x + bolaM.w + 10.0f) + 0.5f * huecoM;
+      const float xtM = (rend ? pillModo_.x + 14.0f : pillModo_.x + 4.0f + 26.0f + 10.0f) + 0.5f * huecoM;
       text(nombreModo, xtM, pillModo_.y + 8.0f, 13.0f, 0.08f, 0.09f, 0.11f, 1.0f);
     }
 
@@ -1567,9 +1798,9 @@ void Hud::begin(int w, int h, float altoLogico) {
     if (st_.engranaje) {
       btnEngranaje_ = {x0 + pw - aire - 30.0f, y0 + (ph - 30.0f) * 0.5f, 30.0f, 30.0f};
       const bool hov = btnEngranaje_.inside(mx_, my_);
-      if (hov) mask9(btnEngranaje_, 0, 4.0f, 1.0f, 1.0f, 1.0f, 0.14f);
-      icono({btnEngranaje_.x + 4.0f, btnEngranaje_.y + 4.0f, 22.0f, 22.0f}, icoEngranaje_, ink[0], ink[1], ink[2],
-            hov ? 1.0f : 0.78f);
+      const float re = realce(clv(64), hov);   /* (v1.18) */
+      if (re > 0.004f) mask9(btnEngranaje_, 0, 4.0f, 1.0f, 1.0f, 1.0f, 0.14f * re);
+      icono({btnEngranaje_.x + 4.0f, btnEngranaje_.y + 4.0f, 22.0f, 22.0f}, icoEngranaje_, ink[0], ink[1], ink[2], 0.78f + 0.22f * re);
     }
 
     /* ---- los dos botones de icono: video normal y video dividido ----
@@ -1628,8 +1859,9 @@ void Hud::begin(int w, int h, float altoLogico) {
       const float by = y0 + 18.0f + dy, bh = 30.0f;
       btnRayo_ = {bloqueX, by, anchoBloque, bh};
       const bool abierto = st_.menuRendimiento, hov = btnRayo_.inside(mx_, my_);
+      const float rr = realce(clv(65), hov);   /* (v1.18) */
       if (abierto) mask9(btnRayo_, 0, 4.0f, accent[0], accent[1], accent[2], 0.95f);
-      else mask9(btnRayo_, 0, 4.0f, Hud::canal(hov ? pal_.controlHov : pal_.control, 0), Hud::canal(hov ? pal_.controlHov : pal_.control, 1), Hud::canal(hov ? pal_.controlHov : pal_.control, 2), 1.0f);
+      else mask9(btnRayo_, 0, 4.0f, canalMezcla(pal_.control, pal_.controlHov, 0, rr), canalMezcla(pal_.control, pal_.controlHov, 1, rr), canalMezcla(pal_.control, pal_.controlHov, 2, rr), 1.0f);
       const float t[3] = {abierto ? 0.10f : ink[0], abierto ? 0.08f : ink[1], abierto ? 0.04f : ink[2]};
       text(nombreRend, bloqueX + 14.0f, by + 6.5f, 13.0f, t[0], t[1], t[2], abierto || hov ? 1.0f : 0.90f);
       icono({btnRayo_.x + btnRayo_.w - 24.0f, by + 9.0f, 12.0f, 12.0f}, icoBajar_, t[0], t[1], t[2], abierto || hov ? 1.0f : 0.80f);
@@ -1641,8 +1873,9 @@ void Hud::begin(int w, int h, float altoLogico) {
       const float by = y0 + 18.0f + dy, bh = 30.0f;
       btnFoco_ = {bloqueX, by, anchoBloque, bh};
       const bool abierto = st_.menuNormal, hov = btnFoco_.inside(mx_, my_);
-      if (abierto) mask9(btnFoco_, 0, 4.0f, accent[0], accent[1], accent[2], hov ? 0.36f : 0.28f);
-      else mask9(btnFoco_, 0, 4.0f, Hud::canal(hov ? pal_.controlHov : pal_.control, 0), Hud::canal(hov ? pal_.controlHov : pal_.control, 1), Hud::canal(hov ? pal_.controlHov : pal_.control, 2), 1.0f);
+      const float rfo = realce(clv(66), hov);   /* (v1.18) */
+      if (abierto) mask9(btnFoco_, 0, 4.0f, accent[0], accent[1], accent[2], 0.28f + 0.08f * rfo);
+      else mask9(btnFoco_, 0, 4.0f, canalMezcla(pal_.control, pal_.controlHov, 0, rfo), canalMezcla(pal_.control, pal_.controlHov, 1, rfo), canalMezcla(pal_.control, pal_.controlHov, 2, rfo), 1.0f);
       /* (v1.16) sin el chip ni la llave: el icono va solo en la capsula de la izquierda */
       text(nombreFoco, bloqueX + 14.0f, by + 6.5f, 13.0f, ink[0], ink[1], ink[2], abierto || hov ? 1.0f : 0.90f);
       icono({btnFoco_.x + btnFoco_.w - 24.0f, by + 9.0f, 12.0f, 12.0f}, icoBajar_, ink[0], ink[1], ink[2], abierto || hov ? 1.0f : 0.80f);
@@ -1862,6 +2095,7 @@ void Hud::begin(int w, int h, float altoLogico) {
       }
     }
   }
+  alfaGlobal_ = 1.0f;
 
   accent[0] = 0.46f, accent[1] = 0.37f, accent[2] = 0.92f;   /* la tarjeta, en su morado */
   /* (v1.16) las tarjetas, al estilo de vkDaedalus como el panel (Rodolfo: «Yes, the cards too»): su paleta soft, Barlow,
@@ -2059,7 +2293,18 @@ void Hud::begin(int w, int h, float altoLogico) {
   }
   fuente_ = 0;   /* (v1.16) la letra de siempre para lo que sigue (el aviso bajo la pastilla) */
 
-  if (st_.panel) dibujaPanel(vw, vh);
+  if (st_.panel) {
+    /* (v1.18) la columna de una vista previa se pinta a la medida de sus filas, que se miden despues de pintar su caja:
+       si esta vez no midieron lo que se supuso, se rehace el panel ya con la medida buena */
+    const size_t nv = v_.size(), ni = imagenes_.size();
+    rehacerPanel_ = false;
+    dibujaPanel(vw, vh);
+    if (rehacerPanel_) {
+      v_.resize(nv), imagenes_.resize(ni);
+      rehacerPanel_ = false;
+      dibujaPanel(vw, vh);
+    }
+  }
 
   /* ---- el aviso del momento, colgado debajo de la pastilla ----
      Antes era una linea abajo a la izquierda, y estaba colocada con el alto REAL de la ventana en
@@ -2226,8 +2471,31 @@ void Hud::dibujaPanel(int vw, int vh) {
        video, y la region de entrada (panelCaja_) se queda en la columna: fuera de ella el raton va a lo de debajo */
     if (enColumna && !ventana) {
       const float m = 16.0f * s, cw = std::min(500.0f * s, (float)vw * 0.42f);
-      const Rect col{m, m, cw, (float)vh - 2.0f * m};
+      /* (v1.18) Rodolfo: «Verifica si es conveniente reestructurar la vista previa del panel de imagen o del de depth, se
+         te ocurre algo mas conveniente?», «Todo lo que consideres». La columna tapaba el 27 % del ancho a todo el alto,
+         tuviera las filas que tuviera (MEDIDO: con las listas de la prueba, las filas ocupaban poco mas de la mitad).
+         Ahora mide lo que sus filas (y corre si no caben), y cambia de alto poco a poco al desplegar algo */
+      const float altoLleno = (float)vh - 2.0f * m;
+      /* con un desplegable abierto, entera: su lista cuelga dentro de la columna (o la ocupa, si va por grupos) y
+         necesita el sitio */
+      const float altoJusto = altoColumna_ < 0.0f || st_.desplegado >= 0 ? altoLleno : std::min(altoLleno, 8.0f * s + altoColumna_ + 10.0f + 44.0f);
+      /* (la primera vez aun no se sabe lo que miden: entera, y `begin` la rehace enseguida a su medida) */
+      const Rect col{m, m, cw, altoColumna_ < 0.0f ? altoLleno : std::max(120.0f, std::min(altoLleno, anima(clv(80), altoJusto, 0.075f, 400.0f)))};
       panelCaja_ = col;
+      /* y con el raton fuera de ella se aparta: se queda en una sombra de si misma y se ve el cuadro entero; al volver
+         el raton, opaca otra vez (deprisa al volver, despacio al irse). No se aparta hasta que el raton haya entrado una
+         vez (al palomear la vista el raton esta en medio de la pantalla), ni con algo a medias: un desplegable abierto,
+         un deslizador agarrado, un efecto que se arrastra, un campo en el que se escribe o un atajo esperando su tecla */
+      {
+        const bool dentroCol = col.inside(mx_, my_);
+        if (!columnaAntes_) ratonEntroColumna_ = false;
+        if (dentroCol) ratonEntroColumna_ = true;
+        bool ocupada = st_.desplegado >= 0 || st_.arrastrando >= 0 || st_.moviendoFila >= 0 || st_.teselaMenu >= 0 || st_.menuIdioma;
+        for (const ItemPanel &it : st_.items)
+          if ((it.tipo == ItemPanel::Texto && it.cursor >= 0) || (it.tipo == ItemPanel::Atajo && it.valor)) ocupada = true;
+        const bool presente = dentroCol || ocupada || !ratonEntroColumna_;
+        alfaGlobal_ *= anima(clv(81), presente ? 1.0f : 0.22f, presente ? 0.050f : 0.260f);
+      }
       panelCerrar_ = panelVolver_ = panelActualizar_ = panelError_ = panelPuerto_ = fuera;
       panelPantallas_.clear();
       panelPestanas_.assign(st_.pestanas.size(), fuera);
@@ -2248,8 +2516,11 @@ void Hud::dibujaPanel(int vw, int vh) {
           const std::string t = idioma::tr("Efectos apagados");
           const float cx = (col.x + col.w + (float)vw) * 0.5f, tam = 14.0f * s, tw = textWidth(t, tam) + 28.0f * s;
           const Rect r{std::floor(cx - tw * 0.5f), (float)vh - m - 30.0f * s, tw, 30.0f * s};
+          const float alfaCol = alfaGlobal_;
+          alfaGlobal_ = a;   /* (v1.18) esta fuera de la columna: no se aparta con ella */
           relleno(r, 15.0f * s, pal_.tarjeta, 0.88f);
           text(t, cx, r.y + (r.h - tam) * 0.5f, tam, ink[0], ink[1], ink[2], 1.0f, true);
+          alfaGlobal_ = alfaCol;
         }
       }
     } else {
@@ -2283,7 +2554,7 @@ void Hud::dibujaPanel(int vw, int vh) {
         const Rect r{px, F.y + (56.0f * s - alto) * 0.5f, ancho, alto};
         panelPantallas_[k] = r;
         const bool elegida = (int)k == st_.pantalla, hp = r.inside(mx_, my_);
-        relleno(r, 6.0f * s, elegida ? pal_.control : pal_.elevado, elegida ? 1.0f : hp ? 0.85f : 0.45f);
+        relleno(r, 6.0f * s, elegida ? pal_.control : pal_.elevado, elegida ? 1.0f : 0.45f + 0.40f * realce(clv(40, k), hp));
         const Rect c{r.x + 8.0f * s, r.y + (alto - 18.0f * s) * 0.5f, wc, 18.0f * s};
         if (pv.clase == 1) mask9(c, 1, 4.0f * s, accent[0], accent[1], accent[2], elegida ? 1.0f : 0.70f);
         else relleno(c, 4.0f * s, pal_.filo, 1.0f);
@@ -2299,8 +2570,9 @@ void Hud::dibujaPanel(int vw, int vh) {
     panelVolver_ = fuera;
     {
       const bool hc = panelCerrar_.inside(mx_, my_);
-      if (hc) relleno(panelCerrar_, 4.0f * s, pal_.control, 1.0f);
-      icono({panelCerrar_.x + 8.0f * s, panelCerrar_.y + 8.0f * s, 16.0f * s, 16.0f * s}, icoCerrar_, ink[0], ink[1], ink[2], hc ? 1.0f : 0.80f);
+      const float rc = realce(clv(41), hc);   /* (v1.18) */
+      if (rc > 0.004f) relleno(panelCerrar_, 4.0f * s, pal_.control, rc);
+      icono({panelCerrar_.x + 8.0f * s, panelCerrar_.y + 8.0f * s, 16.0f * s, 16.0f * s}, icoCerrar_, ink[0], ink[1], ink[2], 0.80f + 0.20f * rc);
     }
     /* (v1.16) sin la flecha de actualizar junto al aspa (Rodolfo: «quita el boton de update de arriba, mismo
        comportamiento pero recuerda que ya lo movimos, ahora esta en la interfaz, pon la funcion a su boton»): lo hace
@@ -2313,11 +2585,12 @@ void Hud::dibujaPanel(int vw, int vh) {
       const float tam = 12.5f * s, alto = 30.0f * s, ancho = 14.0f * s + 16.0f * s + 8.0f * s + textWidth(rot, tam) + 14.0f * s;
       panelError_ = {F.x + 16.0f * s, F.y + F.h - 16.0f * s - alto, ancho, alto};
       const bool he = panelError_.inside(mx_, my_);
-      relleno(panelError_, 6.0f * s, pal_.control, he ? 1.0f : 0.55f);
+      const float re = realce(clv(42), he);   /* (v1.18) */
+      relleno(panelError_, 6.0f * s, pal_.control, 0.55f + 0.45f * re);
       const Rect an{panelError_.x + 14.0f * s, panelError_.y + (alto - 16.0f * s) * 0.5f, 16.0f * s, 16.0f * s};
       icono(an, icoAnillo_, 0.95f, 0.62f, 0.30f, 0.95f);
       text("!", an.x + an.w * 0.5f, an.y + 2.0f * s, 11.0f * s, 0.95f, 0.62f, 0.30f, 0.95f, true);
-      text(rot, an.x + an.w + 8.0f * s, panelError_.y + (alto - tam) * 0.5f - s, tam, ink[0], ink[1], ink[2], he ? 1.0f : 0.80f);
+      text(rot, an.x + an.w + 8.0f * s, panelError_.y + (alto - tam) * 0.5f - s, tam, ink[0], ink[1], ink[2], 0.80f + 0.20f * re);
       /* (v1.18) a su derecha, con un monitor 3D sin soporte conectado: pedir que se porte su 3D (puerto3d.h) */
       panelPuerto_ = fuera;
       if (st_.puerto3d) {
@@ -2325,7 +2598,8 @@ void Hud::dibujaPanel(int vw, int vh) {
         const float ap = 14.0f * s + 16.0f * s + 8.0f * s + textWidth(rp, tam) + 14.0f * s;
         panelPuerto_ = {panelError_.x + panelError_.w + 8.0f * s, panelError_.y, ap, alto};
         const bool hp = panelPuerto_.inside(mx_, my_);
-        relleno(panelPuerto_, 6.0f * s, st_.puerto3dArmado ? pal_.fuerte : pal_.control, hp || st_.puerto3dArmado ? 1.0f : 0.55f);
+        const float rpu = realce(clv(43), hp || st_.puerto3dArmado);   /* (v1.18) */
+        relleno(panelPuerto_, 6.0f * s, st_.puerto3dArmado ? pal_.fuerte : pal_.control, 0.55f + 0.45f * rpu);
         icono({panelPuerto_.x + 14.0f * s, panelPuerto_.y + (alto - 16.0f * s) * 0.5f, 16.0f * s, 16.0f * s}, icoCubo_, accent[0], accent[1],
               accent[2], 0.95f);
         text(rp, panelPuerto_.x + 14.0f * s + 16.0f * s + 8.0f * s, panelPuerto_.y + (alto - tam) * 0.5f - s, tam, ink[0], ink[1], ink[2],
@@ -2355,6 +2629,7 @@ void Hud::dibujaPanel(int vw, int vh) {
     panelPestanas_.assign(st_.pestanas.size(), fuera);
     const Rect *iconoPest[6] = {&icoCubo_, &icoMando_, &icoEnchufe_, &icoDeslizadores_, &icoFg_, &icoEfectos_};   /* (v1.18) y los efectos */
     auto nombrePest = [&](int i) { return i == 0 ? std::string(idioma::tr("3D")) : st_.pestanas[(size_t)i]; };
+    Rect rayaPuesta{-10.0f, -10.0f, 0.0f, 0.0f};
     for (int k = 0; k < (int)vistas.size(); k++) {
       const int i = vistas[(size_t)k];
       const Rect t{centroX + (float)k * (anchoT + 2.0f) * s, arriba, anchoT * s, 200.0f * s};
@@ -2362,16 +2637,25 @@ void Hud::dibujaPanel(int vw, int vh) {
       const bool gris = ((size_t)i < st_.pestanaGris.size() && st_.pestanaGris[(size_t)i]) || (st_.sin3D && i == 0);
       const bool puesta = i == st_.pestana, hov = t.inside(mx_, my_) && !gris;
       const float tenueT = gris ? 0.38f : 1.0f;
+      /* (v1.18) la tesela se aclara con el raton y pasa al fondo de la puesta poco a poco; el icono sube dos puntos con
+         el raton y toma el acento al elegirla. La raya de la puesta no salta: se desliza de la de antes a la nueva */
+      const float rh = realce(clv(44, (uint64_t)i), hov && !puesta), rp = anima(clv(45, (uint64_t)i), puesta ? 1.0f : 0.0f, 0.070f);
       /* solo las esquinas de fuera de la fila van redondas, como en vkDaedalus: aqui todas con poco radio */
-      relleno(t, 6.0f * s, gris ? pal_.gris : (puesta ? pal_.suave : (hov ? pal_.control : pal_.elevado)), 0.97f);
-      if (puesta) relleno({t.x, t.y + t.h - 3.0f * s, t.w, 3.0f * s}, 0.0f, pal_.acento, 1.0f);
+      if (gris) {
+        relleno(t, 6.0f * s, pal_.gris, 0.97f);
+      } else {
+        mask9(t, 1, 6.0f * s, mezcla(canalMezcla(pal_.elevado, pal_.control, 0, rh), hex(pal_.suave, 0), rp),
+              mezcla(canalMezcla(pal_.elevado, pal_.control, 1, rh), hex(pal_.suave, 1), rp),
+              mezcla(canalMezcla(pal_.elevado, pal_.control, 2, rh), hex(pal_.suave, 2), rp), 0.97f);
+      }
+      if (puesta) rayaPuesta = {t.x, t.y + t.h - 3.0f * s, t.w, 3.0f * s};
       fuente_ = hayBarlow_ ? 2 : 0;
       textoCabe(nombrePest(i), t.x + t.w * 0.5f - std::min(t.w - 12.0f * s, textWidth(nombrePest(i), 18.0f * s)) * 0.5f, t.y + 16.0f * s,
-                18.0f * s, t.w - 12.0f * s, 1.0f, 1.0f, 1.0f, (puesta || hov ? 1.0f : 0.92f) * tenueT);
+                18.0f * s, t.w - 12.0f * s, 1.0f, 1.0f, 1.0f, (0.92f + 0.08f * std::max(rh, rp)) * tenueT);
       fuente_ = hayBarlow_ ? 1 : 0;
       if (i < 6)
-        icono({t.x + (t.w - 56.0f * s) * 0.5f, t.y + 64.0f * s, 56.0f * s, 56.0f * s}, *iconoPest[i], puesta ? accent[0] : hex(0xC9D0D7u, 0),
-              puesta ? accent[1] : hex(0xC9D0D7u, 1), puesta ? accent[2] : hex(0xC9D0D7u, 2), (puesta || hov ? 1.0f : 0.85f) * tenueT);
+        icono({t.x + (t.w - 56.0f * s) * 0.5f, t.y + (64.0f - 2.0f * rh) * s, 56.0f * s, 56.0f * s}, *iconoPest[i], mezcla(hex(0xC9D0D7u, 0), accent[0], rp),
+              mezcla(hex(0xC9D0D7u, 1), accent[1], rp), mezcla(hex(0xC9D0D7u, 2), accent[2], rp), (0.85f + 0.15f * std::max(rh, rp)) * tenueT);
       /* en gris, la nota dice por que: solo se abre en el escritorio */
       /* (v1.18) y la del 3D en una pantalla que no lo tiene: que es un monitor 2D (Rodolfo: «en lo de 3d pon 2D monitor
          abajo») */
@@ -2382,6 +2666,10 @@ void Hud::dibujaPanel(int vw, int vh) {
         textoCabe(nota, t.x + (t.w - w) * 0.5f, t.y + t.h - 34.0f * s, 13.0f * s, t.w - 12.0f * s, gris ? dim[0] : accent[0],
                   gris ? dim[1] : accent[1], gris ? dim[2] : accent[2], gris ? 0.7f : 1.0f);
       }
+    }
+    if (rayaPuesta.w > 0.0f) {
+      const float rx = anima(clv(46), rayaPuesta.x, 0.075f, 240.0f * s), rw = anima(clv(47), rayaPuesta.w, 0.075f, 240.0f * s);
+      relleno({rx, rayaPuesta.y, rw, rayaPuesta.h}, 0.0f, pal_.acento, 1.0f);
     }
     panelTeselas_.assign(st_.teselas.size(), fuera);
     panelTeselaFlecha_.assign(st_.teselas.size(), fuera);
@@ -2399,11 +2687,14 @@ void Hud::dibujaPanel(int vw, int vh) {
       /* (v1.16) la de la Version hace lo de la flecha que habia junto al aspa: su flecha en ambar con una version nueva,
          y entonces con el filo del boton «Actualizar a» de antes */
       const bool esVersion = te.id == "buscar_actualizacion", nueva = esVersion && !st_.actualizacion.empty();
+      const float rt = realce(clv(48, k), hov);   /* (v1.18) */
       if (nueva) {
         relleno(t, 6.0f * s, pal_.filo, 1.0f);
-        relleno({t.x + 1.0f, t.y + 1.0f, t.w - 2.0f, t.h - 2.0f}, 6.0f * s, hov ? pal_.control : pal_.barra, 1.0f);
+        mask9({t.x + 1.0f, t.y + 1.0f, t.w - 2.0f, t.h - 2.0f}, 1, 6.0f * s, canalMezcla(pal_.barra, pal_.control, 0, rt),
+              canalMezcla(pal_.barra, pal_.control, 1, rt), canalMezcla(pal_.barra, pal_.control, 2, rt), 1.0f);
       } else {
-        relleno(t, 6.0f * s, hov ? pal_.control : pal_.elevado, 0.97f);
+        mask9(t, 1, 6.0f * s, canalMezcla(pal_.elevado, pal_.control, 0, rt), canalMezcla(pal_.elevado, pal_.control, 1, rt),
+              canalMezcla(pal_.elevado, pal_.control, 2, rt), 0.97f);
       }
       if (esVersion) {
         ha = hov && !st_.menuIdioma;
@@ -2412,7 +2703,7 @@ void Hud::dibujaPanel(int vw, int vh) {
       /* (v1.18) la del modo rendimiento de ShaderHub, encendida, en el ambar del rendimiento, como su boton de la pastilla */
       const bool ambarT = nueva || (te.id == "shaderhub_rendimiento" && te.puesta);
       icono({t.x + 16.0f * s, t.y + 22.0f * s, 20.0f * s, 20.0f * s}, iconoTesela(te.icono), ambarT ? hex(0xDEAA7Cu, 0) : hex(0xC9D0D7u, 0),
-            ambarT ? hex(0xDEAA7Cu, 1) : hex(0xC9D0D7u, 1), ambarT ? hex(0xDEAA7Cu, 2) : hex(0xC9D0D7u, 2), hov || ambarT ? 1.0f : 0.85f);
+            ambarT ? hex(0xDEAA7Cu, 1) : hex(0xC9D0D7u, 1), ambarT ? hex(0xDEAA7Cu, 2) : hex(0xC9D0D7u, 2), ambarT ? 1.0f : 0.85f + 0.15f * rt);
       /* (v1.17) con menu (el cuadrito de los FPS): una flechita a la derecha que lo abre */
       const float wFlecha = te.menu ? 30.0f * s : 0.0f;
       if (te.menu) {
@@ -2591,7 +2882,9 @@ void Hud::dibujaPanel(int vw, int vh) {
         float yIzq = yy;
         for (size_t k = i; k < j; k++)
           if (st_.items[k].lado == 1) sitio[k] = {x0, yIzq, wm, alto(st_.items[k])}, yIzq += alto(st_.items[k]);
-        float yDer = st_.depuracion ? std::max(yIzq, std::max(yy, panelCuerpo_.h * 0.5f)) : yy;
+        /* (v1.18) en la columna, la segunda lista va debajo de la primera con un poco de aire (antes empezaba a media
+           altura, y quedaba un hueco en medio que tapaba imagen sin ensenar nada) */
+        float yDer = st_.depuracion ? std::max(yIzq, yy) + (yIzq > yy ? 8.0f : 0.0f) : yy;
         for (size_t k = i; k < j; k++)
           if (st_.items[k].lado != 1)
             sitio[k] = {st_.depuracion ? x0 : x0 + wm + entre, yDer, wm, alto(st_.items[k])}, yDer += alto(st_.items[k]);
@@ -2605,16 +2898,64 @@ void Hud::dibujaPanel(int vw, int vh) {
     }
     contenidoAlto_ = yy;
   }
+  /* (v1.18) la columna de una vista previa, a la medida: si sus filas no miden lo que se supuso al pintar su caja, se
+     apunta lo que miden y `begin` rehace el panel */
+  {
+    const bool enCol = marco && !st_.marcoVentana && (st_.depuracion || st_.vistaEfectos);
+    if (enCol && std::fabs(contenidoAlto_ - altoColumna_) > 0.5f) altoColumna_ = contenidoAlto_, rehacerPanel_ = true;
+    if (!enCol) altoColumna_ = -1.0f;
+    columnaAntes_ = enCol;
+  }
   const float tope = std::max(0.0f, contenidoAlto_ - panelCuerpo_.h);
   st_.corrida = std::max(0.0f, std::min(tope, st_.corrida));
   zonas_.assign(st_.items.size(), ZonaItem{});
-  recorte_ = panelCuerpo_;
+  /* (v1.18) las animaciones de las filas. Cada fila tiene su nombre para lo suyo (su realce, su bola): la pestana, su
+     tipo, su rotulo y, si se repite, cual de ellas es; asi una fila que cambia de puesto (un efecto que se arrastra) se
+     lleva lo suyo, y al cambiar de pestana todo nace en su sitio, sin moverse */
+  std::vector<uint64_t> filaClv(st_.items.size());
+  {
+    std::unordered_map<uint64_t, int> veces;
+    for (size_t i = 0; i < st_.items.size(); i++) {
+      const uint64_t b = clv(2, clvTexto(st_.items[i].rotulo), (uint64_t)st_.items[i].tipo + 64u * (uint64_t)(st_.pestana + 1));
+      filaClv[i] = clv(3, b, (uint64_t)veces[b]++);
+    }
+  }
+  /* la lista corre suave: la rueda dice adonde (`corrida`) y lo que se ve la sigue */
+  const float corr = anima(clv(5, (uint64_t)st_.pestana), st_.corrida, 0.055f, 320.0f);
+  /* y al cambiar de pestana el contenido entra: sube diez puntos y se hace opaco. El recorte baja con el, para que lo
+     que se ve siga siendo la caja del cuerpo */
+  const float entra = anima(clv(4, (uint64_t)st_.pestana), 1.0f, 0.075f, 1.0f, 0.0f);
+  const float alfaAntes = alfaGlobal_, desplazAntes = desplazY_, subeEntra = (1.0f - entra) * (1.0f - entra) * 10.0f;
+  alfaGlobal_ *= entra;
+  desplazY_ += subeEntra;
+  /* y lo que cuelga de una cabecera que se despliega (una seccion plegable: hasta la seccion siguiente; un efecto: las
+     filas de su bloque) aparece poco a poco al abrirla */
+  std::vector<float> revela(st_.items.size(), 1.0f);
+  {
+    float deSeccion = 1.0f, deBloque = 1.0f;
+    int bloque = -2;
+    for (size_t i = 0; i < st_.items.size(); i++) {
+      const ItemPanel &it = st_.items[i];
+      if (it.tipo == ItemPanel::Seccion) {
+        deSeccion = it.plegable ? anima(clv(8, filaClv[i]), it.valor ? 1.0f : 0.0f, 0.080f) : 1.0f;
+        bloque = -2;
+      } else if (it.tipo == ItemPanel::Interruptor && it.plegable) {
+        deBloque = anima(clv(8, filaClv[i]), it.desplegada ? 1.0f : 0.0f, 0.080f);
+        bloque = it.bloque;
+        revela[i] = deSeccion;
+      } else {
+        revela[i] = deSeccion * (bloque >= 0 && it.bloque == bloque ? deBloque : 1.0f);
+      }
+    }
+  }
+  const float alfaFilas = alfaGlobal_;
+  recorte_ = {panelCuerpo_.x, panelCuerpo_.y - subeEntra, panelCuerpo_.w, panelCuerpo_.h};
   hayRecorte_ = true;
   const bool dentro = panelCuerpo_.inside(mx_, my_);
   Rect despCaja{-10.0f, -10.0f, 0.0f, 0.0f};   /* (v1.16) la caja del desplegable abierto, para colgarle su lista */
   for (size_t i = 0; i < st_.items.size(); i++) {
     const ItemPanel &it = st_.items[i];
-    const float h = sitio[i].h, y = panelCuerpo_.y - st_.corrida + sitio[i].y;
+    const float h = sitio[i].h, y = panelCuerpo_.y - corr + sitio[i].y;
     /* (v1.16) los margenes de esta fila, los de su sitio: las de media van en su mitad (las caratulas, los de siempre) */
     const float izq = it.tipo == ItemPanel::Juego ? izq0 : sitio[i].x + 12.0f;
     const float der = it.tipo == ItemPanel::Juego ? der0 : sitio[i].x + sitio[i].w - 12.0f;
@@ -2628,9 +2969,14 @@ void Hud::dibujaPanel(int vw, int vh) {
     const bool hov = dentro && z.caja.inside(mx_, my_), hovFila = hov;
     const bool picable = (it.tipo == ItemPanel::Interruptor && !(it.apagado && !it.valor && !it.descargable)) || it.tipo == ItemPanel::Juego ||
                          it.tipo == ItemPanel::Atajo || (it.tipo == ItemPanel::Seccion && it.plegable);
-    if (hov && it.tipo != ItemPanel::Juego && (picable || it.tipo == ItemPanel::Fila || it.tipo == ItemPanel::Opciones || it.tipo == ItemPanel::Deslizador) &&
-        !(it.tipo == ItemPanel::Interruptor && it.apagado && !it.valor && !it.descargable))
-      mask9({z.caja.x, y + 2.0f, z.caja.w, h - 4.0f}, 1, 10.0f, 1.0f, 1.0f, 1.0f, picable ? 0.07f : 0.035f);
+    /* (v1.18) el realce de la fila bajo el raton se enciende y se apaga poco a poco */
+    const uint64_t kf = filaClv[i];
+    alfaGlobal_ = alfaFilas * revela[i];
+    if (it.tipo != ItemPanel::Juego && (picable || it.tipo == ItemPanel::Fila || it.tipo == ItemPanel::Opciones || it.tipo == ItemPanel::Deslizador) &&
+        !(it.tipo == ItemPanel::Interruptor && it.apagado && !it.valor && !it.descargable)) {
+      const float rf = realce(clv(10, kf), hov);
+      if (rf > 0.004f) mask9({z.caja.x, y + 2.0f, z.caja.w, h - 4.0f}, 1, 10.0f, 1.0f, 1.0f, 1.0f, (picable ? 0.07f : 0.035f) * rf);
+    }
     const float yr = it.nota.empty() ? y + (h - 20.0f) * 0.5f : y + 10.0f;
     /* (v1.15) lo propio de un juego en sus integraciones: un punto del acento delante del rotulo */
     if (it.propio) {
@@ -2649,7 +2995,7 @@ void Hud::dibujaPanel(int vw, int vh) {
         /* plegable: la flechita a la derecha, hacia abajo si esta desplegada y hacia el lado si no */
         if (it.plegable)
           icono({der - 14.0f, y + 16.0f, 14.0f, 14.0f}, it.valor ? icoBajar_ : icoDerecha_, accent[0] + 0.22f,
-                accent[1] + 0.25f, 1.0f, hov ? 1.0f : 0.80f);
+                accent[1] + 0.25f, 1.0f, 0.80f + 0.20f * realce(clv(10, kf), hov));
         /* (v1.18) y su `nota`, junto a la flechita (lo de vkDaedalus y vkBasalt en Integraciones) */
         if (it.plegable && !it.nota.empty())
           text(it.nota, der - 26.0f - textWidth(it.nota, 12.5f), y + 15.0f, 12.5f, dim[0], dim[1], dim[2], 0.90f);
@@ -2675,8 +3021,11 @@ void Hud::dibujaPanel(int vw, int vh) {
         /* `valor` apagado = boton que no se puede picar ahora (una descarga en marcha): sale gris */
         if (!it.valor) mask9(b, 0, R(15.0f), 0.28f, 0.29f, 0.33f, 0.98f);
         else if (it.peligro) mask9(b, 0, R(15.0f), 0.82f, 0.33f, 0.36f, hb ? 1.0f : 0.90f);
-        else if (marco) mask9(b, 0, R(15.0f), Hud::canal(hb ? pal_.fuerteHov : pal_.fuerte, 0), Hud::canal(hb ? pal_.fuerteHov : pal_.fuerte, 1), Hud::canal(hb ? pal_.fuerteHov : pal_.fuerte, 2), 1.0f);
-        else mask9(b, 0, R(15.0f), accent[0], accent[1], accent[2], hb ? 1.0f : 0.92f);
+        else if (marco) {
+          const float rb = realce(clv(18, kf), hb);   /* (v1.18) */
+          mask9(b, 0, R(15.0f), canalMezcla(pal_.fuerte, pal_.fuerteHov, 0, rb), canalMezcla(pal_.fuerte, pal_.fuerteHov, 1, rb),
+                canalMezcla(pal_.fuerte, pal_.fuerteHov, 2, rb), 1.0f);
+        } else mask9(b, 0, R(15.0f), accent[0], accent[1], accent[2], hb ? 1.0f : 0.92f);
         {
           const bool sobreAcento = it.valor && !it.peligro && !marco;   /* (v1.16) en el morado fuerte, letra blanca */
           text(it.valorTexto, b.x + b.w * 0.5f, b.y + 6.5f, 13.5f, sobreAcento ? tinta[0] : 1.0f, sobreAcento ? tinta[1] : 1.0f,
@@ -2737,19 +3086,25 @@ void Hud::dibujaPanel(int vw, int vh) {
         if (!it.nota.empty()) textoCabe(it.nota, izqT, y + 34.0f, 11.5f, derTexto - izqT, dim[0], dim[1], dim[2], 0.85f * (it.apagado ? 0.8f : 1.0f));
         if (casilla) {
           const Rect cas{izqI, yr + 1.0f, 18.0f, 18.0f};
-          if (it.valor) {
-            mask9(cas, 1, 4.0f, accent[0], accent[1], accent[2], ap);
-            icono({cas.x + 2.0f, cas.y + 2.0f, 14.0f, 14.0f}, icoPalomita_, 0.07f, 0.06f, 0.10f, ap);
-          } else {
+          /* (v1.18) la casilla se llena del acento y la palomita crece hasta su tamano */
+          const float pc = anima(clv(11, kf), it.valor ? 1.0f : 0.0f, 0.050f);
+          if (pc < 0.996f) {
             mask9(cas, 1, 4.0f, 0x3A / 255.0f, 0x42 / 255.0f, 0x4C / 255.0f, it.apagado ? 0.5f : 1.0f);
             mask9({cas.x + 1.5f, cas.y + 1.5f, cas.w - 3.0f, cas.h - 3.0f}, 1, 3.0f, 0x0C / 255.0f, 0x0F / 255.0f, 0x13 / 255.0f, 1.0f);
+          }
+          if (pc > 0.004f) {
+            mask9(cas, 1, 4.0f, accent[0], accent[1], accent[2], ap * pc);
+            const float lado = 14.0f * (0.55f + 0.45f * pc);
+            icono({cas.x + 9.0f - lado * 0.5f, cas.y + 9.0f - lado * 0.5f, lado, lado}, icoPalomita_, 0.07f, 0.06f, 0.10f, ap * pc);
           }
           break;
         }
         const Rect sw{derSw - 46.0f, y + (h - 26.0f) * 0.5f, 46.0f, 26.0f};
-        if (it.valor) mask9(sw, 0, R(13.0f), accent[0], accent[1], accent[2], 0.98f * ap);
-        else mask9(sw, 0, R(13.0f), 0.28f, 0.29f, 0.33f, it.apagado ? 0.55f : 0.98f);
-        mask9({it.valor ? sw.x + sw.w - 23.0f : sw.x + 3.0f, sw.y + 3.0f, 20.0f, 20.0f}, 0, R(10.0f), 0.97f, 0.97f, 0.99f, it.apagado ? 0.40f : 1.0f);
+        /* (v1.18) la bola se desliza y la pista pasa del gris al acento con ella */
+        const float ps = anima(clv(12, kf), it.valor ? 1.0f : 0.0f, 0.060f);
+        mask9(sw, 0, R(13.0f), mezcla(0.28f, accent[0], ps), mezcla(0.29f, accent[1], ps), mezcla(0.33f, accent[2], ps),
+              mezcla(it.apagado ? 0.55f : 0.98f, 0.98f * ap, ps));
+        mask9({sw.x + 3.0f + ps * (sw.w - 26.0f), sw.y + 3.0f, 20.0f, 20.0f}, 0, R(10.0f), 0.97f, 0.97f, 0.99f, it.apagado ? 0.40f : 1.0f);
         break;
       }
       case ItemPanel::Desplegable: {
@@ -2757,8 +3112,9 @@ void Hud::dibujaPanel(int vw, int vh) {
         const Rect caja{izq - 4.0f, y + (h - 34.0f) * 0.5f, der - izq + 8.0f, 34.0f};
         z.subs.push_back(caja);
         const bool abierto = st_.desplegado == (int)i, hc = dentro && caja.inside(mx_, my_);
-        const uint32_t fondoC = hc || abierto ? pal_.controlHov : pal_.control;
-        mask9(caja, 0, R(6.0f), Hud::canal(fondoC, 0), Hud::canal(fondoC, 1), Hud::canal(fondoC, 2), 1.0f);
+        const float rd = realce(clv(19, kf), hc || abierto);   /* (v1.18) */
+        mask9(caja, 0, R(6.0f), canalMezcla(pal_.control, pal_.controlHov, 0, rd), canalMezcla(pal_.control, pal_.controlHov, 1, rd),
+              canalMezcla(pal_.control, pal_.controlHov, 2, rd), 1.0f);
         float derT = caja.x + caja.w - 32.0f;
         if (it.elegido >= 0 && (size_t)it.elegido < it.ayudas.size() && !it.ayudas[(size_t)it.elegido].empty()) {
           const std::string &et = it.ayudas[(size_t)it.elegido];
@@ -2770,7 +3126,7 @@ void Hud::dibujaPanel(int vw, int vh) {
           derT = pa.x - 10.0f;
         }
         textoCabe(it.valorTexto, caja.x + 12.0f, caja.y + 8.0f, 14.5f, derT - caja.x - 12.0f, ink[0], ink[1], ink[2], 1.0f);
-        icono({caja.x + caja.w - 26.0f, caja.y + 9.0f, 16.0f, 16.0f}, icoBajar_, ink[0], ink[1], ink[2], hc || abierto ? 1.0f : 0.75f);
+        icono({caja.x + caja.w - 26.0f, caja.y + 9.0f, 16.0f, 16.0f}, icoBajar_, ink[0], ink[1], ink[2], 0.75f + 0.25f * rd);
         if (abierto) despCaja = caja;
         break;
       }
@@ -2806,18 +3162,31 @@ void Hud::dibujaPanel(int vw, int vh) {
         textoCabe(it.rotulo, izq, y + 17.0f, 15.0f, caja.x - 14.0f - izq, ink[0], ink[1], ink[2], 1.0f);
         mask9(caja, 0, R(17.0f), 0.17f, 0.175f, 0.21f, 0.98f);
         float ox = caja.x + 3.0f;
+        /* (v1.18) el fondo de la puesta se desliza de la de antes a la nueva (y cambia de ancho por el camino) */
+        {
+          float xe = -1.0f, we = 0.0f, xx = 3.0f;
+          for (size_t k = 0; k < it.opciones.size(); k++) {
+            const float w = textWidth(it.opciones[k], 13.5f) + 26.0f;
+            if ((int)k == it.elegido) xe = xx, we = w;
+            xx += w;
+          }
+          if (xe >= 0.0f) {
+            const Rect o{caja.x + anima(clv(13, kf), xe, 0.060f, 120.0f), caja.y + 3.0f, anima(clv(14, kf), we, 0.060f, 120.0f), 28.0f};
+            /* (v1.16) la puesta, como la de vkDaedalus: un fondo mas claro y letra blanca, no el acento */
+            if (marco) mask9(o, 0, R(14.0f), Hud::canal(pal_.suave, 0), Hud::canal(pal_.suave, 1), Hud::canal(pal_.suave, 2), 1.0f);
+            else mask9(o, 0, R(14.0f), accent[0], accent[1], accent[2], 0.98f);
+          }
+        }
         for (size_t k = 0; k < it.opciones.size(); k++) {
           const float w = textWidth(it.opciones[k], 13.5f) + 26.0f;
           const Rect o{ox, caja.y + 3.0f, w, 28.0f};
           z.subs.push_back(o);
           const bool puesta = (int)k == it.elegido, ho = dentro && o.inside(mx_, my_);
-          /* (v1.16) la puesta, como la de vkDaedalus: un fondo mas claro y letra blanca, no el acento */
-          if (puesta && marco) mask9(o, 0, R(14.0f), Hud::canal(pal_.suave, 0), Hud::canal(pal_.suave, 1), Hud::canal(pal_.suave, 2), 1.0f);
-          else if (puesta) mask9(o, 0, R(14.0f), accent[0], accent[1], accent[2], 0.98f);
-          else if (ho) mask9(o, 0, R(14.0f), 1.0f, 1.0f, 1.0f, 0.10f);
+          const float ro = realce(clv(15, kf, k), ho && !puesta), rp = anima(clv(16, kf, k), puesta ? 1.0f : 0.0f, 0.060f);
+          if (ro > 0.004f) mask9(o, 0, R(14.0f), 1.0f, 1.0f, 1.0f, 0.10f * ro);
           const bool sobreAc = puesta && !marco;
           text(it.opciones[k], o.x + o.w * 0.5f, o.y + 5.5f, 13.5f, sobreAc ? tinta[0] : ink[0], sobreAc ? tinta[1] : ink[1],
-               sobreAc ? tinta[2] : ink[2], puesta || ho ? 1.0f : 0.70f, true);
+               sobreAc ? tinta[2] : ink[2], 0.70f + 0.30f * std::max(ro, rp), true);
           ox += w;
         }
         break;
@@ -2896,12 +3265,16 @@ void Hud::dibujaPanel(int vw, int vh) {
         textoCabe(it.rotulo, izq, yr, 15.0f, izqControl - 18.0f - izq, ink[0], ink[1], ink[2], 1.0f);
         if (!it.nota.empty())
           textoCabe(it.nota, izq, y + 34.0f, 11.5f, izqControl - 18.0f - izq, dim[0], dim[1], dim[2], 0.85f);
-        const float f = std::max(0.0f, std::min(1.0f, it.frac)), kx = z.pista.x + f * anchoPista;
+        const float f = std::max(0.0f, std::min(1.0f, it.frac));
+        /* (v1.18) arrastrandola, la bola va con el raton; si el valor cambia de otro modo (la flechita de volver, una
+           tecla), se desliza hasta el. Con el raton en la fila o agarrada, crece un poco */
+        const bool agarrada = (int)i == st_.arrastrando;
+        const float fv = anima(clv(17, kf), f, agarrada ? 0.001f : 0.060f), kx = z.pista.x + fv * anchoPista;
+        const float rk = (marco ? 7.0f : 9.0f) + 1.5f * realce(clv(18, kf), agarrada || (hov && st_.arrastrando < 0));
         mask9(z.pista, 0, R(2.0f), 0.30f, 0.31f, 0.36f, 0.98f);
         mask9({z.pista.x, z.pista.y, kx - z.pista.x, 4.0f}, 0, R(2.0f), accent[0], accent[1], accent[2], 1.0f);
         /* la bola, redonda tambien en vkDaedalus (de 14) */
-        if (marco) mask9({kx - 7.0f, cy - 7.0f, 14.0f, 14.0f}, 0, 7.0f, 0.97f, 0.97f, 0.99f, 1.0f);
-        else mask9({kx - 9.0f, cy - 9.0f, 18.0f, 18.0f}, 0, 9.0f, 0.97f, 0.97f, 0.99f, 1.0f);
+        mask9({kx - rk, cy - rk, 2.0f * rk, 2.0f * rk}, 0, rk, 0.97f, 0.97f, 0.99f, 1.0f);
         /* (v1.16, PR #1) mientras se arrastra, el valor de donde esta la bola; si no, el guardado tal cual */
         const std::string valor = it.textoFraccion && (int)i == st_.arrastrando ? it.textoFraccion(f) : it.valorTexto;
         text(valor, der - textWidth(valor, 13.5f), cy - 9.0f, 13.5f, ink[0], ink[1], ink[2], 0.95f);
@@ -2928,13 +3301,29 @@ void Hud::dibujaPanel(int vw, int vh) {
         /* (v1.16) dentro de un juego, las demas caratulas en gris y quietas: solo la de ese juego en color */
         const bool hov = hovFila && !it.gris;
         const float tenue = it.gris ? 0.40f : 1.0f;
-        if (hov) mask9({cara.x - 3.0f, cara.y - 3.0f, cara.w + 6.0f, cara.h + 6.0f}, 1, R(13.0f), accent[0], accent[1], accent[2], 1.0f);
+        /* (v1.18) la carta se inclina hacia el raton (Rodolfo: «una inclinacion de las tarjetas de juego hacia la posicion
+           del mouse»): el lado que tiene el raton se aleja, como si se apretara ahi, hasta 7 grados a los lados y 5 arriba y
+           abajo; crece un 2 %, le sale el marco del acento y un reflejo suave donde esta el raton. Todo va y vuelve poco a
+           poco (y la inclinacion sigue al raton con un poco de retraso). Sin animaciones, lo de antes: solo el marco */
+        const float rc = realce(clv(20, kf), hov);
+        const float haciaX = hov ? std::max(-1.0f, std::min(1.0f, (mx_ - (cara.x + cara.w * 0.5f)) / (cara.w * 0.5f))) : 0.0f;
+        const float haciaY = hov ? std::max(-1.0f, std::min(1.0f, (my_ - (cara.y + cara.h * 0.5f)) / (cara.h * 0.5f))) : 0.0f;
+        const float incl = animar_ ? 1.0f : 0.0f;
+        const float tx = anima(clv(21, kf), haciaX * incl, 0.090f, 2.0f), ty = anima(clv(22, kf), haciaY * incl, 0.090f, 2.0f);
+        ImagenCpu carta{Rect{cara.x, cara.y + desplazY_, cara.w, cara.h},
+                        Rect{panelCuerpo_.x, panelCuerpo_.y + desplazAntes, panelCuerpo_.w, panelCuerpo_.h}, nullptr, 0, 0, R(10.0f),
+                        v_.size(), alfaGlobal_, it.gris};
+        carta.incY = tx * 0.122f, carta.incX = -ty * 0.087f;
+        carta.escala = 1.0f + 0.02f * rc * incl;
+        carta.filo = 3.0f, carta.filoAlfa = rc;
+        for (int k = 0; k < 3; k++) carta.filoColor[k] = accent[k];
+        carta.brilloX = 0.5f + 0.5f * tx, carta.brilloY = 0.5f + 0.5f * ty, carta.brillo = 0.13f * rc * incl;
         if (it.img && it.imgW > 0 && it.imgH > 0) {
           /* (v1.16) con la interfaz subiendo, la caratula sube con ella */
-          imagenes_.push_back({Rect{cara.x, cara.y + desplazY_, cara.w, cara.h},
-                               Rect{panelCuerpo_.x, panelCuerpo_.y + desplazY_, panelCuerpo_.w, panelCuerpo_.h}, it.img->data(),
-                               it.imgW, it.imgH, R(10.0f), v_.size(), alfaGlobal_, it.gris});
+          carta.px = it.img->data(), carta.w = it.imgW, carta.h = it.imgH;
+          imagenes_.push_back(carta);
         } else {
+          /* sin caratula: la ficha de color, que se inclina igual; la inicial, encima */
           unsigned semilla = 2166136261u;
           for (unsigned char ch : it.rotulo) semilla = (semilla ^ ch) * 16777619u;
           const float tono = (float)(semilla % 360u) / 60.0f, xq = 1.0f - std::fabs(std::fmod(tono, 2.0f) - 1.0f);
@@ -2948,7 +3337,9 @@ void Hud::dibujaPanel(int vw, int vh) {
             default: cr = 1, cb = xq; break;
           }
           if (it.gris) cr = cg = cb = 0.15f;
-          mask9(cara, 1, R(10.0f), 0.22f + 0.38f * cr, 0.20f + 0.34f * cg, 0.30f + 0.42f * cb, 1.0f);
+          carta.lisa = true, carta.gris = false;
+          carta.color[0] = 0.22f + 0.38f * cr, carta.color[1] = 0.20f + 0.34f * cg, carta.color[2] = 0.30f + 0.42f * cb;
+          imagenes_.push_back(carta);
           size_t n = 0;
           nextCp(it.rotulo, n);
           text(it.rotulo.substr(0, n), cara.x + cara.w * 0.5f, cara.y + cara.h * 0.5f - 24.0f, 44.0f, 1.0f, 1.0f, 1.0f, 0.96f, true);
@@ -2970,11 +3361,13 @@ void Hud::dibujaPanel(int vw, int vh) {
           }
           nombre = corto + "..";
         }
-        text(nombre, cara.x + 2.0f, cara.y + cara.h + 13.0f, 13.0f, ink[0], ink[1], ink[2], (hov ? 1.0f : 0.90f) * tenue);
+        text(nombre, cara.x + 2.0f, cara.y + cara.h + 13.0f, 13.0f, ink[0], ink[1], ink[2], (0.90f + 0.10f * rc) * tenue);
         const bool hc2 = dentro && chip.inside(mx_, my_) && !it.gris;
-        if (it.valor) mask9(chip, 0, R(12.0f), accent[0], accent[1], accent[2], (hc2 ? 1.0f : 0.92f) * tenue);
-        else mask9(chip, 0, R(12.0f), 0.30f, 0.31f, 0.36f, (hc2 ? 1.0f : 0.92f) * tenue);
-        const Rect bola{it.valor ? chip.x + chip.w - 22.0f : chip.x + 2.0f, chip.y + 2.0f, 20.0f, 20.0f};
+        /* (v1.18) la bola se desliza de un lado al otro y el fondo pasa del gris al acento con ella */
+        const float pb = anima(clv(23, kf), it.valor ? 1.0f : 0.0f, 0.060f), rchip = realce(clv(24, kf), hc2);
+        mask9(chip, 0, R(12.0f), mezcla(0.30f, accent[0], pb), mezcla(0.31f, accent[1], pb), mezcla(0.36f, accent[2], pb),
+              (0.92f + 0.08f * rchip) * tenue);
+        const Rect bola{chip.x + 2.0f + pb * (chip.w - 24.0f), chip.y + 2.0f, 20.0f, 20.0f};
         mask9(bola, 0, R(10.0f), 0.97f, 0.97f, 0.99f, tenue);
         /* la letra de lo que esta puesto va en la bola; la otra, tenue, en el hueco que deja (v0.92:
            las dos a la misma altura y la bola a 2 px de cada borde; antes quedaba 3 arriba y 1 abajo) */
@@ -2985,25 +3378,35 @@ void Hud::dibujaPanel(int vw, int vh) {
         /* (v1.18) y a su izquierda el de sus efectos de ReShade (Rodolfo: «Add a shaders icon to each game on the games tab»),
            el sub 3. Cada uno sale si tiene su ayuda: dentro de un juego, el engranaje no (Integraciones va en gris) y los
            efectos si, en el de ese juego */
-        if (hov && !it.ayudas.empty()) {
-          auto boton = [&](const Rect &b, const Rect &ico) {
-            const bool hb = dentro && b.inside(mx_, my_);
-            mask9(b, 0, R(15.0f), 0.0f, 0.0f, 0.0f, hb ? 0.88f : 0.66f);
-            if (hb) mask9({b.x - 1.0f, b.y - 1.0f, b.w + 2.0f, b.h + 2.0f}, 0, R(16.0f), accent[0], accent[1], accent[2], 0.55f);
-            icono({b.x + 6.0f, b.y + 6.0f, 18.0f, 18.0f}, ico, 1.0f, 1.0f, 1.0f, hb ? 1.0f : 0.88f);
+        /* (v1.18) salen y se van con el realce de la carta, y van donde cae su sitio en la carta inclinada */
+        if ((hov || rc > 0.004f) && !it.ayudas.empty()) {
+          auto boton = [&](const Rect &b0, const Rect &ico, int cual) {
+            const bool hb = hov && dentro && b0.inside(mx_, my_);
+            const float rb = realce(clv(25 + cual, kf), hb);
+            float sx = b0.x + b0.w * 0.5f, sy = b0.y + b0.h * 0.5f;
+            ImagenCpu donde = carta;
+            donde.caja.y -= desplazY_;   /* la carta lleva ya lo que sube la interfaz; los cuadros lo llevan aparte */
+            proyecta(donde, sx, sy, &sx, &sy);
+            const Rect b{sx - b0.w * 0.5f, sy - b0.h * 0.5f, b0.w, b0.h};
+            mask9(b, 0, R(15.0f), 0.0f, 0.0f, 0.0f, (0.66f + 0.22f * rb) * rc);
+            if (rb > 0.004f) mask9({b.x - 1.0f, b.y - 1.0f, b.w + 2.0f, b.h + 2.0f}, 0, R(16.0f), accent[0], accent[1], accent[2], 0.55f * rb * rc);
+            icono({b.x + 6.0f, b.y + 6.0f, 18.0f, 18.0f}, ico, 1.0f, 1.0f, 1.0f, (0.88f + 0.12f * rb) * rc);
           };
           const Rect eng{cara.x + cara.w - 38.0f, cara.y + 8.0f, 30.0f, 30.0f};
           const bool conEng = !it.ayudas[0].empty(), conEf = it.ayudas.size() > 1 && !it.ayudas[1].empty();
           const Rect efx{conEng ? eng.x - 36.0f : eng.x, eng.y, 30.0f, 30.0f};
-          z.subs.push_back(conEng ? eng : Rect{-1e6f, -1e6f, 0.0f, 0.0f});
-          z.subs.push_back(conEf ? efx : Rect{-1e6f, -1e6f, 0.0f, 0.0f});
-          if (conEng) boton(eng, icoEngranaje_);
-          if (conEf) boton(efx, icoEfectos_);
+          if (hov) {
+            z.subs.push_back(conEng ? eng : Rect{-1e6f, -1e6f, 0.0f, 0.0f});
+            z.subs.push_back(conEf ? efx : Rect{-1e6f, -1e6f, 0.0f, 0.0f});
+          }
+          if (conEng) boton(eng, icoEngranaje_, 0);
+          if (conEf) boton(efx, icoEfectos_, 1);
         }
         break;
       }
     }
   }
+  alfaGlobal_ = alfaFilas;
   /* (v1.18) arrastrando un efecto por su agarre: su bloque (la cabecera y sus ajustes) en el acento y una raya donde caeria */
   if (st_.moviendoFila >= 0 && (size_t)st_.moviendoFila < st_.items.size()) {
     const int bl = st_.items[(size_t)st_.moviendoFila].bloque;
@@ -3034,6 +3437,27 @@ void Hud::dibujaPanel(int vw, int vh) {
     }
   }
   hayRecorte_ = false;
+  alfaGlobal_ = alfaAntes, desplazY_ = desplazAntes;   /* (v1.18) lo demas, sin la entrada del contenido */
+  /* (v1.18) Los bordes de la lista que corre, difuminados (Rodolfo: «que los bordes de las secciones en el area donde
+     puedes hacer scroll no se corten a secas y el borde este un poco difuminado»): donde queda lista por ver, arriba o
+     abajo, las filas no acaban en un corte recto sino que se funden con el fondo de la tarjeta en 28 puntos. Son tiras de
+     un punto del color del fondo, opacas en el borde y cada vez mas claras hacia dentro. Cada lado sale segun lo que le
+     queda por correr (entero a partir de 24 puntos): con la lista arriba del todo no hay velo arriba, ni abajo al final */
+  if (tope > 0.5f) {
+    const float altoVelo = std::min(28.0f, panelCuerpo_.h * 0.25f);
+    const int tiras = std::max(1, (int)std::lround(altoVelo));
+    const float fr = marco ? hex(pal_.tarjeta, 0) : 0.0f, fg = marco ? hex(pal_.tarjeta, 1) : 0.0f, fb = marco ? hex(pal_.tarjeta, 2) : 0.0f;
+    const float corrV = std::max(0.0f, std::min(tope, corr));
+    const float arribaV = std::min(1.0f, corrV / 24.0f), abajoV = std::min(1.0f, (tope - corrV) / 24.0f);
+    for (int k = 0; k < tiras; k++) {
+      /* de 1 en el borde a 0 hacia dentro, con la curva suave en los dos extremos */
+      const float u = 1.0f - ((float)k + 0.5f) / (float)tiras, al = u * u * (3.0f - 2.0f * u);
+      const float h1 = altoVelo / (float)tiras;
+      if (arribaV > 0.004f) solid(panelCuerpo_.x, panelCuerpo_.y + (float)k * h1, panelCuerpo_.w, h1, fr, fg, fb, al * arribaV);
+      if (abajoV > 0.004f)
+        solid(panelCuerpo_.x, panelCuerpo_.y + panelCuerpo_.h - (float)(k + 1) * h1, panelCuerpo_.w, h1, fr, fg, fb, al * abajoV);
+    }
+  }
   /* la ayuda de lo que hay bajo el raton (se pinta al final, por encima de todo) */
   std::string ayudaRaton;
   if (dentro && !st_.menuIdioma && st_.desplegado < 0 && st_.arrastrando < 0)   /* (v1.16, PR #1) arrastrando, sin ayuda encima; (v1.16) ni con un desplegable abierto */
@@ -3058,7 +3482,7 @@ void Hud::dibujaPanel(int vw, int vh) {
   /* la barrita de la derecha, solo si hay mas lista que caja */
   if (tope > 0.0f) {
     const float largo = std::max(30.0f, panelCuerpo_.h * panelCuerpo_.h / contenidoAlto_);
-    const float sy = panelCuerpo_.y + (panelCuerpo_.h - largo) * (st_.corrida / tope);
+    const float sy = panelCuerpo_.y + (panelCuerpo_.h - largo) * (std::max(0.0f, std::min(tope, corr)) / tope);
     mask9({panelCuerpo_.x + panelCuerpo_.w - 7.0f, sy, 4.0f, largo}, 0, 2.0f, 1.0f, 1.0f, 1.0f, 0.28f);
   }
   /* el pie */
@@ -3118,6 +3542,9 @@ void Hud::dibujaPanel(int vw, int vh) {
     wl = std::max(wl + 92.0f, panelIdioma_.w);   /* codigo, nombre y la palomita sin pisarse */
     const float fila = 34.0f, alto = 12.0f + fila * (float)idioma::kLenguas;
     const Rect m{std::min(panelIdioma_.x, px + pw - 20.0f - wl), panelIdioma_.y + panelIdioma_.h + 8.0f, wl, alto};
+    /* (v1.18) se descuelga, como los desplegables */
+    const float aI = anima(clv(53), 1.0f, 0.055f, 1.0f, 0.0f), alfaI = alfaGlobal_, despI = desplazY_;
+    alfaGlobal_ *= aI, desplazY_ -= (1.0f - aI) * 6.0f;
     mask9({m.x - 1.0f, m.y - 1.0f, m.w + 2.0f, m.h + 2.0f}, 1, 13.0f, 0.42f, 0.43f, 0.50f, 0.85f);
     mask9(m, 1, 12.0f, 0.0f, 0.0f, 0.0f, 0.90f);
     for (int k = 0; k < idioma::kLenguas; k++) {
@@ -3132,6 +3559,7 @@ void Hud::dibujaPanel(int vw, int vh) {
       text(idioma::nombre(k), o.x + 40.0f, o.y + 7.5f, 14.0f, ink[0], ink[1], ink[2], puesta || ho ? 1.0f : 0.85f);
       if (puesta) icono({o.x + o.w - 26.0f, o.y + 9.0f, 16.0f, 16.0f}, icoPalomita_, 1.0f, 1.0f, 1.0f, 1.0f);
     }
+    alfaGlobal_ = alfaI, desplazY_ = despI;
   } else if (hi) {
     /* al pasar por encima del boton cerrado: «Idioma: Español», en el idioma puesto */
     const std::string r = std::string(idioma::tr("Idioma")) + ": " + idioma::nombre(lengua);
@@ -3155,7 +3583,9 @@ void Hud::dibujaPanel(int vw, int vh) {
     despCerrar_ = nada;
     const bool porGrupos = st_.desplegado >= 0 && (size_t)st_.desplegado < st_.items.size() &&
                            st_.items[(size_t)st_.desplegado].tipo == ItemPanel::Desplegable && !st_.items[(size_t)st_.desplegado].grupos.empty();
+    const float alfaG = alfaGlobal_;
     if (porGrupos) {
+      alfaGlobal_ *= anima(clv(52, (uint64_t)st_.desplegado), 1.0f, 0.060f, 1.0f, 0.0f);   /* (v1.18) aparece poco a poco */
       const ItemPanel &it = st_.items[(size_t)st_.desplegado];
       const bool columna = st_.depuracion || st_.vistaEfectos;
       /* en el panel, de orilla a orilla y hasta abajo (la region de entrada es la pantalla entera: hay sitio para mas
@@ -3230,6 +3660,7 @@ void Hud::dibujaPanel(int vw, int vh) {
         recorte_ = antes, hayRecorte_ = habia;
       }
     }
+    alfaGlobal_ = alfaG;
     if (grupoRaton != autoGrupo_ || dirRaton != autoDir_)
       autoDesde_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     autoGrupo_ = grupoRaton, autoDir_ = dirRaton;
@@ -3243,6 +3674,9 @@ void Hud::dibujaPanel(int vw, int vh) {
     if (yL + hLista > panelCaja_.y + panelCaja_.h - 4.0f) yL = std::max(panelCaja_.y + 4.0f, despCaja.y - 4.0f - hLista);
     const Rect lista{despCaja.x, yL, despCaja.w, hLista};
     panelDespCaja_ = lista;
+    /* (v1.18) la lista se descuelga: baja seis puntos y se hace opaca */
+    const float aL = anima(clv(50, (uint64_t)st_.desplegado), 1.0f, 0.055f, 1.0f, 0.0f), alfaL = alfaGlobal_, despL = desplazY_;
+    alfaGlobal_ *= aL, desplazY_ -= (1.0f - aL) * 6.0f;
     mask9(lista, 1, 8.0f, Hud::canal(pal_.filo, 0), Hud::canal(pal_.filo, 1), Hud::canal(pal_.filo, 2), 1.0f);
     mask9({lista.x + 1.0f, lista.y + 1.0f, lista.w - 2.0f, lista.h - 2.0f}, 1, 7.0f, Hud::canal(pal_.tarjeta, 0),
           Hud::canal(pal_.tarjeta, 1), Hud::canal(pal_.tarjeta, 2), 0.99f);
@@ -3271,6 +3705,7 @@ void Hud::dibujaPanel(int vw, int vh) {
       }
       textoCabe(it.opciones[k], o.x + 34.0f, o.y + 9.0f, 14.5f, derO - o.x - 34.0f, ink[0], ink[1], ink[2], est == 1 ? 0.6f : 1.0f);
     }
+    alfaGlobal_ = alfaL, desplazY_ = despL;
   }
   /* (v1.17) el menu de una tesela (el del cuadrito de los FPS): lo que se puede vigilar, con su casilla. Cuelga de la
      tesela, pegado a su orilla derecha si es de las de la derecha; se queda abierto al marcar */
@@ -3286,6 +3721,9 @@ void Hud::dibujaPanel(int vw, int vh) {
     xL = std::max(8.0f, std::min(xL, (float)vw - 8.0f - wL));
     const float yL = std::min(panelMenuAncla_.y + panelMenuAncla_.h + 4.0f, std::max(8.0f, (float)vh - 8.0f - hL));
     const Rect lista{xL, yL, wL, hL};
+    /* (v1.18) se descuelga, como los desplegables */
+    const float aM = anima(clv(51, (uint64_t)st_.teselaMenu), 1.0f, 0.055f, 1.0f, 0.0f), alfaM = alfaGlobal_, despM = desplazY_;
+    alfaGlobal_ *= aM, desplazY_ -= (1.0f - aM) * 6.0f;
     mask9(lista, 1, 8.0f, Hud::canal(pal_.filo, 0), Hud::canal(pal_.filo, 1), Hud::canal(pal_.filo, 2), 1.0f);
     mask9({lista.x + 1.0f, lista.y + 1.0f, lista.w - 2.0f, lista.h - 2.0f}, 1, 7.0f, Hud::canal(pal_.tarjeta, 0),
           Hud::canal(pal_.tarjeta, 1), Hud::canal(pal_.tarjeta, 2), 0.99f);
@@ -3306,6 +3744,7 @@ void Hud::dibujaPanel(int vw, int vh) {
       }
       textoCabe(st_.menuOpciones[k], cas.x + 30.0f, o.y + 9.0f, 14.0f, o.w - 46.0f, ink[0], ink[1], ink[2], 1.0f);
     }
+    alfaGlobal_ = alfaM, desplazY_ = despM;
   }
   /* la ayuda del valor bajo el raton: una caja de hasta 460 puntos, partida en renglones */
   if (!ayudaRaton.empty()) {
@@ -3318,7 +3757,11 @@ void Hud::dibujaPanel(int vw, int vh) {
     float bx = std::min(mx_ + 14.0f, px + pw - 12.0f - w), by = my_ + 18.0f;
     if (by + h > py + ph - 8.0f) by = my_ - 10.0f - h;   /* sin sitio debajo: encima del raton */
     bx = std::max(px + 12.0f, bx);
+    /* (v1.18) aparece poco a poco: cada texto, desde cero */
+    const float antes = alfaGlobal_;
+    alfaGlobal_ *= anima(clv(49, clvTexto(ayudaRaton)), 1.0f, 0.060f, 1.0f, 0.0f);
     cajaAyuda(lineas, bx, by, tam);
+    alfaGlobal_ = antes;
   }
   /* la esquina de abajo a la derecha (rama experimental): seis puntitos en escalera; arrastrandola cambia
      el tamano del panel */

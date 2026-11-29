@@ -142,6 +142,9 @@ struct VkUi {
   /* la vista de depuracion de la profundidad (v1.12, Ctrl+Mayus+9, ver weave.frag): la cambia el atajo
      y el bucle se la pasa a la trama. ODYSSEYVK_VER_PROFUNDIDAD=1 arranca con ella (para --dump). */
   bool verProfundidad = entornoOdyssey("ODYSSEYVK_VER_PROFUNDIDAD") != nullptr;
+  /* (v1.18) en esa vista, cuanto de la imagen se ve sobre el mapa, de 0 a 1 (la orden `ver_mezcla` del panel, en %;
+     ODYSSEYVK_VER_MEZCLA=50 para las pruebas) */
+  float verMezcla = entornoOdyssey("ODYSSEYVK_VER_MEZCLA") ? std::max(0.0f, std::min(1.0f, (float)std::atof(entornoOdyssey("ODYSSEYVK_VER_MEZCLA")) / 100.0f)) : 0.0f;
   bool alternarModelo = false;   /* (v1.18) Supr en un juego: DLSS o el modelo elegido (lo atiende el bucle: tiene la red) */
   std::string extraInfo;     /* el aviso del momento, bajo la pastilla: se quita solo */
   std::string estadoVideo;   /* " · video en pausa": ya no se pinta (lo dice el propio video), queda para depurar */
@@ -667,6 +670,11 @@ static std::string textoEstado(const VkUi &ui, const VkWeave &wv) {
     s += std::string("red_ms = ") + num + "\n";
   }
   s += std::string("ver_profundidad = ") + (ui.verProfundidad ? "si" : "no") + "\n";
+  {
+    char vm[24];
+    std::snprintf(vm, sizeof vm, "%d", (int)std::lround(ui.verMezcla * 100.0f));
+    s += std::string("ver_mezcla = ") + vm + "\n";   /* (v1.18) la imagen sobre el mapa, en % */
+  }
   s += std::string("trama = ") + (ui.tune.weave && ui.hud.state().weaveOn ? "activa" : "apagada") + "\n";
   /* si la pastilla esta a la vista o ocultada (Ctrl+Shift+F1 / `ctl capa`): lo lee `ctl capa estado`
      y la ventana de ajustes. Con la pastilla oculta la trama sigue igual, solo se quita la interfaz. */
@@ -3284,6 +3292,13 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     std::fprintf(stderr, "[aviso] este binario se compilo sin OpenCV: no hay rastreo de cabeza\n");
 #endif
 
+  /* (v1.18) las animaciones de la pastilla (vkui.h): el visor pinta cada cuadro, asi que van solas. `animaciones = no`
+     en serve.conf (el ajuste del panel) u ODYSSEYVK_SIN_ANIMACIONES=1 las quitan */
+  {
+    const auto conf = ajuste::leerServeConf();
+    const auto an = conf.find("animaciones");
+    ui.hud.animaciones(!(an != conf.end() && an->second == "no") && !entornoOdyssey("ODYSSEYVK_SIN_ANIMACIONES"));
+  }
   /* atlas de texto de la interfaz (FreeType), subido una sola vez */
   std::string herr;
   if (ui.hud.buildAtlas(&herr))
@@ -3858,6 +3873,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
               std::fflush(stdout);
             }
           }
+          /* (v1.18) `ver_mezcla = 0..100`: en esa vista, cuanto de la imagen se ve sobre el mapa */
+          if (const auto vm = palabras.find("ver_mezcla"); vm != palabras.end() && !vistazoInicial)
+            ui.verMezcla = std::max(0.0f, std::min(1.0f, (float)std::atof(vm->second.c_str()) / 100.0f));
           const auto ordenVista = palabras.find("vista");
           if (ordenVista != palabras.end()) {
             const std::string v = strLower(ordenVista->second);
@@ -5797,6 +5815,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     }
     /* la vista de depuracion de la profundidad (v1.12): el atajo la cambia en `ui` y aqui pasa a la
        trama; bajo la pastilla, que es cada color (o que hace falta el conversor para verla) */
+    wv.setVerMezcla(ui.verMezcla);   /* (v1.18) */
     if (wv.verProfundidad() != ui.verProfundidad) {
       wv.setVerProfundidad(ui.verProfundidad);
       ui.extraInfo = !ui.verProfundidad ? idioma::tr("vista de profundidad quitada")

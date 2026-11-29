@@ -258,6 +258,10 @@ int topeCapaDe(float f) {
 }
 int anticipacionDe(float f) { return (int)std::lround(fr01(f) * 60.0f); }
 std::string textoRelieve(float f) { return conDecimal(relieveDe(f), 2); }
+/* (v1.18) la imagen sobre el mapa de la vista de depuracion: lo ultimo que se puso desde este panel, en % (-1 = aun
+   nada: vale lo que diga el visor en su estado) */
+int g_verMezcla = -1;
+std::string textoVerMezcla(float f) { return std::to_string((int)std::lround(std::max(0.0f, std::min(1.0f, f)) * 100.0f)) + " %"; }
 std::string textoFantasma(float f) { return conDecimal(fantasmaDe(f) * 100.0, 1) + " %"; }
 std::string textoMezcla(float f) { return std::to_string((int)std::lround(mezclaDe(f) * 100.0)) + " %"; }
 std::string textoTopeCapa(float f) {
@@ -438,6 +442,8 @@ Valores leer() {
   v.avisarActualizaciones = si(de("actualizaciones"), true);
   v.actualizarAuto = si(de("actualizar_auto"), false);
   v.enBarraTareas = si(de("barra_tareas"), true);
+  v.animaciones = si(de("animaciones"), true);
+  v.desenfoque = si(de("desenfoque"), true);
   v.enBandeja = si(de("bandeja"), true);
   v.expRed = de("exp_red");
   if (v.expRed != "518" && v.expRed != "770") v.expRed = "cuadrado";   /* 1022 no abre en CUDA */
@@ -1085,6 +1091,17 @@ void filasDeLaRed(Hud::State &st, const Valores &v, std::vector<std::string> &id
         fila(idioma::tr("Tiempo por mapa"), idioma::trf("{} ms la red · {} ms en total", {coma(de("red_ms")), coma(de("mapa_ms"))}));
         fila(idioma::tr("Mapas por segundo"), coma(de("mapas_s")));
         fila(idioma::tr("Cuadros por segundo"), coma(de("fps")));
+      }
+      /* (v1.18) la imagen sobre el mapa, en vivo (la orden `ver_mezcla` al visor): a medias se ve si los cantos del
+         mapa caen en los cantos de la imagen, que es lo que se viene a mirar al comparar redes */
+      if (conv) {
+        Hud::ItemPanel mz;
+        mz.tipo = Hud::ItemPanel::Deslizador, mz.rotulo = idioma::tr("Ver la imagen");   /* corto: en la columna el rotulo de un deslizador tiene ~110 puntos */
+        mz.ayuda = idioma::tr("Deja ver la imagen encima del mapa de profundidad: a medias se ve si los cantos del mapa caen en los de la imagen");
+        const int pct = std::max(0, std::min(100, g_verMezcla >= 0 ? g_verMezcla : std::atoi(de("ver_mezcla").c_str())));
+        mz.frac = (float)pct / 100.0f, mz.valorTexto = std::to_string(pct) + " %", mz.textoFraccion = textoVerMezcla;
+        mz.fracDefecto = 0.0f;   /* su flechita: solo el mapa */
+        pon(mz, "ver_mezcla");
       }
     }
   }
@@ -3473,6 +3490,12 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
     bt.ayuda = idioma::tr("En el gestor de tareas del panel de abajo: el visor 3D y estos ajustes mientras están abiertos");
     bt.valor = v.enBarraTareas;
     pon(bt, "barra_tareas");
+    /* (v1.18) las animaciones de la interfaz (vkui.h): quien las prefiera quietas las apaga aqui */
+    Hud::ItemPanel an;
+    an.tipo = Hud::ItemPanel::Interruptor, an.rotulo = idioma::tr("Animaciones de la interfaz");
+    an.ayuda = idioma::tr("Transiciones suaves al pasar el ratón, cambiar de pestaña o mover un interruptor, y las carátulas que se inclinan hacia el ratón");
+    an.valor = v.animaciones;
+    pon(an, "animaciones");
     /* (v1.18) Rodolfo: «also add an unsupported 3d monitor button that fallbacks everything to be Shaderhub 2d in those
        monitors», «that button in settings». `sin_3d = si` en serve.conf: la pantalla de 3D se trata como una normal
        (pantallas.h) y el servicio le da la sesion de ShaderHub en vez del 3D */
@@ -3820,6 +3843,17 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
     if (aviso) *aviso = idioma::trf("se resta el {} % de la imagen del otro ojo", {conDecimal(val * 100.0, 1)});
     return true;
   }
+  if (id == "ver_mezcla") {   /* (v1.18) en vivo: tambien mientras se arrastra */
+    const int pct = (int)std::lround(std::max(0.0f, std::min(1.0f, frac)) * 100.0f);
+    if (pct == g_verMezcla && !soltado) return false;
+    g_verMezcla = pct;
+    if (!ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_mezcla", std::to_string(pct)}}, &e)) {
+      if (aviso) *aviso = e;
+      return false;
+    }
+    if (aviso && soltado) *aviso = idioma::trf("la imagen sobre el mapa, al {} %", {std::to_string(pct)});
+    return true;
+  }
   if (id == "relieve") {
     if (!soltado) return false;
     const double val = relieveDe(frac);
@@ -3981,6 +4015,11 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
     if (!fija(id, ahora ? "no" : "si")) return false;
     if (aviso) *aviso = id == "barra_tareas" ? idioma::tr(ahora ? "OdysseyVK ya no sale en la barra de tareas" : "OdysseyVK vuelve a salir en la barra de tareas")
                                              : idioma::tr(ahora ? "sin icono en la bandeja del sistema" : "con icono en la bandeja del sistema");
+    return true;
+  }
+  if (id == "animaciones") {
+    if (!fija("animaciones", v.animaciones ? "no" : "si")) return false;
+    if (aviso) *aviso = idioma::tr(v.animaciones ? "la interfaz, sin animaciones" : "la interfaz, con animaciones");
     return true;
   }
   if (id == "actualizar_auto") {

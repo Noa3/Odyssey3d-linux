@@ -851,6 +851,9 @@ void tramar()
         float sal = texture(uSal, fuv).r;
         c = mix(c, vec3(1.0, 0.45, 0.05) * (0.3 + 0.7 * d), 0.85 * smoothstep(0.15, 0.85, sal));   /* con su sombra */
         c = mix(c, vec3(0.0, 0.85, 1.0), 0.9 * (1.0 - smoothstep(0.008, 0.016, abs(d - P.tun4.z))));
+        /* (v1.18) y la imagen de la fuente encima, lo que diga tun11.z (0 = solo el mapa, como siempre; 1 = solo la
+           imagen): a medias se ve si los cantos del mapa caen en los cantos de la imagen */
+        if (P.tun11.z > 0.0) c = mix(c, fuente(fuv), clamp(P.tun11.z, 0.0, 1.0));
         o = vec4(c, 1.0);
         return;
     }

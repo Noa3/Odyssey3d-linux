@@ -368,6 +368,8 @@ in 3D. The **Settings** tab also has "Update automatically" (off by default) and
 | `vrr_en_3d = si` | keep variable refresh (VRR) during 3D; by default it is switched off while the 3D runs (with it on, games below the refresh rate stuttered) |
 | `atajo_3d = Ctrl+Shift+1` | a shortcut (the panel writes these): `atajo_profundidad_menos`, `atajo_profundidad_mas`, `atajo_salida_menos`, `atajo_salida_mas`, `atajo_pastilla_menos`, `atajo_pastilla_mas`, `atajo_pastilla` |
 | `barra_tareas = no` / `bandeja = no` | hide OdysseyVK from the taskbar / the system tray |
+| `desenfoque = no` | do not blur what is behind the settings panel (done by the compositor when it has `ext-background-effect-v1`: KWin in Plasma 6.8 does) |
+| `animaciones = no` | interface without animations: no transitions and no game covers tilting toward the mouse (Settings → Program → "Interface animations") |
 | `actualizaciones = no` / `actualizar_auto = si` | no update card / install updates automatically |
 | `actualizaciones_cada = 6` | hours between checks of this repository |
 

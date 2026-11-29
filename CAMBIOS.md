@@ -50,6 +50,161 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## Las vistas previas: la columna a su medida, que se aparta sola, y la imagen sobre el mapa (v1.18)
+
+- Rodolfo: «Verifica si es conveniente reestructurar la vista previa del panel de imagen o del de depth, se te ocurre
+  algo mas conveniente?, o consideras todo muy bien», y después: «Todo lo que consideres».
+- **Lo que se miró** (las dos vistas pintadas a 1920x1080 sobre un cuadro de juego): la idea de la columna a la izquierda
+  con la imagen en vivo detrás está bien y no se rehace. Pero la columna tapaba el 27 % del ancho a todo el alto (1048
+  puntos) tuviera las filas que tuviera, y en la de profundidad la lista de las redes de vídeo empezaba a media altura,
+  con un hueco en medio.
+- **La columna, a la medida de sus filas** (`altoColumna_` en `vkui.cpp`): mide lo que su contenido y corre si no cabe.
+  MEDIDO con las listas de la prueba: 558 puntos de alto en la de profundidad y 690 en la de efectos, en vez de 1048. La
+  segunda lista de redes va debajo de la primera, sin el hueco. Al desplegar algo cambia de alto poco a poco, y con un
+  desplegable abierto se pone entera (su lista cuelga dentro). Como la caja se pinta antes de medir las filas, si no
+  acierta `begin` rehace el panel en el mismo cuadro.
+- **Se aparta sola**: con el ratón fuera de la columna se queda en una sombra (al 22 %) y se ve el cuadro entero; al
+  volver el ratón, opaca otra vez (deprisa al volver, despacio al irse). No se aparta hasta que el ratón haya entrado una
+  vez (al palomear la vista está en medio de la pantalla), ni con algo a medias: un desplegable abierto, un deslizador
+  agarrado, un efecto que se arrastra, un campo en el que se escribe o un atajo esperando su tecla. El rótulo «Efectos
+  apagados», que va fuera de la columna, no se aparta.
+- **La imagen sobre el mapa** (vista de depuración de la profundidad): un deslizador nuevo, «Ver la imagen», de 0 a
+  100 %, con su flechita de volver a 0. A medias se ve si los cantos del mapa caen en los cantos de la imagen, que es lo
+  que se mira al comparar redes. En vivo, también mientras se arrastra: la orden `ver_mezcla` al visor (`tun11.z` en
+  `weave.frag`); el visor la cuenta en su estado. `ODYSSEYVK_VER_MEZCLA=50`, para las pruebas. Tres textos nuevos, en
+  los siete idiomas (855, 0 sin traducir).
+- **Lo que no se hizo, y por qué**: se había propuesto poner «Fuerza del relieve» en la vista de profundidad; mirado el
+  código, no cambia el mapa y solo se aplica desde el siguiente vídeo, así que ahí no pintaba nada. El pie se queda:
+  es donde sale el resultado de lo que se pica (una descarga que falla, un efecto que no compila).
+- **Probado**: volcados de las dos vistas antes y ahora; la secuencia del ratón entrando, picando, saliendo y volviendo,
+  cuadro a cuadro (`ODYSSEYVK_HUD_ANIMA`): se aparta y vuelve, la zona repintada sale igual que el cuadro entero y todo
+  acaba. El visor en un gamescope sin pantalla con la red de verdad: el volcado con la mezcla al 0 (solo el mapa, como
+  siempre), al 50 y al 100 % (solo la imagen), bien alineada; y la orden en vivo llega (su estado pasa de 0 a 60).
+  `tools/prueba-animaciones.sh`, bien.
+- **Sin probar**: en la pantalla de verdad, con un juego delante y el ratón en la mano (si el 22 % es poco o mucho, y
+  si apartarse molesta al ir y venir).
+
+## El desenfoque detrás del panel, por fin: nunca había funcionado (v1.18)
+
+- Rodolfo: «El blur de fondo nunca funcionó pero quiero ver que su código no esté estorbando en rendimiento», y después:
+  «Pruébalo, si va muy mal quítalo».
+- **Por qué nunca se vio.** El desenfoque de la v0.91 se le pedía a KWin por su protocolo `org_kde_kwin_blur`. El KWin
+  de este equipo (6.8.3, instalado el 20-nov; el desenfoque se escribió el 25) no lo tiene: MEDIDO, sus binarios no lo
+  mencionan ni una vez (`libkwin.so.6`: 0 de `org_kde_kwin_blur`, 14 de `ext_background_effect`), no está entre los 71
+  protocolos que anuncia, y en la traza de lo que la tarjeta le manda (`WAYLAND_DEBUG=1 ctl overlay`) no hay ni una
+  petición de desenfoque. O sea: el código no había corrido nunca, y tampoco costaba nada (solo se miraba al cambiar la
+  caja de entrada, no en cada cuadro).
+- **Ahora, por el protocolo común** (`ext-background-effect-v1`, de wayland-protocols; `HAVE_EXT_FONDO` si el XML
+  está): la capa pide su objeto de fondo y le da la región. El de antes se queda para los KWin que aún lo traigan.
+- **Solo donde se ve** (`Hud::fondoVelado`): detrás del panel a pantalla completa, que tiene el velo translúcido. La
+  tarjeta de la orilla, la columna de la vista previa y de depuración y la ventana del escritorio son casi opacas: ahí
+  no se pide (antes se habría pedido para todas; la columna es justo donde se mira el juego). COMPROBADO en la traza, en
+  un KWin aparte: la tarjeta, 0 peticiones; el panel con velo, 1; el panel en ventana, 0.
+- **Se puede quitar**: `desenfoque = no` en serve.conf (0 peticiones en la traza). `ODYSSEYVK_SIN_DESENFOQUE=1`, para
+  medir.
+- **Lo que cuesta, MEDIDO en el KWin de verdad** (DP-4 a 3840x2160 y 165 Hz, RTX 4090; detrás, mpv a pantalla completa
+  con una carta de ajuste a 165 cuadros, para que KWin tenga que rehacer el desenfoque en cada cuadro):
+  - **No pierde cuadros**: con el ratón dando vueltas por las carátulas (700 cuadros animados), entre cuadros 6,0 ms de
+    mediana y 6,3-6,4 de percentil 90 sin desenfoque y con él; el 1 % a más de 9 ms en los dos.
+  - **Tarjeta**: lo que usa `kwin_wayland` (`nvidia-smi pmon`, una muestra por segundo, dos tandas alternadas de 25 s):
+    20 % de media sin desenfoque (20 muestras) y 25 % con él (24); la tarjeta entera, 29 % y 37 %. La lectura baila
+    mucho (de 2 a 39 de una muestra a otra, y había otro programa usando la tarjeta), así que vale como orden de
+    magnitud: unos 5 a 8 puntos de una 4090 mientras el panel está abierto sobre algo que se mueve. Sobre algo quieto
+    KWin no lo rehace.
+- **En Cyberpunk** (Rodolfo: «Pruébalo en cyberpunk»). Dentro de la partida (en el coche, en la ciudad; la RTX 4090 al
+  97-98 % y ~300 W), el panel abierto sobre el juego, que sigue siendo la ventana activa y no se pausa. Los cuadros que
+  presenta el juego por segundo, contados por la capa (`tools/lee-capa.py --fases no:10`), en tandas de 10 s alternadas:
+
+  | | tandas | media |
+  |---|---|---|
+  | sin el panel | 255,0 · 258,3 · 261,2 | 258,2 |
+  | el panel, sin desenfoque | 254,1 · 244,2 · 259,1 | 252,5 |
+  | el panel, con desenfoque | 239,8 · 241,5 · 247,3 | 242,9 |
+
+  El desenfoque le quita al juego unos 10 cuadros de 250, un 4 %, mientras el panel está abierto (un 6 % contando lo
+  que quita el panel solo). Las tandas se solapan un poco (244 sin él, 247 con él): son tres de cada una. El fondo sale
+  desenfocado entero detrás del velo (captura). Con el panel cerrado, nada.
+  - De paso: abrir el panel sobre el juego tarda lo de antes (los primeros cuadros a ~50-60 ms son la espera que ya
+    había para mirar si el juego sigue activo; después, ~23 ms por cuadro, lo que cuesta pintarlo entero).
+  - Para entrar en la partida, como la otra vez: teclado virtual y capturas. Las partidas se copiaron antes (160
+    ficheros); el juego solo reescribió `user.gls`; se devolvió y quedaron idénticas (sha256). El ajuste del juego, igual.
+- **Veredicto**: no va mal; se queda. Quien no lo quiera, `desenfoque = no`.
+- **Sin probar**: en GNOME o wlroots (si no anuncian el protocolo, no se pide); con otro juego u otra tarjeta.
+
+## La interfaz, animada: las carátulas se inclinan hacia el ratón, y el panel repinta solo lo que cambia (v1.18)
+
+- Rodolfo: «Crea animaciones discretas y elegantes para todo elemento de la interfaz que consideres apropiado, como por
+  ejemplo una inclinacion de las tarjetas de juego hacia la posicion del mouse».
+- **Cómo van** (`vkui.h`, `Hud::anima`). La interfaz se rehace entera en cada `begin`; lo que se anima es un número con
+  nombre (el realce de una fila, la bola de un interruptor, la inclinación de una carátula) que en cada `begin` se acerca
+  a donde tiene que estar según el tiempo que pasó: su parte de lo que falta y nunca más despacio que un mínimo, así que
+  acaba. Duran entre 0,13 y 0,22 s. La primera vez que algo se ve nace ya en su sitio: un volcado o la tarjeta del
+  servicio pintan lo de siempre (MEDIDO: el volcado de Juegos en 4K, igual punto por punto que antes, salvo el texto de
+  la versión). Solo se animan donde quien enseña la interfaz repinta mientras quede algo en camino: el panel de ajustes y
+  la pastilla del visor. La tarjeta de la orilla (la del servicio, que mira cada medio segundo) se queda como estaba.
+- **Lo que se anima.**
+  - **Las carátulas de Juegos** se inclinan hacia el ratón: el lado donde está se aleja, como si se apretara ahí (hasta
+    7° a los lados y 5° arriba y abajo), en perspectiva de verdad; la carta crece un 2 %, le sale el marco del acento y
+    un reflejo suave donde está el ratón, y todo sigue al ratón con un poco de retraso y vuelve solo al salir. Los
+    botones de la esquina (integraciones y efectos) salen con ella y van donde cae su sitio en la carta inclinada. La
+    ficha del juego sin carátula se inclina igual. Lo pinta la CPU: por cada punto, el rayo desde quien mira hasta el
+    plano de la carta (`pintaCarta` en `Hud::pintarCpu`).
+  - **La pastillita 2D | 3D** y los **interruptores de pastilla**: la bola se desliza y el fondo pasa del gris al acento.
+    **Las casillas** se llenan y la palomita crece. **Las opciones** (Normal | Alta | Tiempo real): el fondo de la
+    puesta se desliza a la nueva. **Los deslizadores**: la bola crece un poco con el ratón o agarrada, y si el valor
+    cambia sin arrastrarla (la flechita de volver) se desliza hasta él.
+  - **Las pestañas**: la raya de la puesta viaja de la de antes a la nueva, la tesela y su icono cambian de color poco a
+    poco y el icono sube dos puntos con el ratón; **el contenido** de la pestaña nueva entra subiendo diez puntos y
+    haciéndose opaco. **La lista corre suave** con la rueda.
+  - **Los realces** al pasar el ratón (filas, teselas, botones, el aspa, las pantallas de la barra, «Informar de un
+    error») se encienden y se apagan en vez de saltar. **Lo que se despliega** (una sección plegable, los ajustes de un
+    efecto) aparece poco a poco; **los desplegables**, el menú de una tesela y el de idiomas se descuelgan (bajan seis
+    puntos y se hacen opacos); **la ayuda** del ratón aparece poco a poco.
+  - **La pastilla** del visor (y la de ShaderHub): aparece haciéndose opaca; el botón de encendido y los de Efectos y
+    Rendimiento pasan del gris a su color; la bola de Neural | Rendimiento se desliza; los realces, suaves.
+- **Los bordes de la lista que corre, difuminados.** Rodolfo: «Puedes hacer que los bordes de las secciones en el area
+  donde puedes hacer scroll no se corten a secas y el borde este un poco difuminado». Donde queda lista por ver, arriba o
+  abajo, las filas y las carátulas ya no acaban en un corte recto: se funden con el fondo de la tarjeta en 28 puntos
+  (tiras de un punto del color del fondo, opacas en el borde y más claras hacia dentro, con curva suave). Cada lado sale
+  según lo que le queda por correr: con la lista arriba del todo no hay velo arriba, ni abajo al llegar al final; si la
+  lista cabe entera, ninguno. MIRADO en volcados de Juegos (sin correr, a medias y al final) y de Ajustes: sin escalones.
+- **El panel repinta solo lo que cambió.** El panel se pinta en la CPU: MEDIDO en 4K, el cuadro entero cuesta 12-19 ms
+  de pintado más la conversión y el envío, así que animar algo repintándolo todo iba a unos 30 cuadros por segundo. Ahora
+  `Hud::zonaCambiada` compara los cuadros de este dibujo con los del último pintado (una huella por cuadro y por
+  carátula) y da la caja de lo que no está igual; la capa de Wayland (`overlay.cpp`) pinta y convierte solo esa caja y le
+  dice al compositor qué trozo del lienzo cambió (`wl_surface_damage_buffer`). Cada lienzo recuerda lo que le falta si el
+  cuadro anterior fue a otro. MEDIDO con el panel de verdad en un KWin aparte a 3840x2160: una carátula inclinándose,
+  ~1,7 ms de pintado y 0,3 de envío (zona de ~450x700); de 163 cuadros de una pasada con ratón, pestañas y rueda, 151
+  fueron parciales, de media el 13 % de la pantalla, 2,4 ms. Vale también sin animaciones: el realce de una fila ya no
+  repinta la pantalla entera. Y si no cambió nada, no se pinta ni se envía nada.
+- **Al ritmo de la pantalla.** Con algo en camino, tras enviar un cuadro se le pide al compositor que avise cuando lo
+  haya pintado (`wl_surface_frame`) y el siguiente se pinta entonces: uno por cuadro de la pantalla (MEDIDO: 16 ms entre
+  cuadros en el KWin de prueba, que va a 60). Si no avisa (la capa tapada), a los 50 ms. El ratón sobre una carátula
+  pide repintar aunque no cambie de sitio (`Hud::ratonVivo`).
+- **Se pueden quitar**: Ajustes → Programa → «Animaciones de la interfaz» (`animaciones = no` en serve.conf; el panel lo
+  nota al momento y el visor, al arrancar). `ODYSSEYVK_SIN_ANIMACIONES=1` las quita sin tocar el ajuste. Cuatro textos
+  nuevos, en los siete idiomas (852 textos, 0 sin traducir).
+- **Probado.**
+  - `tools/prueba-animaciones.sh` (nueva; sin pantalla y con una casa de mentira): `ctl hud` con
+    `ODYSSEYVK_HUD_ANIMA="MS x,y; MS pica; MS pestana N; MS rueda PUNTOS"` mueve el ratón, pica, cambia de pestaña y
+    corre la lista cuadro a cuadro con el reloj a mano, repinta solo la zona y la compara con el cuadro entero: iguales
+    (diferencia 0) en el panel y en las dos pastillas, todo acaba, y con las animaciones quitadas ningún cuadro tiene
+    nada en camino. `ODYSSEYVK_HUD_ANIMA_PNG=PREFIJO` deja los cuadros (de ahí salió la muestra que vio Rodolfo).
+  - El panel de verdad (`odysseyvk-panel`) en un KWin aparte y sin pantalla, con un Steam de mentira de trece juegos con
+    carátulas pintadas para la prueba: con `ODYSSEYVK_PINTA_COMPRUEBA=1` (pinta además el cuadro entero y compara el
+    lienzo) 70 de 70 cuadros iguales, con ratón sobre las cartas, clics en una casilla y en unas opciones, tres cambios
+    de pestaña y la rueda. La captura de lo que compone KWin (su `ScreenShot2`) frente a nuestro lienzo tras animar:
+    iguales (1073 puntos de 18 millones a más de 8 niveles, por el redondeo de lo translúcido), también con el KWin a
+    escala 1,5.
+  - La tarjeta de la orilla (`ctl overlay`) en ese KWin: sale y su captura coincide. El visor en un gamescope sin
+    pantalla (`tools/prueba-aparte.sh`): arranca, pinta la pastilla y vuelca sin fallos.
+- **Sin probar**: en la pantalla de verdad (Rodolfo no estaba en casa; nada instalado): cómo se sienten los ritmos con la
+  mano en el ratón, y el panel sobre un juego o sobre el 3D con la lente puesta. En GNOME o wlroots (el repintado por
+  zonas usa `wl_surface_damage_buffer`, de wl_compositor 4; con uno más viejo se envía la superficie entera).
+- **Lo que no hace**: no anima la tarjeta de la orilla, ni el alto de lo que se pliega (lo de debajo cambia de sitio de
+  golpe; lo que aparece, poco a poco), ni el panel flotante viejo (`ODYSSEYVK_PANEL_VIEJO=1`) más allá de sus filas.
+  `ODYSSEYVK_PINTA_TODO=1` vuelve al repintado entero, por si en algún compositor el parcial diera guerra.
+
 ## Los juegos con anticheat, sin la capa; y los efectos de MAKO, opcionales (v1.18)
 
 - Rodolfo: «anade tambien un descargador e instalador para los efectos de mako, los juegos con dlss que tienen

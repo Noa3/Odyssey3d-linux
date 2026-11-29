@@ -58,6 +58,8 @@ struct Valores {
   bool avisarActualizaciones = true;   /* `actualizaciones = no` apaga la tarjeta de version nueva (v0.95) */
   bool actualizarAuto = false;         /* `actualizar_auto = si`: con una version nueva se instala sola (v0.95) */
   bool enBarraTareas = true;           /* `barra_tareas = no`: el visor 3D no sale en la barra de tareas (v1.02) */
+  bool animaciones = true;             /* `animaciones = no`: la interfaz cambia de golpe, sin transiciones (v1.18) */
+  bool desenfoque = true;              /* `desenfoque = no`: sin desenfocar lo de detras del panel de ajustes (v1.18) */
   bool enBandeja = true;               /* `bandeja = no`: sin icono en la bandeja del sistema (v1.03) */
   std::vector<std::pair<std::string, std::string>> recordadas;   /* aplicacion -> modo */
   /* la rama experimental (pestana Experimental) */
