@@ -1,7 +1,7 @@
 # OdysseyVK — short guide (English)
 
 The full manual, with the measurements behind every decision, is [GUIA.md](GUIA.md) (Spanish).
-Install and overview: [README](../README.md).
+Install and overview: [README](../README.md); every feature in detail: [REFERENCE](REFERENCE.md).
 
 ## Commands
 

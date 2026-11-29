@@ -50,6 +50,22 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## El README, corto y con dibujos (v1.18)
+
+- Rodolfo: «si, entonces metelo al modo rendimiento, reescribe el git, hazlo simple, corto y con muchas explicaciones
+  graficas de todo para resaltar sus ventajas». Lo del modo rendimiento ya estaba dentro (la entrada «La profundidad
+  del juego sin DLSS»).
+- `README.md` y `README.es.md`, de 502 y 520 líneas a 94 y 96: qué es, cómo funciona, de dónde sale la profundidad, las
+  dos caras, instalar, qué funciona y dónde. Lo largo de antes no se pierde: pasa entero a `docs/REFERENCE.md` y
+  `docs/REFERENCIA.md`, con sus enlaces arreglados.
+- Los dibujos (`docs/img/readme`, y `es/` en español) los hace `tools/graficos-readme.py`: la cabecera, cómo se hace
+  el 3D, de dónde sale la profundidad (con lo medido: 6-8 ms la del juego, 11-13 la red, 8,5-14 la imagen; 257,4 →
+  257,2 cuadros por segundo en la partida) y las dos caras. Son SVG con su fondo: se ven igual en el tema claro y en el
+  oscuro. También las capturas del panel y de la pastilla, pintadas en un HOME aparte con pantallas de ejemplo.
+- Dos fotos de cuadros reales: Cyberpunk con la profundidad leída de él, y Raji con la de DLSS y la leída sin DLSS.
+- Lo que el README dice de AMD, de otros escritorios y de Windows y macOS es lo medido: probado en NVIDIA; en AMD, con
+  una escena de prueba y no con juegos; fuera de KDE, a medias; Windows y macOS, sin hacer.
+
 ## La profundidad por uso no le cuesta cuadros al juego (v1.18, medido en una partida)
 
 - Rodolfo: «y baja mucho los cuadros esa profundidad?, revisalo en una partida».

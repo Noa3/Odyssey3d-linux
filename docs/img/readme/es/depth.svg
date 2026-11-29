@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 388" width="960" height="388" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif">
+<rect width="960" height="388" rx="18" fill="#0d1016"/>
+<text x="40" y="46" font-size="22" fill="#e8ebf0" font-weight="700" text-anchor="start">De dónde sale la profundidad</text>
+<text x="40" y="70" font-size="13.5" fill="#9aa3b2" font-weight="400" text-anchor="start">tiempo por mapa de profundidad en el visor · cuanto más corto, mejor</text>
+<text x="40" y="104" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="start">La profundidad del propio juego</text>
+<rect x="335.0" y="89" width="59" height="20" rx="10" fill="#7ED6A5"/>
+<text x="364.5" y="103" font-size="11" fill="#0d1016" font-weight="700" text-anchor="middle">NUEVO</text>
+<rect x="40" y="116" width="560" height="18" rx="9" fill="#151a23"/>
+<rect x="40" y="116" width="299" height="18" rx="9" fill="#7ED6A5" opacity="0.35"/>
+<rect x="40" y="116" width="224" height="18" rx="9" fill="#7ED6A5"/>
+<text x="618" y="131" font-size="17" fill="#7ED6A5" font-weight="700" text-anchor="start">6–8 ms</text>
+<text x="618" y="106" font-size="12" fill="#9aa3b2" font-weight="400" text-anchor="start">geometría exacta · sin modelo · cualquier tarjeta</text>
+<text x="40" y="178" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="start">Una red neuronal</text>
+<rect x="40" y="190" width="560" height="18" rx="9" fill="#151a23"/>
+<rect x="40" y="190" width="485" height="18" rx="9" fill="#66B8FF" opacity="0.35"/>
+<rect x="40" y="190" width="411" height="18" rx="9" fill="#66B8FF"/>
+<text x="618" y="205" font-size="17" fill="#66B8FF" font-weight="700" text-anchor="start">11–13 ms</text>
+<text x="618" y="180" font-size="12" fill="#9aa3b2" font-weight="400" text-anchor="start">adivinada de la imagen · necesita una tarjeta</text>
+<text x="40" y="252" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="start">La imagen sola</text>
+<rect x="40" y="264" width="560" height="18" rx="9" fill="#151a23"/>
+<rect x="40" y="264" width="523" height="18" rx="9" fill="#DEAA7C" opacity="0.35"/>
+<rect x="40" y="264" width="317" height="18" rx="9" fill="#DEAA7C"/>
+<text x="618" y="279" font-size="17" fill="#DEAA7C" font-weight="700" text-anchor="start">8,5–14 ms</text>
+<text x="618" y="254" font-size="12" fill="#9aa3b2" font-weight="400" text-anchor="start">aproximada · solo CPU · respaldo en rendimiento</text>
+<rect x="40" y="308" width="880" height="62" rx="12" fill="#151a23" stroke="#7ED6A5" stroke-width="1.2"/>
+<text x="60" y="334" font-size="14.5" fill="#e8ebf0" font-weight="400" text-anchor="start">Darla no le cuesta al juego nada que se pueda medir:</text>
+<text x="60" y="357" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="start">Cyberpunk 2077, dentro de la partida, RTX 4090 al 98 %</text>
+<text x="900" y="346" font-size="19" fill="#7ED6A5" font-weight="700" text-anchor="end">257,4 → 257,2 cuadros por segundo</text>
+</svg>

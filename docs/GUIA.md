@@ -1,7 +1,7 @@
 # Guía detallada de OdysseyVK (español)
 
 > Es el manual largo, con la historia de cada cosa y las mediciones. Para instalar y empezar,
-> mira el [README](../README.es.md) ([English](../README.md)); la guía corta en inglés es
+> mira el [README](../README.es.md) ([English](../README.md)) y la [referencia completa](REFERENCIA.md); la guía corta en inglés es
 > [GUIDE.md](GUIDE.md). Los cambios de cada versión están en [CAMBIOS.md](../CAMBIOS.md).
 
 

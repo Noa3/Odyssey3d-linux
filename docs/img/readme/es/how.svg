@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 236" width="960" height="236" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif">
+<rect width="960" height="236" rx="18" fill="#0d1016"/>
+<text x="40" y="46" font-size="22" fill="#e8ebf0" font-weight="700" text-anchor="start">Cómo se hace el 3D</text>
+<rect x="40" y="72" width="152" height="132" rx="12" fill="#151a23" stroke="#263042" stroke-width="1.5"/>
+<path d="M105.0,97 L131.0,112 L105.0,127 Z" fill="#9aa3b2"/>
+<text x="116.0" y="160" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Juego o vídeo</text>
+<text x="116.0" y="182" font-size="11.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">a pantalla completa</text>
+<line x1="196" y1="138" x2="211" y2="138" stroke="#9aa3b2" stroke-width="2"/>
+<path d="M209,132 L218,138 L209,144 Z" fill="#9aa3b2"/>
+<rect x="222" y="72" width="152" height="132" rx="12" fill="#151a23" stroke="#263042" stroke-width="1.5"/>
+<rect x="274.0" y="98" width="12" height="28" fill="#7ED6A5" opacity="1.00"/>
+<rect x="286.0" y="98" width="12" height="28" fill="#7ED6A5" opacity="0.78"/>
+<rect x="298.0" y="98" width="12" height="28" fill="#7ED6A5" opacity="0.56"/>
+<rect x="310.0" y="98" width="12" height="28" fill="#7ED6A5" opacity="0.34"/>
+<text x="298.0" y="160" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Profundidad</text>
+<text x="298.0" y="182" font-size="11.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">qué está cerca y qué lejos</text>
+<line x1="378" y1="138" x2="393" y2="138" stroke="#9aa3b2" stroke-width="2"/>
+<path d="M391,132 L400,138 L391,144 Z" fill="#9aa3b2"/>
+<rect x="404" y="72" width="152" height="132" rx="12" fill="#151a23" stroke="#263042" stroke-width="1.5"/>
+<rect x="456.0" y="97" width="34" height="24" rx="3" fill="none" stroke="#66B8FF" stroke-width="2.5"/>
+<rect x="470.0" y="103" width="34" height="24" rx="3" fill="#151a23" stroke="#66B8FF" stroke-width="2.5"/>
+<text x="480.0" y="160" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Dos vistas</text>
+<text x="480.0" y="182" font-size="11.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">una por ojo</text>
+<line x1="560" y1="138" x2="575" y2="138" stroke="#9aa3b2" stroke-width="2"/>
+<path d="M573,132 L582,138 L573,144 Z" fill="#9aa3b2"/>
+<rect x="586" y="72" width="152" height="132" rx="12" fill="#151a23" stroke="#263042" stroke-width="1.5"/>
+<line x1="640.0" y1="127" x2="649.0" y2="97" stroke="#66B8FF" stroke-width="3.5" opacity="1.0"/>
+<line x1="649.0" y1="127" x2="658.0" y2="97" stroke="#66B8FF" stroke-width="3.5" opacity="0.45"/>
+<line x1="658.0" y1="127" x2="667.0" y2="97" stroke="#66B8FF" stroke-width="3.5" opacity="1.0"/>
+<line x1="667.0" y1="127" x2="676.0" y2="97" stroke="#66B8FF" stroke-width="3.5" opacity="0.45"/>
+<line x1="676.0" y1="127" x2="685.0" y2="97" stroke="#66B8FF" stroke-width="3.5" opacity="1.0"/>
+<text x="662.0" y="160" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Tramadas</text>
+<text x="662.0" y="182" font-size="11.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">para la lente del monitor</text>
+<line x1="742" y1="138" x2="757" y2="138" stroke="#9aa3b2" stroke-width="2"/>
+<path d="M755,132 L764,138 L755,144 Z" fill="#9aa3b2"/>
+<rect x="768" y="72" width="152" height="132" rx="12" fill="#151a23" stroke="#263042" stroke-width="1.5"/>
+<path d="M819.0,112 Q844.0,91 869.0,112 Q844.0,133 819.0,112 Z" fill="none" stroke="#e8ebf0" stroke-width="2.5"/>
+<circle cx="844.0" cy="112" r="7.5" fill="#e8ebf0"/>
+<text x="844.0" y="160" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Tus ojos</text>
+<text x="844.0" y="182" font-size="11.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">la cámara te sigue</text>
+</svg>
