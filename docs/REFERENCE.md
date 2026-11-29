@@ -211,12 +211,13 @@ video or game open in 3D.
 Put a video in fullscreen. The first time with each app (a browser, a player), a popup in the top-right
 corner, in the pill's style and its mode colour, asks **3D** or **2D**, with **Remember for this app** ticked;
 nothing changes on the monitor until you choose. 3D starts the viewer; 2D leaves the video as it is, and remembered,
-the app is left alone from then on (both can be undone in 3D → *Apps that don't ask*). With 3D, in its first
-seconds the viewer tells a
-**normal video** (one image, converted to 3D) from a **split** one (side by side or top and bottom),
-switches by itself and stops looking. It compares the two halves of the frame — the picture and its
-fine detail — and was measured on three side-by-side 3D videos and three normal ones (18 of 18
-three-second windows right on each). Apps marked as 2D and games keep their own way.
+the app is left alone from then on (both can be undone in 3D → *Apps that don't ask*). With 3D, the viewer tells a
+**normal video** (one image, converted to 3D) from a **split** one (side by side or top and bottom)
+and switches by itself. It decides on the first 3 s and, if that says normal, keeps looking (since 1.18):
+a split video that starts with an ad or a 2D intro is switched as soon as the split picture arrives (one
+clear window, or two in a row); once the mode is changed by hand it stops looking. It compares the two
+halves of the frame — the picture and its fine detail, without the black bars — and was measured on
+side-by-side 3D and normal YouTube videos (figures in `src/tipovideo.h` and CAMBIOS.md). Apps marked as 2D and games keep their own way.
 
 The pill in the top-right corner, as tall as the panel's title bar, stays while the 3D is on: a round power button
 (3D on/off), the **Neural | Performance** switch (depth with the network or from the image on the CPU, switched on

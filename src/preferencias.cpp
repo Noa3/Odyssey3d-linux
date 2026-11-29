@@ -3740,7 +3740,7 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
     d.tipo = Hud::ItemPanel::Opciones, d.rotulo = idioma::tr("Suavizar los vídeos divididos");
     d.opciones = {idioma::tr("Siempre"), idioma::tr("Si hace falta"), idioma::tr("Nunca")};
     d.elegido = v.suavizar == 1 ? 0 : (v.suavizar == 2 ? 1 : 2);
-    d.ayuda = idioma::tr("Al ponerse a pantalla completa, el visor mira los primeros segundos (normal, lado a lado o arriba y abajo) y luego deja de mirar; en la pastilla se puede cambiar a mano.");
+    d.ayuda = idioma::tr("Al ponerse a pantalla completa, el visor mira qué vídeo es (normal, lado a lado o arriba y abajo) y sigue mirando por si empieza normal y luego es dividido; en la pastilla se puede cambiar a mano, y entonces deja de mirar.");
     pon(d, "dividido_suavizado");
 
     s.rotulo = idioma::tr("PANTALLA");

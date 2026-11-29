@@ -219,10 +219,13 @@ Pon un vídeo a pantalla completa. La primera vez con cada aplicación (un naveg
 arriba a la derecha, al estilo de la pastilla y con el color de su modo, pregunta **3D** o **2D**, con **Recordar
 para esta aplicación** puesto; hasta que eliges no cambia nada en el monitor. 3D arranca el visor; 2D deja el vídeo
 como está y, recordado, la aplicación se deja en paz desde entonces (las dos cosas se quitan en 3D → *Aplicaciones
-que no preguntan*). Con 3D, en sus primeros segundos el visor distingue
-un **vídeo normal** (una imagen, se convierte a 3D) de uno **dividido** (lado a lado o arriba y abajo),
-se cambia solo y deja de mirar. Compara las dos mitades del cuadro —la imagen y su detalle fino— y se
-midió con tres vídeos 3D lado a lado y tres normales (18 de 18 ventanas de 3 s bien en cada uno). Las
+que no preguntan*). Con 3D, el visor distingue
+un **vídeo normal** (una imagen, se convierte a 3D) de uno **dividido** (lado a lado o arriba y abajo)
+y se cambia solo. Decide con los primeros 3 s y, si sale normal, sigue mirando (desde la 1.18): un vídeo
+dividido que empieza con un anuncio o con una entrada en 2D se cambia en cuanto llega la imagen dividida
+(una ventana clara, o dos seguidas); si el modo se cambia a mano, deja de mirar. Compara las dos mitades
+del cuadro —la imagen y su detalle fino, sin las bandas negras— y se midió con vídeos 3D lado a lado y
+normales de YouTube (las cifras, en `src/tipovideo.h` y en CAMBIOS.md). Las
 aplicaciones marcadas como 2D y los juegos siguen su camino.
 
 La pastilla de arriba a la derecha, del alto de la barra de título del panel, se queda mientras dura el 3D: un botón

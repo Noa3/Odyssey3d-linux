@@ -50,6 +50,54 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## El vídeo dividido (SBS) ya no depende de sus tres primeros segundos (v1.18)
+
+- Rodolfo: «Analiza a fondo porque no se activa siempre en videos sbs 3d, en ocasiones falla», y después: «Si, lo que
+  consideres mejor».
+- **La causa.** El visor decidía el tipo de vídeo (normal, lado a lado, arriba y abajo) una sola vez, con los
+  primeros 3 s que veía (entre unos 3 y 6,5 s después de la pantalla completa), y no volvía a mirar. Si en ese rato no
+  había una imagen dividida que la regla reconociera, el vídeo se quedaba en «normal» hasta el final. MEDIDO el
+  29-nov con vídeos de YouTube (la regla sobre ventanas de 3 s repartidas por cada vídeo, y 13 cuadros por el
+  detector de verdad dentro del visor, que da lo mismo con ±0,01):
+  - un anuncio de antes del vídeo: imagen 0,06 · detalle 0,02 (salieron anuncios en 2 de 5 vídeos);
+  - la entrada en 2D de una compilación («PLAY 3D CHANNEL», un rótulo a todo lo ancho): sus primeros 4,5 s dan
+    imagen −0,17; desde ahí, 0,98 · 0,76;
+  - escenas divididas que la regla no ve (flores con mucha textura fina y mucho relieve: 0,62 · 0,07; un pez: 0,82 ·
+    0,08; corales: 0,75 · 0,06): 3 de 36 ventanas en una compilación y 8 de 61 en otra, sueltas; en un tráiler y en un
+    anime, ninguna de 29 y de 47;
+  - descartado midiendo: la calidad baja del arranque (a 144p detecta igual o mejor) y el alcance del corrimiento
+    (con ±20 puntos en vez de ±6 fallan las mismas).
+- **El arreglo** (`src/tipovideo.h`, el detector sacado de `vkview.cpp` para probarlo solo):
+  - la primera ventana decide como antes: un vídeo dividido desde el principio se cambia a los 3 s;
+  - si sale normal, **se sigue mirando**, a dos muestras por segundo: se cambia con una ventana clara (imagen > 0,80
+    y detalle > 0,25) o con dos seguidas que pasen la regla de siempre (0,65 y 0,12). Una ventana dudosa suelta no
+    cambia nada;
+  - **lo que eliges a mano no se discute**: en cuanto el modo se cambia con la pastilla o una tecla, deja de mirar
+    (se marca al pedirlo, no mirando el modo después: cambiar y volver enseguida también cuenta);
+  - **las bandas negras, fuera de la comparación**. Al mirar todo el vídeo, lo que era un riesgo de 3 s lo es de
+    horas, y calibrando con más vídeos normales salió uno que ya fallaba con la regla de siempre: un vídeo musical en
+    4:3 daba arriba y abajo 0,66 · 0,66 (se habría puesto en «arriba y abajo») porque el canto de sus franjas es
+    igual en las dos mitades; sin franjas, 0,37 · 0,04. Para lado a lado se quitan las filas negras de arriba y de
+    abajo; para arriba y abajo, las columnas de los lados.
+- **Cómo queda**, sobre 73 cuadros sueltos de cuatro vídeos divididos y 105 de siete normales (paisajes, animación,
+  entrevista, tráiler con franjas, vídeo musical en 4:3, juego a pantalla partida): 61 de 73 y 1 de 105 (el de C++
+  frente a la cuenta en Python: 0,001 de diferencia). El normal que pasa es un juego a pantalla partida arriba y
+  abajo (0,66 · 0,42): cuadro a cuadro no se distingue de un dividido, y haría falta que pasara dos ventanas
+  seguidas. Los 12 divididos que no pasan son las escenas difíciles: ya no importan si el vídeo tiene otras.
+- **Probado en el visor de verdad** (compositor aparte, secuencias de cuadros reales a 2 por segundo, 30 s cada una):
+  la entrada en 2D y luego dividido → «vídeo normal… se sigue mirando» y a la tercera ventana «se cambia»; dividido
+  desde el principio → se cambia a los 3 s; el 4:3 con franjas, el tráiler con franjas y los paisajes → normal y sin
+  una línea de más en el registro; con la pastilla puesta en dividido a mano, o en dividido y de vuelta a normal →
+  «el modo se cambió a mano: ya no se mira». Y `tools/prueba_tipo.cpp` (cuadros de mentira, 16 comprobaciones, una
+  hora de vídeo normal incluida): todo bien; una muestra cuesta 2 ms.
+- **Lo que se probó y no se puso**: comparar por trozos (cada trozo de la imagen con su propio corrimiento).
+  Recuperaba siete de los divididos difíciles, pero el juego a pantalla partida pasaba también de lado a lado (sus dos
+  jugadores llevan el mismo rótulo en el mismo sitio).
+- **Sin hacer / sin probar**: volver de dividido a normal solo (un vídeo normal después de uno dividido sin salir de
+  pantalla completa, o un anuncio en mitad de un vídeo dividido: se queda en dividido hasta cambiarlo a mano);
+  ejemplos reales de arriba y abajo; el recorrido entero en la pantalla con un navegador y el 3D encendido (las
+  pruebas son con cuadros de YouTube pasados al visor, sin la barra ni el título del reproductor encima).
+
 ## El HDR con un botón: el de gamescope o el del juego, según toque (v1.18)
 
 - Rodolfo: «añade el poder activar y apagar hdr con un boton, detecta en automatico si activas el de gamescope o el
