@@ -4564,6 +4564,10 @@ struct ServeCfg {
   std::string nuestra;            /* la otra red (.onnx), la nativa, la del boton 2 del visor */
   std::string modeloVideo;        /* (v1.16) `modelo_video =`: la red solo para videos (vacio = la de siempre tambien) */
   std::string modo = "ask";   /* ask = preguntar; sbs/tb/flat/conv = arrancar sin preguntar */
+  /* (v1.28) `videos_auto = si`: los videos a pantalla completa (YouTube y demas navegadores incluidos) pasan
+     solos a 3D, sin tarjeta, aunque `modo = flat`; lo apuntado como 2D plano para una aplicacion manda.
+     Se enciende y se apaga desde el menu del clic derecho de la bandeja. */
+  bool videosAuto = false;
   int red = -1;               /* GPU donde vive la red que convierte video normal a 3D; -1 = `red = auto` (v1.18): la
                                  secundaria, o la que gane al medir (ver EvalTarjeta en vkview.cpp). Lo de fabrica */
   int cada = 3;               /* cada cuantos cuadros se calcula la profundidad */
@@ -4719,6 +4723,7 @@ static void loadServeCfg(ServeCfg &cfg) {
     else if (k == "red") cfg.red = strLower(v) == "auto" ? -1 : std::max(0, std::atoi(v.c_str()));
     else if (k == "cada") cfg.cada = std::max(1, std::atoi(v.c_str()));
     else if (k == "modo") cfg.modo = strLower(v);
+    else if (k == "videos_auto") cfg.videosAuto = (v == "si" || v == "on" || v == "1");
     else if (k == "pantalla") cfg.pantalla = v;
     else if (k == "shaderhub") cfg.shaderHub = !(strLower(v) == "no" || v == "0" || strLower(v) == "off");
     else if (k == "modelo") cfg.modelo = expansionRuta(v);
@@ -5937,21 +5942,62 @@ static int cmdServe(int argc, char **argv) {
   double avisoT = 0.0;
   std::string tarjetaUuid, tarjetaApp;         /* ventana a la que le pusimos la tarjeta */
   double tarjetaT = 0.0;
-  /* el icono de la bandeja (v1.03): clic = panel de ajustes, clic central = la pestana Juegos */
+  /* el icono de la bandeja (v1.03): clic = panel de ajustes, clic central = la pestana Juegos.
+     (v1.28) El clic derecho abre un menu con el 3D de la ventana actual, los videos automaticos, el
+     panel y cerrar el servicio. */
   Bandeja bandeja;
   double bandejaIntento = -100.0;
-  bandeja.alPicar([&](const std::string &como) {
+  auto abrirPanel = [&](bool juegos, const char *como) {
     const pid_t p = ::fork();
     if (p == 0) {
       ::setsid();
       /* (v1.16) el panel ligero (odysseyvk-panel) si esta */
-      if (como == "medio") execPanelDeAjustes({"--juegos"});
+      if (juegos) execPanelDeAjustes({"--juegos"});
       else execPanelDeAjustes({});
       ::_exit(127);
     }
-    std::printf("[bandeja] %s: el panel de ajustes\n", como.c_str());
+    std::printf("[bandeja] %s: el panel de ajustes\n", como);
+    std::fflush(stdout);
+  };
+  bandeja.alPicar([&](const std::string &como) { abrirPanel(como == "medio", como.c_str()); });
+  bandeja.alMenu([&](const std::string &que) {
+    if (que == "3d") {
+      /* lo mismo que Ctrl+Shift+1 o el interruptor de la pastilla: el visor lo lee del canal de ajuste */
+      std::string e;
+      if (!ajuste::escribir({}, std::string(), {{"3d", "alternar"}}, &e))
+        std::fprintf(stderr, "[bandeja] 3D: %s\n", e.c_str());
+      else
+        std::printf("[bandeja] menu: 3D de la ventana actual, alternado\n");
+    } else if (que == "videos") {
+      const bool nuevo = !cfg.videosAuto;
+      std::string e;
+      if (!ajuste::fijarEnServeConf("videos_auto", nuevo ? "si" : "no", &e)) {
+        std::fprintf(stderr, "[bandeja] videos_auto: %s\n", e.c_str());
+      } else {
+        cfg.videosAuto = nuevo;
+        preguntadas.clear();   /* que se mire ya la ventana que este a pantalla completa */
+        std::printf("[bandeja] menu: videos y YouTube en 3D automatico %s\n", nuevo ? "encendido" : "apagado");
+      }
+    } else if (que == "hub") {
+      abrirPanel(false, "menu");
+    } else if (que == "salir") {
+      std::printf("[bandeja] menu: cerrar OdysseyVK\n");
+      g_stopServe = 1;
+    }
     std::fflush(stdout);
   });
+  bandeja.alEstado3D([&]() -> int {
+    /* -1 = no hay visor (o su estado es viejo), 0 = 3D apagado, 1 = 3D puesto */
+    std::error_code ec;
+    const auto escrito = std::filesystem::last_write_time(ajuste::rutaEstado(), ec);
+    if (ec) return -1;
+    if (std::filesystem::file_time_type::clock::now() - escrito > std::chrono::seconds(5)) return -1;
+    const std::map<std::string, std::string> est = ajuste::leerEstado();
+    const auto it = est.find("trama");
+    if (it == est.end()) return -1;
+    return it->second == "activa" ? 1 : 0;
+  });
+  bandeja.alEstadoVideos([&] { return cfg.videosAuto; });
   /* la actualizacion (v0.95): se mira la version de GitHub medio minuto despues de arrancar y luego
      cada seis horas; con una mas nueva, la tarjeta de la orilla lo avisa (una vez por version) */
   double proximaComprobacion = 0.0;
@@ -7318,7 +7364,8 @@ static int cmdServe(int argc, char **argv) {
           marcaConf = marca;
           ServeCfg nuevo;
           loadServeCfg(nuevo);
-          const bool cambio = nuevo.modo != cfg.modo || nuevo.rastreo != cfg.rastreo ||
+          const bool cambio = nuevo.modo != cfg.modo || nuevo.videosAuto != cfg.videosAuto ||
+                              nuevo.rastreo != cfg.rastreo ||
                               nuevo.atajosGlobales != cfg.atajosGlobales || nuevo.crosstalkBase != cfg.crosstalkBase ||
                               nuevo.relieve != cfg.relieve || nuevo.divididoSuave != cfg.divididoSuave ||
                               nuevo.divididoAuto != cfg.divididoAuto ||
@@ -7355,6 +7402,13 @@ static int cmdServe(int argc, char **argv) {
             cfg.modeloVideo = nuevo.modeloVideo;
           }
           cfg.modo = nuevo.modo;
+          if (nuevo.videosAuto != cfg.videosAuto) {
+            cfg.videosAuto = nuevo.videosAuto;
+            preguntadas.clear();   /* (v1.28) que se miren otra vez las ventanas que ya estan a pantalla completa */
+            std::printf("[serve] videos_auto: %s (se revisan las ventanas a pantalla completa)\n",
+                        cfg.videosAuto ? "si" : "no");
+            std::fflush(stdout);
+          }
           cfg.rastreo = nuevo.rastreo;
           cfg.atajosGlobales = nuevo.atajosGlobales;
           /* la tarjeta de la red (`red = 1`): vale desde el siguiente visor, sin reiniciar el servicio */
@@ -7678,10 +7732,14 @@ static int cmdServe(int argc, char **argv) {
         } else if (fija != cfg.porApp.end() && fija->second == "flat") {
           std::printf("[serve] %s esta marcada como 2D plano: no se hace nada\n", app.c_str());
           std::fflush(stdout);
-        } else if (!esJuego(w.appId) && cfg.modo != "flat" && !(fija == cfg.porApp.end() && cfg.modo == "ask" && hayTarjeta) &&
+        } else if (!esJuego(w.appId) &&
+                   ((cfg.videosAuto && fija == cfg.porApp.end()) ||
+                    (cfg.modo != "flat" && !(fija == cfg.porApp.end() && cfg.modo == "ask" && hayTarjeta))) &&
                    !dry) {
           /* rama experimental: siempre automatico (Rodolfo: «it should override, will always be auto now»), salvo con
-             `modo = flat` puesto a mano (v1.16, PR #2): entonces lo no apuntado se queda en 2D. (v1.16) Y la primera
+             `modo = flat` puesto a mano (v1.16, PR #2): entonces lo no apuntado se queda en 2D. (v1.28) Con
+             `videos_auto = si` (el interruptor del menu de la bandeja) los videos y YouTube pasan solos aunque
+             `modo = flat`; lo que esa aplicacion tenga apuntado a mano manda. (v1.16) Y la primera
              vez de una aplicacion de video (sin nada apuntado), antes la tarjeta de arriba a la derecha: 3D o 2D, y si
              se recuerda (Rodolfo, de la PR #2 de Noa3: «he is right, it must be a popup first so that the overlay
              appears only after selecting ... and remembering, please make a consistent option to the pill»). Hasta

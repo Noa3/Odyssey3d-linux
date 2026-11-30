@@ -370,7 +370,9 @@ teclas; Esc lo cierra.
 ![Los atajos de teclado en el panel de ajustes](img/es/shortcuts.png)
 
 El panel de ajustes se abre con el engranaje de la pastilla, la entrada OdysseyVK del menú, su
-icono en la barra de tareas o el de la bandeja del sistema (clic: ajustes, clic central: juegos). Ocupa
+icono en la barra de tareas o el de la bandeja del sistema (clic: ajustes, clic central: juegos, clic
+derecho: el menú con el 3D de la ventana actual, los vídeos y YouTube automáticos, el panel y cerrar el
+servicio). Ocupa
 la pantalla entera al estilo del menú de vkDaedalus, del mismo tamaño en el escritorio y sobre un juego: una barra de
 título con el aspa; en medio una tesela grande por
 pestaña —**3D** (vídeo, pantalla, la red de profundidad, atajos de teclado, aplicaciones que no preguntan),
