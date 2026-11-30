@@ -26,7 +26,18 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.25
+## Lo nuevo de la 1.26
+
+- **Los juegos dentro de gamescope ya no lo tumban**, se lancen como se lancen: nuestra capa apaga la capa WSI de
+  gamescope dentro del propio juego (la 1.25 no llegaba a hacerlo y Steam solo recibe las líneas nuevas al cerrarse).
+- **Menos tirones**: el visor ya no espera a la tarjeta para leer la imagen de la red de profundidad ni para subir su
+  mapa. Se notaba sobre todo con la generación de cuadros de los vídeos.
+- **La pastilla vuelve al acercar el ratón** también con el contador de FPS puesto.
+- **El cuadrito de FPS y su menú** reconocen el juego que corre dentro de gamescope: enseñan sus cuadros generados y
+  cambian su perfil.
+- **Lo lanzado desde el panel se abre en la pantalla elegida** (la 1.25 no llegaba a mover la ventana).
+
+### Lo nuevo de la 1.25
 
 - **ShaderBeam llega a los Hz del monitor**: el deslizador de los *Hz del CRT* ya no para en 120 (con un vídeo a 96
   cuadros por la generación de cuadros, o un juego a más de 120, el CRT puede ir a los cuadros que llegan). El *BFI

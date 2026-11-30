@@ -25,7 +25,18 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.25
+## New in 1.26
+
+- **Games inside gamescope no longer crash it**, however they are launched: our layer turns gamescope's WSI layer off
+  inside the game itself (1.25 failed to do it, and Steam only gets the new launch lines when it is closed).
+- **Less stutter**: the viewer no longer waits for the GPU to read the image for the depth network or to upload its
+  map. It showed most with frame generation on videos.
+- **The pill comes back when the mouse gets near** with the FPS counter on too.
+- **The FPS box and its menu** recognise the game running inside gamescope: they show its generated frames and change
+  its profile.
+- **What you launch from the panel opens on the chosen display** (1.25 did not manage to move the window).
+
+### New in 1.25
 
 - **ShaderBeam goes up to the monitor's Hz**: the *CRT Hz* slider no longer stops at 120 (with a video at 96 fps from
   frame generation, or a game above 120, the CRT can run at the frames that arrive). *Simple BFI* always runs at a whole

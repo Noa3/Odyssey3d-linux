@@ -29,6 +29,52 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## Versión 1.26: lo que falló de la 1.25, y el visor sin sus dos esperas a la tarjeta (v1.26)
+
+Rodolfo, con la 1.25 recién instalada, en media hora: «la cercania al borde ya no me mostro el pill, se queda en el fps
+counter», «el framegen da stutters si esta junto al upscaling en videos», «harold halñibut se crasheo», «activar el
+framegen en raji no mostro los frames generados, cualquier modo debe mostrarlos si se activa framegen, solo debe
+mostrarse el del juego si se desactiva», «stray se me acaba de cerrar, ve si fue lo mismo, recuerda que debe aplicar
+general el fix» y «cambie la pestaña principal del hub al segundo monitor, stray debio abrirse ahi».
+
+- **Harold Halibut y Stray: gamescope caído, y era un fallo de la 1.25.** Su registro (22:40 y 22:45): «timeline:
+  SyncobjFdToHandle failed», «vkImportSemaphoreFdKHR failed» y `gamescope-wl` con SIGSEGV a los 7 y a los 12 s: el juego
+  dentro de gamescope con la capa WSI de gamescope, lo de siempre. El envoltorio de la 1.25 (`odysseyvk juego`) quitó
+  MAKO en Harold Halibut pero NO puso `DISABLE_GAMESCOPE_WSI=1`: miraba si existía `ENABLE_GAMESCOPE_WSI` en el entorno
+  para saber «si la línea ya decía algo», y esa variable la pone el propio gamescope a todo lo que lanza. Ahora lo mira
+  en lo que el juego tiene puesto en Integraciones. Y Stray no llevaba el envoltorio en su línea (las líneas solo se
+  escriben con Steam cerrado; había 11 pendientes).
+- **El arreglo, para todos los juegos y sin depender de la línea** (`capa/odysseyvk_capa.cpp`). Lo que sí llevan todas
+  las líneas es `ODYSSEYVK=1`, que carga nuestra capa de Vulkan dentro del juego. La capa pone
+  `DISABLE_GAMESCOPE_WSI=1` en el propio proceso antes de que el cargador de Vulkan decida las capas de la instancia:
+  por sus funciones de «antes de la instancia» (`pre_instance_functions` en el manifiesto: Wine y DXVK preguntan la
+  versión y las extensiones antes de crearla) y, por si un programa no pregunta, al cargarse la biblioteca. Probado con
+  el cargador de verdad y un programa que crea una instancia con `ENABLE_GAMESCOPE_WSI=1` puesto: preguntando antes, la
+  capa de gamescope ya no entra en la instancia; sin `ODYSSEYVK=1`, entra. No se toca con el HDR de gamescope (que la
+  necesita y va con `__NV_DISABLE_EXPLICIT_SYNC=1`) ni si la línea ya la apaga.
+- **La pastilla no volvía con el contador puesto.** Lo nuevo de la 1.25 la quitaba en la primera vuelta de la sesión,
+  antes de dibujarla una sola vez, y el rincón por el que vuelve salía de donde se dibujó: no había rincón (su
+  registro: «region de entrada: 2412,0 159x51», sin la franja «2333,0 227x8» de siempre). Ahora, sin haberse pintado,
+  el rincón es el de arriba a la derecha del lienzo, que es donde sale.
+- **Los tirones con la generación de cuadros.** Su registro de esa noche, en tramos de 5 s a 165 Hz: sin la generación
+  de los vídeos la vuelta del visor no pasaba de un refresco en el 91 al 100 % de los tramos; con ella, solo en el 0 al
+  40 %, con reescalado o sin él, y a 6K peor. Lo que crece son «leer» (de 1,6–2,4 a 2,8–4,0 ms) y «subir» (3 ms): la
+  copia pequeña para la red de profundidad y el mapa que devuelve, seis veces por segundo cada una, y las dos esperaban
+  a la tarjeta entera (`vkDeviceWaitIdle`) en el hilo que dibuja. Ahora van dentro de la orden del cuadro, sin esperar,
+  como los recortes del reescalado (`VkWeave::pedirChico`, `tomarChico`, `grabarMapa`). Probado en el compositor aparte
+  con el conversor y la red: «leer 0,2 ms · subir 0,4 ms», la red sigue recibiendo cuadros (9 estimaciones en 12 s) y el
+  volcado trae la copia, el mapa y la trama con relieve. La red ve el cuadro unos 4 refrescos más tarde.
+- **Los cuadros generados de un juego dentro de gamescope.** La ventana del 3D es la de gamescope y todo se miraba en
+  ese proceso («[fg] gamescope · MAKO no cargado en el juego»): el menú del cuadrito cambiaba el perfil de MAKO de un
+  ejecutable llamado «gamescope» y el cuadrito no sabía que el juego generaba. Ahora se busca el juego entre los
+  descendientes de gamescope (`ajenas::juegoDe`: el de más memoria que no es de los suyos ni del lanzador ni de Wine).
+  Probado con un árbol de procesos de mentira (un Xwayland de 300 MB, un explorer.exe y el juego): elige el juego.
+- **Lo lanzado desde el panel, a la pantalla elegida.** El panel sí pasó a DP-7, pero Stray se abrió en DP-4: el
+  servicio daba la ventana por vista la primera vez que aparecía, y aparece sin nombre. Ahora solo se da por mirada
+  cuando ya lo trae. Y picar la pantalla en la que ya está el panel no lo vuelve a arrancar.
+- **Sin probar**: abrir los juegos de verdad dentro de gamescope, los cuadros generados de Raji en el cuadrito, la
+  ventana que se va a la otra pantalla y la pastilla que vuelve: todo eso es de su equipo.
+
 ## Versión 1.25: ShaderBeam hasta los Hz del monitor y con su vista de depuración rehecha, y el reescalado sin tirones (v1.25)
 
 - Lo que trae sobre la 1.24 (cada cosa en su entrada, abajo): los Hz del CRT de ShaderBeam llegan a los del monitor, el

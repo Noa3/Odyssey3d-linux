@@ -10,6 +10,10 @@
     "functions": {
       "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion"
     },
+    "pre_instance_functions": {
+      "vkEnumerateInstanceVersion": "OdysseyVK_AntesVersion",
+      "vkEnumerateInstanceExtensionProperties": "OdysseyVK_AntesExtensiones"
+    },
     "enable_environment": {
       "ODYSSEYVK": "1"
     },

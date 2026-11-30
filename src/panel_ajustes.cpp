@@ -678,7 +678,11 @@ int cmdAjustes(int argc, char **argv) {
         {
           const std::string conector = prefs::conectorDePantalla(g.sub);
           char exe[512] = {0};
-          if (!haySesion && volcado.empty() && !conector.empty() && conector != ov.outputName() &&
+          /* (v1.26) `outputName` es «DP-4 (modelo) 3840x2160»: se compara su principio, o picar la pantalla en la que ya
+             esta el panel lo volvia a arrancar */
+          const std::string donde = ov.outputName();
+          const bool yaEsta = donde == conector || donde.rfind(conector + " ", 0) == 0;
+          if (!haySesion && volcado.empty() && !conector.empty() && !yaEsta &&
               ::readlink("/proc/self/exe", exe, sizeof exe - 1) > 0) {
             std::printf("[ajustes] el panel pasa a %s (estaba en %s)\n", conector.c_str(), ov.outputName().c_str());
             std::fflush(stdout);

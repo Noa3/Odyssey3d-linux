@@ -4320,11 +4320,18 @@ bool Hud::huecoDeLaPastilla(float *x, float *y, float *w, float *h) const {
      no llega ni un movimiento del puntero y no habia forma de hacer volver la pastilla sin
      teclado. Dejamos este rinconcito pinchable y el visor lo vigila: en cuanto entra el puntero,
      la pastilla reaparece sola. */
-  if (pillPanel_.w <= 0.0f) return false;
+  /* (v1.26) y si la pastilla no llego a pintarse nunca, el rincon de arriba a la derecha del lienzo, que es donde sale.
+     Rodolfo, con la 1.25: «la cercania al borde ya no me mostro el pill, se queda en el fps counter». Su registro: con el
+     contador de FPS puesto la pastilla se quitaba en la primera vuelta de la sesion (lo nuevo de la 1.25), antes de
+     dibujarse una sola vez; este hueco salia de donde se dibujo (`pillPanel_`), no lo habia, y la region de entrada se
+     quedaba solo con el cuadrito («region de entrada: 2412,0 159x51», sin la franja «2333,0 227x8» de siempre): el
+     raton no tenia por donde traerla */
+  const bool pintada = pillPanel_.w > 0.0f;
+  if (!pintada && W_ <= 0) return false;
   const float ancho = 170.0f * sc_;
-  const float der = (pillPanel_.x + pillPanel_.w) * sc_;   /* (v1.16) otra vez la punta derecha: volvio arriba */
+  const float der = pintada ? (pillPanel_.x + pillPanel_.w) * sc_ : (float)W_;   /* (v1.16) otra vez la punta derecha: volvio arriba */
   if (x) *x = der - ancho;
-  if (y) *y = pillPanel_.y * sc_;
+  if (y) *y = pintada ? pillPanel_.y * sc_ : 0.0f;
   if (w) *w = ancho;
   /* (v1.16) una franja fina pegada a la orilla de arriba, no el alto entero de la pastilla (Rodolfo: «make the space
      for showing the hud with the mouse much lower»): el puntero se para en la orilla, asi que sigue siendo facil de

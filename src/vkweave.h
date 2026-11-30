@@ -144,6 +144,11 @@ public:
      va en la orden del cuadro siguiente, como una cosa mas, y se RECOGEN unos cuadros despues, cuando esa orden ya paso */
   bool pedirRecortes(const int *x0, const int *y0, int n, int lado, std::string *err);
   bool tomarRecortes(std::vector<uint8_t> &rgba);   /* cierto cuando ya estan (y se los lleva) */
+  /* (v1.26) la copia pequeña para la red, igual: se pide, la pinta y la copia la orden del cuadro siguiente y se recoge
+     unos cuadros despues. Ver readSmall en vkweave.cpp */
+  bool pedirChico(std::string *err);
+  bool tomarChico(std::vector<uint8_t> &rgba);
+  bool chicoPendiente() const { return chicoEstado_ != 0; }
   int fuenteAncho() const;
   int fuenteAlto() const;
   /* (v1.18) `anchoEntero` > 0: la copia sale SIN deformar, como si el cuadro entero midiera eso de ancho (el alto es
@@ -322,6 +327,14 @@ private:
   float hazN_ = 1.0f;                              /* refrescos del panel por refresco del CRT, con el desliz del LCD */
   double hazHzPanel_ = 0.0;
   haz::Zona hazZona_;                              /* (v1.25) la vista de depuracion: el hueco y la raya */
+  /* (v1.26) la copia pequeña sin esperar (0 nada, 1 pedida, 2 grabada en el cuadro chicoCuadro_) y el mapa por copiar */
+  int chicoEstado_ = 0;
+  uint64_t chicoCuadro_ = 0;
+  bool mapaPorCopiar_ = false;
+  bool prepararChico(VkImageView fuente, bool entera, float anchoEntero, std::string *err);
+  void grabarPaseChico(VkCommandBuffer cb);
+  bool leerChico(std::vector<uint8_t> &rgba, std::string *err);
+  void grabarMapa(VkCommandBuffer cb);
   uint64_t hazCuenta_ = 0;                         /* refrescos presentados con el haz desde que se encendio */
   long long hazFijo_ = -1;                         /* (la medida) el refresco que se pinta, -1 = hazCuenta_ */
   void hazAlUbo(uint8_t *dst) const;

@@ -3211,6 +3211,42 @@ EXPORTA VKAPI_ATTR VkResult VKAPI_CALL OdysseyContador_Negotiate(VkNegotiateLaye
   return VK_SUCCESS;
 }
 
+/* (v1.26) DENTRO DE GAMESCOPE, SIN SU CAPA WSI, SE LANCE COMO SE LANCE EL JUEGO.
+   Rodolfo, con la 1.25 y Stray cerrado a los 12 s: «stray se me acaba de cerrar, ve si fue lo mismo, recuerda que debe
+   aplicar general el fix». Fue lo mismo (22:45:06: «timeline: SyncobjFdToHandle failed», «vkImportSemaphoreFdKHR
+   failed» y gamescope caido): el juego dentro de gamescope con la capa WSI de gamescope. La linea de Steam lleva
+   DISABLE_GAMESCOPE_WSI=1 desde el 29-nov y `odysseyvk juego` la pone al lanzar, pero las lineas solo se escriben con
+   Steam cerrado (habia 11 pendientes) y la de Stray no llevaba ese envoltorio. Lo que si llevan todas es ODYSSEYVK=1,
+   que carga esta capa dentro del juego: asi que la variable se pone aqui, en el propio proceso, antes de que el cargador
+   de Vulkan decida que capas implicitas lleva la instancia.
+   El cargador mira las variables de cada capa implicita al crear cada instancia, y la de apagar manda sobre la de
+   encender (gamescope pone ENABLE_GAMESCOPE_WSI=1 a lo que lanza). Esta capa entra antes por dos sitios: sus funciones
+   de «antes de la instancia» (el manifiesto: `pre_instance_functions`; Wine y DXVK preguntan la version y las
+   extensiones antes de crear la instancia) y, por si un programa no pregunta nada, al cargarse la biblioteca (vale desde
+   la instancia siguiente de ese proceso). No se toca si la linea ya dice algo (DISABLE_GAMESCOPE_WSI) o va con el HDR de
+   gamescope, que necesita esa capa y lleva __NV_DISABLE_EXPLICIT_SYNC=1; ODYSSEYVK_GAMESCOPE_WSI=1 la deja a la fuerza */
+static void arreglarGamescope() {
+  static bool mirado = false;
+  if (mirado) return;
+  mirado = true;
+  const char *g = std::getenv("GAMESCOPE_WAYLAND_DISPLAY"), *en = std::getenv("ENABLE_GAMESCOPE_WSI");
+  if (!((g && *g) || (en && en[0] == '1'))) return;   /* no es dentro de gamescope */
+  if (std::getenv("DISABLE_GAMESCOPE_WSI") || std::getenv("__NV_DISABLE_EXPLICIT_SYNC")) return;
+  if (const char *q = std::getenv("ODYSSEYVK_GAMESCOPE_WSI"); q && q[0] == '1') return;
+  ::setenv("DISABLE_GAMESCOPE_WSI", "1", 1);
+  std::fprintf(stderr, "[odysseyvk capa] dentro de gamescope: DISABLE_GAMESCOPE_WSI=1 puesto aqui (la linea de Steam no lo traia)\n");
+}
+__attribute__((constructor)) static void alCargarLaCapa() { arreglarGamescope(); }
+EXPORTA VKAPI_ATTR VkResult VKAPI_CALL OdysseyVK_AntesVersion(const VkEnumerateInstanceVersionChain *c, uint32_t *version) {
+  arreglarGamescope();
+  return c->pfnNextLayer(c->pNextLink, version);
+}
+EXPORTA VKAPI_ATTR VkResult VKAPI_CALL OdysseyVK_AntesExtensiones(const VkEnumerateInstanceExtensionPropertiesChain *c, const char *capa,
+                                                                 uint32_t *n, VkExtensionProperties *props) {
+  arreglarGamescope();
+  return c->pfnNextLayer(c->pNextLink, capa, n, props);
+}
+
 EXPORTA VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface *v) {
   if (!v || v->sType != LAYER_NEGOTIATE_INTERFACE_STRUCT) return VK_ERROR_INITIALIZATION_FAILED;
   if (v->loaderLayerInterfaceVersion >= 2) {

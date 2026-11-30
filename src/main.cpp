@@ -2298,16 +2298,31 @@ static bool dentroDeGamescope() {
    de un juego con gamescope vale tambien al volver a abrirlo */
 static void arreglarEntornoDelJuego(const std::string &appid) {
   const bool gs = dentroDeGamescope();
-  /* la capa WSI de gamescope, fuera (lo de integ::linea), salvo que la linea ya diga algo de ella o vaya con el HDR de
-     gamescope, que la necesita (entonces lleva __NV_DISABLE_EXPLICIT_SYNC=1) */
-  if (gs && !std::getenv("DISABLE_GAMESCOPE_WSI") && !std::getenv("ENABLE_GAMESCOPE_WSI") && !std::getenv("__NV_DISABLE_EXPLICIT_SYNC")) {
-    std::fprintf(stderr, "[odysseyvk] dentro de gamescope: el juego va con DISABLE_GAMESCOPE_WSI=1\n");
-    ::setenv("DISABLE_GAMESCOPE_WSI", "1", 1);
+  const integ::Estado e = integ::cargar();
+  /* la capa WSI de gamescope, fuera (lo de integ::linea), salvo que las demas variables del juego digan algo de ella o
+     vaya con el HDR de gamescope, que la necesita (entonces va con __NV_DISABLE_EXPLICIT_SYNC=1).
+     (v1.26) Eso se mira en lo que el juego tiene puesto en Integraciones, NO en si existe ENABLE_GAMESCOPE_WSI en el
+     entorno: gamescope pone ENABLE_GAMESCOPE_WSI=1 el mismo a lo que lanza. La 1.25 lo miraba en el entorno, creia que
+     «la linea ya decia algo» y no ponia nada: MEDIDO el 29-nov a las 22:40 con Harold Halibut y la 1.25 recien
+     instalada, el envoltorio quito MAKO pero no puso DISABLE_GAMESCOPE_WSI=1, y gamescope se cayo a los 7 s con lo de
+     siempre («timeline: SyncobjFdToHandle failed», «vkImportSemaphoreFdKHR failed»). La variable de apagar manda sobre
+     la de encender (el disable_environment de la capa) */
+  if (gs && !std::getenv("DISABLE_GAMESCOPE_WSI") && !std::getenv("__NV_DISABLE_EXPLICIT_SYNC")) {
+    const integ::Ajustes a = integ::efectivo(e, appid);
+    const auto de = [&](const char *k) { const auto it = a.find(k); return it == a.end() ? std::string() : it->second; };
+    if (de("otros").find("GAMESCOPE_WSI=") != std::string::npos) {
+      std::fprintf(stderr, "[odysseyvk] dentro de gamescope: sus demas variables ya dicen algo de la capa WSI, no se toca\n");
+    } else if (de("hdr_gamescope") == "1") {
+      std::fprintf(stderr, "[odysseyvk] dentro de gamescope con su HDR: el juego va con __NV_DISABLE_EXPLICIT_SYNC=1\n");
+      ::setenv("__NV_DISABLE_EXPLICIT_SYNC", "1", 1);
+    } else {
+      std::fprintf(stderr, "[odysseyvk] dentro de gamescope: el juego va con DISABLE_GAMESCOPE_WSI=1\n");
+      ::setenv("DISABLE_GAMESCOPE_WSI", "1", 1);
+    }
   }
   /* MAKO, como lo decide integ::paraLinea: sin gamescope, puesto; con gamescope, solo con la generacion de cuadros de este
      juego encendida. Y dentro de gamescope, sin su reescalado (el perfil que lo tuviera puesto se queda sin el) */
   if (!mako::instalado() || appid.empty()) return;
-  const integ::Estado e = integ::cargar();
   bool quiere = !gs;
   if (gs) {
     const std::string exe = mako::exeDeJuego(appid, integ::exeDe(e, appid));
@@ -7411,8 +7426,11 @@ static int cmdServe(int argc, char **argv) {
        minutos siguientes, cada ventana NUEVA de ese juego (steam_app_APPID) o de gamescope se manda a esa salida, una vez.
        KWin abre las ventanas en la pantalla activa, que suele ser esa misma (alli esta el panel y el raton): esto es para
        cuando no lo es */
+    /* (v1.26) La 1.25 daba la ventana por vista la primera vez que aparecia, y aparece sin nombre (el `appId` llega un
+       momento despues): MEDIDO el 29-nov a las 22:44, Stray lanzado con el panel en DP-7 se quedo en DP-4 y este bloque
+       no dijo nada. Ahora una ventana solo se da por mirada cuando ya trae su nombre */
     {
-      static std::set<std::string> vistas;
+      static std::set<std::string> miradas;
       static bool primera = true;
       std::string conector, appid;
       {
@@ -7426,18 +7444,25 @@ static int cmdServe(int argc, char **argv) {
           conector = strTrim(conector), appid = strTrim(appid);
         }
       }
-      std::set<std::string> ahora;
+      std::set<std::string> estan;
       for (const WindowInfo &w : wm.windows()) {
-        ahora.insert(w.uuid);
-        if (primera || conector.empty() || vistas.count(w.uuid)) continue;
-        if (!(w.appId == "gamescope" || (!appid.empty() && w.appId == "steam_app_" + appid))) continue;
+        estan.insert(w.uuid);
+        if (miradas.count(w.uuid)) continue;
+        if (primera) {   /* las que ya estaban al arrancar el servicio no se mueven */
+          miradas.insert(w.uuid);
+          continue;
+        }
+        if (w.appId.empty()) continue;   /* aun sin nombre: se vuelve a mirar en la vuelta siguiente */
+        miradas.insert(w.uuid);
+        const std::string app = strLower(w.appId);
+        if (conector.empty() || !(app == "gamescope" || (!appid.empty() && app == "steam_app_" + appid))) continue;
         std::string err;
         const bool ok = wm.sendToOutput(w.uuid, conector, &err);
         std::printf("[serve] lanzado desde el panel: la ventana de %s va a %s%s%s\n", w.appId.c_str(), conector.c_str(),
                     ok ? "" : " · no se pudo: ", ok ? "" : err.c_str());
         std::fflush(stdout);
       }
-      vistas.swap(ahora);
+      for (auto it = miradas.begin(); it != miradas.end();) it = estan.count(*it) ? std::next(it) : miradas.erase(it);
       primera = false;
     }
     /* desde cuando lleva cada ventana a pantalla completa (para no lanzar el 3D a un juego que aun se esta abriendo) */

@@ -12,7 +12,11 @@
 #include <ctime>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
+#include <vector>
+
+#include <signal.h>
 
 #include "util.h"
 
@@ -120,10 +124,107 @@ struct Lento {
   std::string posMango = "top-left";
 };
 
-void mirarJuego(pid_t pid, Lento &l) {
+/* (v1.26) EL JUEGO DE DENTRO DE GAMESCOPE. Rodolfo: «activar el framegen en raji no mostro los frames generados, cualquier
+   modo debe mostrarlos si se activa framegen, solo debe mostrarse el del juego si se desactiva». Raji va dentro de
+   gamescope: la ventana del 3D es la de gamescope, y todo lo de aqui se miraba en ESE proceso. Su registro lo decia:
+   «[fg] gamescope · MAKO no cargado en el juego · su perfil: generacion apagada» (el perfil de MAKO de un ejecutable
+   llamado «gamescope», que no existe), asi que el menu del cuadrito cambiaba ese perfil y el cuadrito no sabia que el
+   juego generaba. Con la ventana de gamescope se busca el juego entre sus descendientes: el de mas memoria que no sea
+   de los suyos (su Xwayland), ni del lanzador de Steam, ni de los de Wine. Se vuelve a buscar mientras el juego arranca
+   (primero pasa su lanzador) y despues se deja quieto mientras siga vivo */
+bool esGamescope(pid_t pid) {
+  std::string comm;
+  return pid > 0 && readSmallFile("/proc/" + std::to_string((long)pid) + "/comm", comm) && strTrim(comm).rfind("gamescope", 0) == 0;
+}
+pid_t juegoDentroDe(pid_t gs) {
+  struct Proc {
+    pid_t padre = 0;
+    long rss = 0;
+    std::string comm;
+  };
+  std::map<pid_t, Proc> ps;
+  DIR *d = ::opendir("/proc");
+  if (!d) return 0;
+  while (dirent *e = ::readdir(d)) {
+    if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+    std::string st;
+    if (!readSmallFile(std::string("/proc/") + e->d_name + "/stat", st)) continue;
+    const size_t a = st.find('('), b = st.rfind(')');
+    if (a == std::string::npos || b == std::string::npos || b < a) continue;
+    Proc p;
+    p.comm = st.substr(a + 1, b - a - 1);
+    /* tras el nombre: estado, padre y, veinte campos despues, las paginas en memoria (el 24 de /proc/PID/stat) */
+    char estado = 0;
+    long padre = 0, salto = 0, rss = 0;
+    const char *resto = st.c_str() + b + 1;
+    if (std::sscanf(resto, " %c %ld", &estado, &padre) != 2) continue;
+    int campo = 2;
+    for (const char *q = resto; *q; q++) {
+      if (*q != ' ') continue;
+      campo++;
+      if (campo == 24) {
+        rss = std::atol(q + 1);
+        break;
+      }
+    }
+    (void)salto;
+    p.padre = (pid_t)padre, p.rss = rss;
+    ps[(pid_t)std::atol(e->d_name)] = p;
+  }
+  ::closedir(d);
+  static const char *kNoSon[] = {"Xwayland",      "gamescope",   "wineserver",   "explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe",
+                                 "svchost.exe",   "rpcss.exe",   "xalia.exe",    "steam.exe",    "tabtip.exe",   "conhost.exe",    "start.exe",
+                                 "mako-fg-host",  "reaper",      "pv-",          "pressure-vess", "bwrap",       "steam-launch-",  "python",
+                                 "proton",        "odysseyvk",   "env",          "sh",           "bash",         "srt-",           "gameoverlayui"};
+  pid_t mejor = 0;
+  long mas = 0;
+  for (const auto &[pid, p] : ps) {
+    if (pid == gs) continue;
+    bool dentro = false;
+    pid_t q = p.padre;
+    for (int k = 0; k < 40 && q > 1; k++) {
+      if (q == gs) {
+        dentro = true;
+        break;
+      }
+      const auto it = ps.find(q);
+      if (it == ps.end()) break;
+      q = it->second.padre;
+    }
+    if (!dentro) continue;
+    bool suyo = false;
+    for (const char *n : kNoSon) {
+      const size_t ln = std::strlen(n);
+      /* los cortos (env, sh, bash), enteros; los demas, por su principio (el nombre llega cortado a 15 letras) */
+      if (ln <= 4 ? p.comm == n : p.comm.compare(0, ln, n) == 0) suyo = true;
+    }
+    if (suyo || p.rss <= mas) continue;
+    mas = p.rss, mejor = pid;
+  }
+  return mejor;
+}
+pid_t juegoDe(pid_t ventana) {
+  static pid_t deQuien = 0, juego = 0;
+  static double hallado = -1e9, mirado = -1e9;
+  if (!esGamescope(ventana)) return ventana;
+  const double t = ahora();
+  const bool vivo = juego > 0 && ::kill(juego, 0) == 0;
+  /* el primer minuto y medio se vuelve a buscar cada 6 s (el lanzador da paso al juego); despues, solo si se fue */
+  if (ventana != deQuien || !vivo || (t - hallado < 90.0 && t - mirado >= 6.0)) {
+    const pid_t nuevo = juegoDentroDe(ventana);
+    if (ventana != deQuien || !vivo) hallado = t;
+    deQuien = ventana, mirado = t;
+    if (nuevo > 0) juego = nuevo;
+    else if (!vivo) juego = 0;
+  }
+  return juego > 0 ? juego : ventana;
+}
+
+void mirarJuego(pid_t ventana, Lento &l) {
   l = Lento{};
-  l.pid = pid;
-  if (pid <= 0) return;
+  l.pid = ventana;
+  if (ventana <= 0) return;
+  const pid_t pid = juegoDe(ventana);   /* (v1.26) el de dentro de gamescope, si la ventana es de gamescope */
   const std::string base = "/proc/" + std::to_string((long)pid);
   /* sus bibliotecas: la de MangoHud y la de vkDaedalus (libvkdaedalus.so; su gancho de entrada es otra) */
   std::ifstream maps(base + "/maps");
@@ -142,6 +243,8 @@ void mirarJuego(pid_t pid, Lento &l) {
       const size_t s = a0.find_last_of("/\\");
       l.exe = s == std::string::npos ? a0 : a0.substr(s + 1);
     }
+    /* (v1.26) la ventana es de gamescope y su juego aun no ha salido: no hay ejecutable (no «gamescope») */
+    if (pid == ventana && esGamescope(ventana)) l.exe.clear();
   }
   /* su entorno: MANGOHUD_CONFIG y el fichero de MangoHud que use */
   std::string env;

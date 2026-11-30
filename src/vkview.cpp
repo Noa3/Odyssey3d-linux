@@ -5844,16 +5844,34 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         return 1.0 / ((v >= 2.0 && v <= 60.0) ? v : 6.0);
       }();
       const bool tocaMapa = now - ultimaEstim >= kIntervaloMapas * 0.97;   /* 3 % de holgura por el reloj */
-      if (!hiloRed.ocupado && tocaMapa && ((newSource && convSalto >= cadaConv) || now - ultimaEstim > 0.5) &&
-          wv.hasSource()) {
+      /* (v1.26) la copia pequeña ya no se lee aqui esperando a la tarjeta (VkWeave::readSmall, lo de «leer» en el
+         registro): se pide, la pinta la orden del cuadro siguiente y se recoge unos cuadros despues, sin esperar */
+      static bool chicoPedido = false;
+      bool chicoListo = false;
+      if (chicoPedido) {
+        const double tLee0 = glfwGetTime();
+        if (wv.tomarChico(chico)) {
+          chicoPedido = false, chicoListo = true;
+          medLeeMs += (glfwGetTime() - tLee0) * 1000.0;
+          medLeeMax = std::max(medLeeMax, (glfwGetTime() - tLee0) * 1000.0);
+          medLeeN++;
+        } else if (!wv.chicoPendiente()) {
+          chicoPedido = false;   /* se anulo (otra lectura uso su imagen): se pedira otra vez */
+        }
+      } else if (!hiloRed.ocupado && tocaMapa && ((newSource && convSalto >= cadaConv) || now - ultimaEstim > 0.5) &&
+                 wv.hasSource()) {
         convSalto = 0;
         ultimaEstim = now;
         std::string cerr;
-        const double tLee0 = glfwGetTime();
-        const bool leido = wv.readSmall(chico, &cerr);
-        medLeeMs += (glfwGetTime() - tLee0) * 1000.0;
-        medLeeMax = std::max(medLeeMax, (glfwGetTime() - tLee0) * 1000.0);
-        medLeeN++;
+        if (wv.pedirChico(&cerr)) {
+          chicoPedido = true;
+        } else if (++convFallos == 1 || convFallos % 100 == 0) {
+          std::fprintf(stderr, "[conversor] no se pudo pedir el cuadro pequeno (%d): %s\n", (int)convFallos, cerr.c_str());
+        }
+      }
+      if (chicoListo && !hiloRed.ocupado) {
+        std::string cerr;
+        const bool leido = chico.size() == (size_t)wv.converterSize() * (size_t)wv.converterSize() * 4u;
         if (leido) {
           /* el tipo de video (rama experimental): si sale dividido, se cambia como con el boton de la pastilla.
              (v1.18) Ya no se mira solo en los primeros segundos (tipovideo.h): mientras el video siga en «normal» por

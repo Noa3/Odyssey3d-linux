@@ -1314,6 +1314,17 @@ bool VkWeave::frame(std::string *err) {
   /* (v1.24) los recortes de la fuente que se pidieron (el reescalado mide con ellos): su copia, en esta misma orden */
   cuadro_++;
   if (recEstado_ == 1 && fuenteImg && fuenteImg->valid() && recorte_.valid()) grabarRecortes(cb, *fuenteImg);
+  /* (v1.26) el mapa nuevo de la red, antes de que nada lo lea; y la copia pequeña que se pidio para la siguiente pasada */
+  if (mapaPorCopiar_ && depth_.valid() && mapStage_) grabarMapa(cb), mapaPorCopiar_ = false;
+  if (chicoEstado_ == 1) {
+    std::string e;
+    if (prepararChico(fuenteImg && fuenteImg->valid() ? fuenteImg->view : black_.view, false, 0.0f, &e)) {
+      grabarPaseChico(cb);
+      chicoEstado_ = 2, chicoCuadro_ = cuadro_;
+    } else {
+      chicoEstado_ = 0;
+    }
+  }
 
   /* (v1.18) los efectos, antes que nada que lea la fuente */
   if (correrEfectos) {
@@ -1646,6 +1657,8 @@ bool VkWeave::grab(std::vector<uint8_t> &out, std::string *err, bool copiaPura) 
   VkCommandBuffer cb = ok ? dev_->beginOneTime(err) : VK_NULL_HANDLE;
   if (!cb) ok = false;
   if (ok) {
+    /* (v1.26) el mapa que aun no se copio (lo hace la orden de cada cuadro): el volcado lo quiere ya */
+    if (mapaPorCopiar_ && depth_.valid() && mapStage_) grabarMapa(cb), mapaPorCopiar_ = false;
     barrier(cb, tgt.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
     if (finoEnUso_) pasoFino(cb, wsetPre);
@@ -1761,6 +1774,7 @@ bool VkWeave::prepareConverter(int sz, std::string *err) {
   if (sz < 16) sz = 16;
   if (small_.valid() && smallW_ == sz) return true;
   waitIdle();
+  chicoEstado_ = 0;   /* (v1.26) */
   std::string e2;
   if (!dev_->createImage(sz, sz, fmt_,
                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, small_, &e2)) {
@@ -1864,13 +1878,18 @@ bool VkWeave::tomarRecortes(std::vector<uint8_t> &rgba) {
   return true;
 }
 
-bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera, float anchoEntero) {
-  if (!dev_ || !small_.valid() || !smallSet_) {
-    if (err) *err = "el conversor no está preparado";
-    return false;
-  }
-  /* leemos en la CPU: primero nos aseguramos de que la tarjeta no esté usando nada de esto */
-  waitIdle();
+/* (v1.26) LA COPIA PEQUEÑA Y EL MAPA, SIN PARAR EL DIBUJO. Rodolfo: «el framegen da stutters si esta junto al upscaling en
+   videos» (y antes, «noto pequeños stutters en el video»). Su registro del 29-nov, en tramos de 5 s a 165 Hz (un refresco
+   cada 6,06 ms): sin la generacion de cuadros, la vuelta del visor no pasaba de un refresco en el 91 al 100 % de los
+   tramos («leer» 1,6 a 2,4 ms); con ella, solo en el 0 al 40 % («leer» 2,8 a 4,0 ms, «subir» 3), con reescalado o sin el,
+   y a 6K peor. Las dos cosas que se alargan son estas dos, seis veces por segundo cada una: leer la copia pequeña para
+   la red y subir el mapa que devuelve. Las dos esperaban a la tarjeta entera (`vkDeviceWaitIdle`) y luego mandaban su
+   orden y la esperaban, en el hilo que dibuja; con la tarjeta ademas generando cuadros y reescalando, la espera crece.
+   Ahora van como los recortes del reescalado (v1.24): la copia pequeña se pinta y se copia DENTRO de la orden del cuadro
+   siguiente y se recoge unos cuadros despues (`pedirChico`, `tomarChico`), y el mapa se deja en su bufer y lo copia esa
+   misma orden antes de que nada lo lea. La red recibe el cuadro unos 4 refrescos mas tarde (24 ms a 165 Hz). La lectura
+   de siempre (`readSmall`) queda para lo que la pide suelta (el tipo de video), y anula la pedida si la habia */
+bool VkWeave::prepararChico(VkImageView srcView, bool entera, float anchoEntero, std::string *err) {
   /* los mismos parametros del pase grande, pero con la ventana de la copia, la trama apagada y el
      conversor apagado: asi la copia sale limpia y con la misma orientacion que la fuente */
   {
@@ -1898,16 +1917,12 @@ bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool enter
     memcpy(q, ub, kUboBytes);
     vkUnmapMemory(dev_->device(), smallUboMem_);
   }
-  /* la foto que le toca a la red es la misma que se va a dibujar: puede ser un cuadro que todavia
-     no paso por frame() (next_) o el ultimo que si paso (keep_) */
-  const VkImg *fuente = next_.valid() ? &next_ : (!keep_.empty() ? &keep_.back().img : &black_);
-  const VkImageView srcView = fuente->view;
   /* escribimos el juego completo de enlaces, no solo la imagen: las correcciones y el mapa de
      profundidad cambian con el tiempo y un enlace sin escribir deja leer basura en los parametros */
   writeWeaveSet(smallSet_, srcView, smallUbo_);
-  const VkDeviceSize pxBytes = (VkDeviceSize)smallW_ * (VkDeviceSize)smallH_ * 4u;
-  VkCommandBuffer cb = dev_->beginOneTime(err);
-  if (!cb) return false;
+  return true;
+}
+void VkWeave::grabarPaseChico(VkCommandBuffer cb) {
   barrier(cb, small_.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
           VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
   VkRenderingAttachmentInfo att{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -1935,8 +1950,9 @@ bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool enter
   cp.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   cp.imageExtent = {(uint32_t)smallW_, (uint32_t)smallH_, 1};
   vkCmdCopyImageToBuffer(cb, small_.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, smallStage_, 1, &cp);
-  if (!dev_->endOneTime(cb, err)) return false;
-
+}
+bool VkWeave::leerChico(std::vector<uint8_t> &rgba, std::string *err) {
+  const VkDeviceSize pxBytes = (VkDeviceSize)smallW_ * (VkDeviceSize)smallH_ * 4u;
   void *p = nullptr;
   if (vkMapMemory(dev_->device(), smallStageMem_, 0, pxBytes, 0, &p) != VK_SUCCESS) {
     if (err) *err = "no se pudo leer la copia pequena";
@@ -1960,13 +1976,56 @@ bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool enter
   vkUnmapMemory(dev_->device(), smallStageMem_);
   return true;
 }
+bool VkWeave::pedirChico(std::string *err) {
+  if (!dev_ || !small_.valid() || !smallSet_) {
+    if (err) *err = "el conversor no está preparado";
+    return false;
+  }
+  if (chicoEstado_ == 0) chicoEstado_ = 1;
+  return true;
+}
+bool VkWeave::tomarChico(std::vector<uint8_t> &rgba) {
+  /* grabada en el cuadro chicoCuadro_: su orden ya paso cuando su hueco ha vuelto a usarse (frame() espera a su valla) */
+  if (chicoEstado_ != 2 || cuadro_ < chicoCuadro_ + slots_.size() + 1) return false;
+  chicoEstado_ = 0;
+  std::string e;
+  return leerChico(rgba, &e);
+}
+void VkWeave::grabarMapa(VkCommandBuffer cb) {
+  barrier(cb, depth_.img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
+          VK_ACCESS_TRANSFER_WRITE_BIT);
+  VkBufferImageCopy reg{};
+  reg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  reg.imageExtent = {(uint32_t)depthW_, (uint32_t)depthH_, 1};
+  vkCmdCopyBufferToImage(cb, mapStage_, depth_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &reg);
+  barrier(cb, depth_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+          VK_ACCESS_SHADER_READ_BIT);
+}
+
+bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera, float anchoEntero) {
+  if (!dev_ || !small_.valid() || !smallSet_) {
+    if (err) *err = "el conversor no está preparado";
+    return false;
+  }
+  chicoEstado_ = 0;   /* (v1.26) la pedida sin esperar, si la habia, se anula: esta usa su misma imagen y su mismo bufer */
+  /* leemos en la CPU: primero nos aseguramos de que la tarjeta no esté usando nada de esto */
+  waitIdle();
+  /* la foto que le toca a la red es la misma que se va a dibujar: puede ser un cuadro que todavia
+     no paso por frame() (next_) o el ultimo que si paso (keep_) */
+  const VkImg *fuente = next_.valid() ? &next_ : (!keep_.empty() ? &keep_.back().img : &black_);
+  if (!prepararChico(fuente->view, entera, anchoEntero, err)) return false;
+  VkCommandBuffer cb = dev_->beginOneTime(err);
+  if (!cb) return false;
+  grabarPaseChico(cb);
+  if (!dev_->endOneTime(cb, err)) return false;
+  return leerChico(rgba, err);
+}
 
 bool VkWeave::setDepthMap(const uint8_t *g, int w, int h, std::string *err) {
   if (!dev_ || !g || w <= 0 || h <= 0) {
     if (err) *err = "mapa de profundidad vacio";
     return false;
   }
-  waitIdle();   /* el mapa anterior puede estar en manos de un cuadro en vuelo */
   const VkDeviceSize n = (VkDeviceSize)w * (VkDeviceSize)h;
   const VkDeviceSize nrg = n * 2;
 
@@ -2003,7 +2062,6 @@ bool VkWeave::setDepthMapRG(const uint8_t *rg, int w, int h, std::string *err) {
     if (err) *err = "mapa de profundidad vacio";
     return false;
   }
-  waitIdle();   /* el mapa anterior puede estar en manos de un cuadro en vuelo */
   return subirMapaRG(rg, w, h, err);
 }
 
@@ -2012,7 +2070,6 @@ bool VkWeave::setDepthMapGuia(const uint8_t *rgba, int w, int h, std::string *er
     if (err) *err = "mapa de profundidad vacio";
     return false;
   }
-  waitIdle();   /* el mapa anterior puede estar en manos de un cuadro en vuelo */
   return subirMapaRG(rgba, w, h, err, 4);
 }
 
@@ -2021,6 +2078,8 @@ bool VkWeave::subirMapaRG(const uint8_t *rg, int w, int h, std::string *err, int
   mapaGen_++;
   if (!depth_.valid() || depthW_ != w || depthH_ != h || depthCanales_ != canales) {
     /* la primera vez, o si cambia el tamano del modelo: imagen nueva y buffer de paso a su medida */
+    waitIdle();   /* (v1.26) solo aqui: la imagen anterior puede estar en manos de un cuadro en vuelo */
+    mapaPorCopiar_ = false;
     if (mapStage_) {
       vkDestroyBuffer(dev_->device(), mapStage_, nullptr);
       vkFreeMemory(dev_->device(), mapStageMem_, nullptr);
@@ -2045,17 +2104,8 @@ bool VkWeave::subirMapaRG(const uint8_t *rg, int w, int h, std::string *err, int
     }
     memcpy(p, rg, (size_t)nrg);
     vkUnmapMemory(dev_->device(), mapStageMem_);
-    VkCommandBuffer cb = dev_->beginOneTime(err);
-    if (!cb) return false;
-    barrier(cb, depth_.img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
-            VK_ACCESS_TRANSFER_WRITE_BIT);
-    VkBufferImageCopy reg{};
-    reg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    reg.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
-    vkCmdCopyBufferToImage(cb, mapStage_, depth_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &reg);
-    barrier(cb, depth_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
-            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
-    if (!dev_->endOneTime(cb, err)) return false;
+    /* (v1.26) y su copia a la imagen va en la orden del cuadro siguiente (grabarMapa), sin esperar a la tarjeta aqui */
+    mapaPorCopiar_ = true;
   }
   depthUsable_ = true;
   return true;
