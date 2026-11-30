@@ -2614,6 +2614,9 @@ void Hud::dibujaPanel(int vw, int vh) {
     px = std::floor(((float)vw - pw) * 0.5f), py = std::floor(((float)vh - ph) * 0.5f);
   }
   panelCaja_ = {px, py, pw, ph};
+  /* (v1.28) la barrita de la derecha: si no hay lista que correr, no existe */
+  panelScrollCaja_ = panelScrollPulgar_ = {-10.0f, -10.0f, 0.0f, 0.0f};
+  panelScrollTope_ = 0.0f;
   bool hfij = false, ha = false;
   const bool hi = false;
   std::string rotuloActualizar;
@@ -3728,11 +3731,19 @@ void Hud::dibujaPanel(int vw, int vh) {
       if (ayudaRaton.empty()) ayudaRaton = it.ayuda;
       break;
     }
-  /* la barrita de la derecha, solo si hay mas lista que caja */
+  /* la barrita de la derecha, solo si hay mas lista que caja. (v1.28) El pulgar va donde esta la
+     lista de verdad (`st_.corrida`), no donde va la animacion: agarrado con el raton tiene que
+     seguir al cursor, no quedarse atras. La zona de agarre es mas ancha que el pulgar para que
+     sea facil cogerlo, y el clic en la pista lleva la lista alli */
   if (tope > 0.0f) {
     const float largo = std::max(30.0f, panelCuerpo_.h * panelCuerpo_.h / contenidoAlto_);
-    const float sy = panelCuerpo_.y + (panelCuerpo_.h - largo) * (std::max(0.0f, std::min(tope, corr)) / tope);
-    mask9({panelCuerpo_.x + panelCuerpo_.w - 7.0f, sy, 4.0f, largo}, 0, 2.0f, 1.0f, 1.0f, 1.0f, 0.28f);
+    const float der = panelCuerpo_.x + panelCuerpo_.w;
+    const float corrV = std::max(0.0f, std::min(tope, st_.corrida));
+    const float sy = panelCuerpo_.y + (panelCuerpo_.h - largo) * (corrV / tope);
+    panelScrollPulgar_ = {der - 9.0f, sy, 6.0f, largo};
+    panelScrollCaja_ = {der - 16.0f, panelCuerpo_.y, 16.0f, panelCuerpo_.h};
+    panelScrollTope_ = tope;
+    mask9(panelScrollPulgar_, 0, 3.0f, 1.0f, 1.0f, 1.0f, 0.30f);
   }
   /* el pie */
   solid(pieCaja.x + 20.0f, pieCaja.y + 2.0f, pieCaja.w - 40.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.08f);
@@ -4082,6 +4093,29 @@ void Hud::arrastraRaya(float mxa) {
   st_.vistaRaya[clase] = std::max(0.04f, std::min(0.96f, (mxa / sc_ - rayaIzq_) / (rayaDer_ - rayaIzq_)));
 }
 
+/* (v1.28) la barrita de la derecha del panel. `agarre` es lo que hay entre el clic y el principio
+   del pulgar: asi, al cogerlo por donde sea, el pulgar no salta bajo el raton. Un clic en la pista
+   (fuera del pulgar) lo centra alli. */
+float Hud::agarreScroll(float mya) const {
+  if (panelScrollTope_ <= 0.0f || panelScrollPulgar_.h <= 0.0f) return 0.0f;
+  const float my = mya / sc_;
+  if (my >= panelScrollPulgar_.y && my <= panelScrollPulgar_.y + panelScrollPulgar_.h)
+    return my - panelScrollPulgar_.y;
+  return panelScrollPulgar_.h * 0.5f;
+}
+
+void Hud::arrastraScroll(float mya, float agarre) {
+  if (panelScrollTope_ <= 0.0f || panelScrollPulgar_.h <= 0.0f) return;
+  const float viaje = panelCuerpo_.h - panelScrollPulgar_.h;
+  if (viaje <= 0.0f) {
+    st_.corrida = 0.0f;
+    return;
+  }
+  const float y = mya / sc_ - agarre - panelCuerpo_.y;
+  const float t = std::max(0.0f, std::min(1.0f, y / viaje));
+  st_.corrida = t * panelScrollTope_;
+}
+
 bool Hud::panelBounds(float *x, float *y, float *w, float *h) const {
   if (!st_.panel || panelCaja_.w <= 0.0f) return false;
   if (x) *x = panelCaja_.x * sc_;
@@ -4177,6 +4211,9 @@ Hud::Hit Hud::hitDetalle(float mxa, float mya, int *item, int *sub, float *frac)
   if (!st_.marco && my < panelCaja_.y + 106.0f) return HitPanelTitulo;
   if (st_.marco && st_.marcoVentana && my < panelCaja_.y + 56.0f) return HitPanelTitulo;   /* (v1.16) la ventana, por su barra */
   if (!panelCuerpo_.inside(mx, my)) return HitPanel;
+  /* (v1.28) la barrita de la derecha, por delante de las filas: su zona de agarre es mas ancha
+     que el pulgar y pisa un poco el borde de la fila, pero ahi no hay ningun boton */
+  if (panelScrollCaja_.w > 0.0f && panelScrollCaja_.inside(mx, my)) return HitPanelScroll;
   for (size_t i = 0; i < zonas_.size() && i < st_.items.size(); i++) {
     const ZonaItem &z = zonas_[i];
     if (z.caja.w <= 0.0f || !z.caja.inside(mx, my)) continue;

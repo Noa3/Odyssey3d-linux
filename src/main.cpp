@@ -4301,6 +4301,22 @@ static int cmdHudSelfTest(int argc, char **argv) {
       std::printf("  clic %.0f,%.0f: golpe %d · fila %d (%s) · sub %d\n", cx, cy, h, item, rot.c_str(), sub);
     }
   }
+  /* (v1.28) ODYSSEYVK_HUD_ARRASTRA=x,y,y2: coge la barrita de la derecha en x,y y la lleva a y2, como
+     el arrastre con el raton; dice cuanto corre la lista. Sin compositor, para probar la cuenta */
+  if (const char *ar = std::getenv("ODYSSEYVK_HUD_ARRASTRA")) {
+    float ax = -1.0f, ay = -1.0f, by = -1.0f;
+    if (std::sscanf(ar, "%f,%f,%f", &ax, &ay, &by) == 3) {
+      int item = -1, sub = 0;
+      float frac = 0.0f;
+      const Hud::Hit h = hud.hitDetalle(ax, ay, &item, &sub, &frac);
+      std::printf("  arrastra %.0f,%.0f -> %.0f: golpe %d", ax, ay, by, (int)h);
+      if (h == Hud::HitPanelScroll) {
+        hud.arrastraScroll(by, hud.agarreScroll(ay));
+        std::printf(" · la lista queda en %.0f puntos", (double)hud.state().corrida);
+      }
+      std::printf("\n");
+    }
+  }
   std::printf("[interfaz] ventana %dx%d · atlas %dx%d · texto %s · %d vertices\n", W, H, hud.atlasW(), hud.atlasH(),
               hud.hasText() ? "si" : "no", hud.vertexCount());
   /* ODYSSEYVK_HUD_PNG=ruta deja la interfaz pintada en un archivo (fondo transparente), con el mismo

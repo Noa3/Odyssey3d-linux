@@ -365,6 +365,10 @@ struct Overlay::Impl {
   /* cambiar el tamano del panel con su esquina (rama experimental): el tamano del que se partio, en
      puntos del lienzo, y donde se agarro; y la flecha de la esquina puesta o no */
   bool redimensionando = false, cursorEsquina = false;
+  /* (v1.28) la barrita de la derecha del panel: agarrada con el boton izquierdo, donde se agarro
+     dentro del pulgar y si el puntero esta encima (para el cursor de arriba/abajo) */
+  bool arrastrandoScroll = false, cursorBarra = false;
+  float scrollAgarre = 0.0f;
   float agarreAncho = 0.0f, agarreAlto = 0.0f;
   uint32_t serialPuntero = 0;
   bool esperaMov = false;
@@ -1479,6 +1483,12 @@ struct Overlay::Impl {
       sucio = true;
       return;
     }
+    /* (v1.28) arrastrando la barrita de la derecha: la lista sigue al pulgar */
+    if (arrastrandoScroll) {
+      hud.arrastraScroll((float)ratonY, scrollAgarre);
+      sucio = true;
+      return;
+    }
     const int arrastrando = hud.state().arrastrando;
     if (arrastrando >= 0) {
       const float f = hud.fracDeslizador(arrastrando, (float)ratonX);
@@ -1508,6 +1518,10 @@ struct Overlay::Impl {
         golpes.push_back({(int)Hud::HitPanelRaya, -1, 0, 0.0f, true});
         sucio = true;
       }
+      if (arrastrandoScroll) {   /* (v1.28) se suelta la barrita: el panel ya tiene la lista corrida */
+        arrastrandoScroll = false;
+        sucio = true;
+      }
       /* (v1.18) se suelta un efecto que se arrastraba: su fila y el puesto donde cae (el sub 200 + el puesto) */
       if (int &mf = hud.state().moviendoFila; mf >= 0) {
         const int k = hud.destinoFila();
@@ -1529,6 +1543,13 @@ struct Overlay::Impl {
     if (h == Hud::HitPanelRaya) {   /* (v1.23) se coge la raya de la vista previa */
       hud.state().arrastrandoRaya = true;
       hud.arrastraRaya((float)ratonX);
+      sucio = true;
+      return;
+    }
+    if (h == Hud::HitPanelScroll) {   /* (v1.28) se coge la barrita de la derecha */
+      arrastrandoScroll = true;
+      scrollAgarre = hud.agarreScroll((float)ratonY);
+      hud.arrastraScroll((float)ratonY, scrollAgarre);
       sucio = true;
       return;
     }
@@ -1584,10 +1605,14 @@ struct Overlay::Impl {
     s->hud.setMouse((float)s->ratonX, (float)s->ratonY);
     s->supX = wl_fixed_to_double(sx), s->supY = wl_fixed_to_double(sy);
     if (s->hud.state().panel) {
-      const bool esquina = s->redimensionando || s->hud.hit((float)s->ratonX, (float)s->ratonY) == Hud::HitPanelRedimensionar;
-      if (esquina != s->cursorEsquina) {
+      const Hud::Hit h = s->hud.hit((float)s->ratonX, (float)s->ratonY);
+      const bool esquina = s->redimensionando || h == Hud::HitPanelRedimensionar;
+      /* (v1.28) la barrita de la derecha: cursor de arriba/abajo, tambien mientras se arrastra */
+      const bool barra = !esquina && (s->arrastrandoScroll || h == Hud::HitPanelScroll);
+      if (esquina != s->cursorEsquina || barra != s->cursorBarra) {
         s->cursorEsquina = esquina;
-        s->ponCursor(s->serialPuntero, esquina ? "se-resize" : nullptr);
+        s->cursorBarra = barra;
+        s->ponCursor(s->serialPuntero, esquina ? "se-resize" : barra ? "ns-resize" : nullptr);
       }
       s->panelMovimiento();
       return;

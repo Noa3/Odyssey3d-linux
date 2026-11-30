@@ -462,6 +462,7 @@ public:
     HitPanelFijar,        /* el pin junto al nombre: fijar el panel encima (rama experimental) */
     HitPanelPinPestana,   /* (v1.18) el pin de una pestana: `sub` = cual. Esa se abre de entrada */
     HitPanelRaya,         /* (v1.23) la raya de una vista previa: se arrastra */
+    HitPanelScroll,       /* (v1.28) la barrita de la derecha: se arrastra con el boton izquierdo */
     HitPanelError,        /* (v1.18) el boton de abajo a la izquierda del marco: informar de un error (informe.h) */
     HitPanelPantalla,     /* (v1.18) una pantalla de la barra de arriba: `sub` = cual (State::pantallas) */
     HitPanelPuerto3D,     /* (v1.18) «Portar el 3D de este monitor», junto al de informar de un error */
@@ -551,6 +552,10 @@ public:
   /* (v1.25) la orilla derecha de la columna del panel con una vista previa puesta, en partes del lienzo */
   float vistaOrilla() const { return lienzoW_ > 0.0f ? rayaIzq_ / lienzoW_ : 0.0f; }
   void arrastraRaya(float mxa);
+  /* (v1.28) la barrita de la derecha del panel: cuanto hay que descontar al agarrarla (la distancia
+     entre el clic y el principio del pulgar) y llevar la lista a la altura del raton */
+  float agarreScroll(float mya) const;
+  void arrastraScroll(float mya, float agarre);
   bool flotanteBounds(float *x, float *y, float *w, float *h) const {
     return st_.panel ? panelBounds(x, y, w, h) : askBounds(x, y, w, h);
   }
@@ -791,6 +796,10 @@ private:
     float yCentro = 0.0f;     /* (v1.18) la mitad de su alto en la pantalla, aunque este fuera de la vista */
   };
   Rect panelCaja_, panelActualizar_, panelCerrar_, panelCuerpo_, panelIdioma_, panelFijar_;
+  /* (v1.28) la barrita de la derecha: la zona que se agarra (mas ancha que el pulgar, para no
+     pelearse con el raton), el pulgar y lo que puede correr la lista */
+  Rect panelScrollCaja_{-10.0f, -10.0f, 0.0f, 0.0f}, panelScrollPulgar_{-10.0f, -10.0f, 0.0f, 0.0f};
+  float panelScrollTope_ = 0.0f;
   std::vector<Rect> panelPinPestana_;   /* (v1.18) el pin de cada pestana (solo el de la de entrada y el de la que tiene el raton) */
   int pinPestanaHov_ = -1;
   Rect panelError_{-10.0f, -10.0f, 0.0f, 0.0f};   /* (v1.18) «Informar de un error», abajo a la izquierda del marco */
