@@ -30,6 +30,11 @@ Lo que tienes:
 
 - **Las órdenes de la terminal, en inglés**: `odysseyvk update`, `rollback`, `uninstall`, `settings`… Las de antes
   (`actualizar`, `volver`, `desinstalar`) siguen valiendo.
+- **El reescalado de los vídeos llega a más**: reconoce el 144p, reescala todo lo que llegue a menos resolución que la
+  pantalla (también un 1440p en 4K) y admite 6K y 8K de resolución final. Su resolución final se elige también en el
+  menú del cuadrito de los FPS.
+- **La raya de las vistas previas se arrastra**, en la de efectos, la de profundidad y la del reescalado.
+- **Un clic en el vídeo o en el juego oculta la pastilla.**
 
 ### Lo nuevo de la 1.22
 

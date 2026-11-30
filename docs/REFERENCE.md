@@ -29,6 +29,10 @@ What you get:
 
 - **Terminal commands in English**: `odysseyvk update`, `rollback`, `uninstall`, `settings`… The old ones
   (`actualizar`, `volver`, `desinstalar`) still work.
+- **Video upscaling goes further**: it recognises 144p, upscales everything that arrives below the screen's resolution
+  (1440p on 4K too) and accepts 6K and 8K as the final resolution, which can also be picked in the FPS box menu.
+- **The divider of the previews can be dragged**, in the effects, depth and upscaling previews.
+- **A click on the video or the game hides the pill.**
 
 ### New in 1.22
 
