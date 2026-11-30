@@ -26,7 +26,12 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.19
+## Lo nuevo de la 1.20
+
+- **Las carátulas de Juegos**: la de un juego puesto en 3D crece un poco más al pasar el ratón; las de los juegos en
+  2D se quedan quietas.
+
+### Lo nuevo de la 1.19
 
 - **Los vídeos se reescalan solos.** El reproductor estira el vídeo hasta la pantalla; el visor mide en la imagen a qué
   resolución va de verdad, recupera sus puntos y lo vuelve a subir con FSR 1 (por shader, en la tarjeta). Va encendido

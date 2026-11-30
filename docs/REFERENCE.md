@@ -25,7 +25,11 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.19
+## New in 1.20
+
+- **Game covers**: the cover of a game set to 3D grows a bit more on hover; covers of games set to 2D stay still.
+
+### New in 1.19
 
 - **Videos are upscaled automatically.** The player stretches the video to the screen; the viewer measures from the
   picture what resolution it really is, recovers its pixels and upscales it again with FSR 1 (a shader, on the GPU).

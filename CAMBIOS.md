@@ -18,6 +18,12 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   - **Efectos**: en los vídeos (con los suyos), perfiles, quitar una fuente bajada, vista de profundidad;
   - **«Movie Mode»** a paso fijo y a 119,88 Hz; el monitor de FPS de los vídeos; la red FP32 de fábrica.
 
+## Versión 1.20: las carátulas de Juegos (v1.20)
+
+- Rodolfo, con las carátulas ya en GitHub y la versión todavía en 1.19 (su panel diría «al día»): «sube el numero». Con
+  1.20 sale la tarjeta de actualización. Lo que trae sobre la 1.19: las carátulas de Juegos crecen más al pasar el ratón
+  y solo se animan las de los juegos puestos en 3D (su entrada, abajo).
+
 ## Las carátulas de Juegos: crecen más al pasar el ratón, y solo se animan las de los juegos en 3D (v1.19)
 
 - Rodolfo: «haz un poco mas grandes las portadas de juego en la animacion, y que solo esten animados los juegos marcados
