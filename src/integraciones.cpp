@@ -427,8 +427,18 @@ Ajustes efectivo(const Estado &e, const std::string &appid) {
   Ajustes a = deFabrica();
   for (const auto &[k, v] : e.todos) a[k] = v;
   if (!appid.empty())
-    if (const auto it = e.juegos.find(appid); it != e.juegos.end())
+    if (const auto it = e.juegos.find(appid); it != e.juegos.end()) {
       for (const auto &[k, v] : it->second.propios) a[k] = v;
+      /* (v1.25) «Reescalar con: Nada» (o MAKO) en un juego, con gamescope puesto en «todos» por su reescalado: el juego
+         solo decia `reescalado = 0` y seguia heredando gamescope, asi que se abria dentro de gamescope a la resolucion
+         de renderizado y estirado sin filtro (VISTO el 29-nov en lo pendiente de escribir: Cyberpunk, «lo suyo:
+         reescalado=0», salia con `gamescope -w 2048 -h 1536 -W 3840 -H 2160 -S stretch`). El juego que quita el
+         reescalado y no dice nada de gamescope va sin el; para tenerlo sin reescalar se pone su interruptor en el
+         juego (fijar() lo apunta aunque coincida con el de todos) */
+      const auto &pr = it->second.propios;
+      const auto r = pr.find("reescalado");
+      if (r != pr.end() && r->second == "0" && !pr.count("gamescope")) a["gamescope"] = "0";
+    }
   /* (v1.18) Rodolfo: «los juegos con dlss que tienen anticheat deberían usar una alternativa para la profundidad y que no
      se detecte». En un juego con anticheat nuestra capa no entra, este como este su interruptor (el de todos o el suyo):
      su linea sale sin ODYSSEYVK=1 (ni ODYSSEYVK_CONTAR_MAKO=1, que sale de ella) y la profundidad la pone la red, por
@@ -438,6 +448,22 @@ Ajustes efectivo(const Estado &e, const std::string &appid) {
 }
 
 std::string sinCapa(const std::string &appid) { return appid.empty() ? std::string() : anticheat::deJuego(appid); }
+
+/* (v1.25) ver integraciones.h y linea() */
+bool makoGenera(const Estado &e, const std::string &appid) {
+  if (appid.empty() || !mako::instalado()) return false;
+  const std::string exe = mako::exeDeJuego(appid, exeDe(e, appid));
+  if (exe.empty()) return false;
+  const mako::Perfil p = mako::leer(exe);
+  return p.existe && p.puesta;
+}
+Ajustes paraLinea(const Estado &e, const std::string &appid) {
+  Ajustes a = efectivo(e, appid);
+  if (!mako::instalado()) a["mako"] = "0";
+  else if (a["gamescope"] != "1") a["mako"] = "1";
+  else a["mako"] = makoGenera(e, appid) ? "1" : "0";
+  return a;
+}
 
 void fijar(Estado &e, const std::string &appid, const std::string &clave, const std::string &valor) {
   auto pon = [&](const std::string &k, const std::string &v) {
@@ -451,6 +477,11 @@ void fijar(Estado &e, const std::string &appid, const std::string &clave, const 
     else j.propios[k] = v;
   };
   pon(clave, valor);
+  /* (v1.25) gamescope puesto a mano en un juego que no reescala: se apunta aunque coincida con el de todos (ver efectivo()) */
+  if (clave == "gamescope" && valor == "1" && !appid.empty()) {
+    Juego &j = e.juegos[appid];
+    if (const auto r = j.propios.find("reescalado"); r != j.propios.end() && r->second == "0") j.propios["gamescope"] = "1";
+  }
   if (valor == "1")
     if (const char *otra = excluyente(clave); otra[0]) pon(otra, "0");   /* uno u otro */
   if (clave == "reescalado" && valor == "1") pon("gamescope", "1");
@@ -488,11 +519,24 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
          el juego tiene que ir por Wayland.
      Lo que «Otros parametros» ya diga de esas variables, manda */
   const bool hdrGs = gs && si("hdr_gamescope");
-  bool ataMako = false;
-  {
-    std::string w, h, w2, h2;
-    ataMako = gs && makoEscala && !si("reescalado") && medida(val("salida"), w, h) && medida(val("render"), w2, h2);
-  }
+  /* (v1.25) GAMESCOPE Y MAKO. Rodolfo, con Raji y Harold Halibut en blanco dentro de gamescope: «si algo se abre con
+     gamescope debes desactivar el enable mako en ese juego», «el parametro, de hecho escondelo», «el toggle debe depender
+     del que incluye gamescope o sin escalar» (el selector «Reescalar con»: Nada, Gamescope, MAKO), «cualquier cosa que
+     tenga conflictos entre si debe desactivar a la otra, y viceversa» y, al final, «con gamescope solo sirve el framegen
+     de mako creo, pero no el upscale».
+     Su registro (22:03, Raji; la linea de Steam era la de antes, sin DISABLE_GAMESCOPE_WSI=1, con la marca de «pendiente»
+     desde las 17:55): dentro de gamescope 3.17.0, con su capa WSI, MAKO 5.0.0 y Neural Forge, el juego creaba y destruia
+     su cadena de intercambio cada 70 ms («[Gamescope WSI] Created swapchain», «MAKO Renderer: upstream presentation fence
+     observed», «Destroying swapchain») sin presentar: la ventana de gamescope dio 3 cuadros en 4 s y ninguno mas. Y Raji
+     tenia la generacion de cuadros apagada: MAKO estaba ahi sin hacer falta.
+     Lo que queda:
+       - ENABLE_MAKO no lo decide ya su interruptor (el panel no lo ensena): lo decide `paraLinea`. Sin gamescope va
+         puesto; con gamescope, solo en el juego que tiene encendida su generacion de cuadros (que ahi si sirve);
+       - el reescalado de MAKO nunca va con gamescope: se acabo gamescope a la resolucion de salida con MAKO subiendo
+         dentro (ODYSSEYVK_RENDER). Elegir uno en el panel quita el otro, en los dos sentidos;
+       - y `odysseyvk juego` lo aplica tambien al lanzar, que las lineas solo se escriben con Steam cerrado */
+  const bool ataMako = false;
+  (void)makoEscala;
   if (gs) {
     partes.push_back("gamescope");
     std::string w, h;
@@ -583,7 +627,9 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
   if (!val("otros").empty()) vars.push_back(val("otros"));
   std::vector<std::string> delante;
   /* (v1.18) con Neural Forge, la envoltura que lo apaga y vuelve a abrir el juego si se cae con el (odysseyvk juego) */
-  if (si("neural_forge")) delante.push_back("odysseyvk juego");
+  /* (v1.25) y con MAKO instalado: ahi se pone o se quita ENABLE_MAKO al lanzar (la generacion de cuadros se enciende y se
+     apaga en su menu, y esta linea solo se escribe con Steam cerrado) */
+  if (si("neural_forge") || mako::instalado()) delante.push_back("odysseyvk juego");
   if (si("vkdaedalus_run")) delante.push_back("vkdaedalus-run");
   if (!val("comando").empty()) delante.push_back(val("comando"));
   const std::string opc = val("opciones");
@@ -1322,7 +1368,7 @@ std::map<std::string, std::string> porEscribir(const Estado &e, const std::vecto
     if (const auto it = e.juegos.find(id); it != e.juegos.end() && it->second.propia) continue;
     const auto s = steam.find(id);
     const std::string cur = s == steam.end() ? std::string() : s->second;
-    const std::string quiero = linea(efectivo(e, id), exeDe(e, id), gpuDe(e, id), makoEscalaDe(e, id));
+    const std::string quiero = linea(paraLinea(e, id), exeDe(e, id), gpuDe(e, id), makoEscalaDe(e, id));   /* (v1.25) */
     Leida l;
     if (!leerLinea(cur, l)) {
       /* una que no se sabe leer solo se pisa si ya se vio y se pidio llevarla (`comoTodos`, «Usar la de OdysseyVK») */

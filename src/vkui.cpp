@@ -303,6 +303,8 @@ bool Hud::buildAtlas(std::string *err) {
     static const float kDerecha[][2] = {{22, 8}, {46, 32}, {22, 56}, {14, 48}, {30, 32}, {14, 16}};
     cupo = poligono(kRayo, 7, &icoRayo_) && cupo;
     cupo = poligono(kBajar, 6, &icoBajar_) && cupo;
+    static const float kSubir[][2] = {{8, 42}, {16, 50}, {32, 34}, {48, 50}, {56, 42}, {32, 18}};   /* (v1.25) la de bajar, del reves */
+    cupo = poligono(kSubir, 6, &icoSubir_) && cupo;
     cupo = poligono(kDerecha, 6, &icoDerecha_) && cupo;
     /* el pin del panel: cabeza, collar y aguja */
     static const float kPin[][2] = {{22, 6}, {42, 6}, {42, 30}, {50, 30}, {50, 37}, {35, 37}, {32, 60}, {29, 37}, {14, 37}, {14, 30}, {22, 30}};
@@ -1159,6 +1161,9 @@ void Hud::dibujaPastilla2D(int vw, const float accent[3], const float ink[4], co
 void Hud::flechaDelCuadroFps(bool orilla, const float ink[4]) {
   Rect &c = cuadroFps_;
   if (c.w <= 0.0f) return;
+  /* (v1.25) con el menu abierto la lengueta no va aqui: baja al pie del menu y apunta hacia arriba (Rodolfo: «que la
+     flechita se mueva hacia arriba y hacia abajo dependiendo del submenu»); la pinta dibujaMenuFg, que sabe lo que mide */
+  if (st_.menuFg) return;
   const float tw = 30.0f, th = 14.0f, der = c.x + c.w - (orilla ? 8.0f : 0.0f);
   const Rect leng{der - tw - 8.0f, c.y + c.h - 3.0f, tw, th};
   const bool hov = c.inside(mx_, my_) || leng.inside(mx_, my_) || st_.menuFg;
@@ -1442,7 +1447,7 @@ void Hud::dibujaDepuraHaz(int vw, int vh, const float ink[4], const float dim[4]
 void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float dim[4]) {
   for (auto &fila : fgOpc_)
     for (Rect &r : fila) r = {-10.0f, -10.0f, 0.0f, 0.0f};
-  menuFg_ = {-10.0f, -10.0f, 0.0f, 0.0f};
+  menuFg_ = fgLengua_ = {-10.0f, -10.0f, 0.0f, 0.0f};
   if (!st_.menuFg || cuadroFps_.w <= 0.0f) return;
   const State::Fg &g = st_.fg;
   /* (v1.18) sobre un video: la generacion de los videos, que es del visor y no de MAKO */
@@ -1494,7 +1499,7 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     else if (!g.generador && !g.lsfg) pie = idioma::tr("MAKO no tiene con qué generar: instala MAKO FG con el botón (no pide root) o pon Lossless Scaling en Steam.");
     else if (g.modelo == 1 && !g.generador) pie = idioma::tr("MAKO FG no está instalado: instálalo con el botón (no pide root); mientras, LSFG ya genera.");
     else if (g.modelo == 0 && !g.lsfg) pie = idioma::tr("Lossless Scaling no está en Steam: elige MAKO FG.");
-    else if (!g.enJuego) pie = idioma::tr("MAKO no está cargado en este juego: pon ENABLE_MAKO=1 en Integraciones. Lo que elijas se guarda para cuando lo esté.");
+    else if (!g.enJuego) pie = idioma::tr("MAKO no está cargado en este juego: hay que volver a abrirlo (con gamescope solo entra con la generación encendida). Lo que elijas se guarda para cuando lo esté.");
     else if (g.modelo == 1 && !g.generadorJuego)
       pie = idioma::tr("MAKO FG está instalado, pero este juego se abrió sin él: vale al volver a abrirlo (Integraciones se lo da con Steam cerrado).");
     else pie = idioma::tr("Elige el multiplicador: el flujo y el modo rendimiento los prueba el visor solo, buscando la mayor calidad que no cueste cuadros, y quedan en el perfil de MAKO de este juego. Un clic en el multiplicador ya elegido los vuelve a probar.");
@@ -1507,6 +1512,13 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
   const float der = std::min(cuadroFps_.x + cuadroFps_.w, (float)W_ / sc_ - 8.0f);
   const float mx0 = std::max(8.0f, der - mw), my0 = cuadroFps_.y + cuadroFps_.h + 6.0f;
   menuFg_ = {mx0, my0, mw, alto};
+  {   /* (v1.25) la lengueta de la flechita, al pie del submenu que haya abierto (cada uno mide lo suyo) y hacia arriba */
+    const float tw = 30.0f, th = 14.0f;
+    fgLengua_ = {mx0 + mw - tw - 8.0f, my0 + alto - 3.0f, tw, th};
+    const bool hov = fgLengua_.inside(mx_, my_);
+    mask9(fgLengua_, 1, 6.0f, Hud::canal(pal_.tarjeta, 0), Hud::canal(pal_.tarjeta, 1), Hud::canal(pal_.tarjeta, 2), 0.97f);
+    icono({fgLengua_.x + (tw - 11.0f) * 0.5f, fgLengua_.y + 2.0f, 11.0f, 11.0f}, icoSubir_, ink[0], ink[1], ink[2], hov ? 1.0f : 0.75f);
+  }
   mask9(menuFg_, 1, 8.0f, Hud::canal(pal_.tarjeta, 0), Hud::canal(pal_.tarjeta, 1), Hud::canal(pal_.tarjeta, 2), 0.97f);
   solid(mx0, my0, mw, 2.0f, accent[0], accent[1], accent[2], 0.9f);
   text(idioma::tr(deVideo ? "VÍDEO · GENERACIÓN DE CUADROS Y REESCALADO" : "GENERACIÓN DE CUADROS · MAKO"), mx0 + pad, my0 + 13.0f, 11.0f, accent[0], accent[1], accent[2], 1.0f);
@@ -1569,7 +1581,8 @@ bool Hud::cuadroFpsBounds(float *x, float *y, float *w, float *h) const {
 
 bool Hud::menuFgBounds(float *x, float *y, float *w, float *h) const {
   if (!st_.menuFg || menuFg_.w <= 0.0f) return false;
-  *x = menuFg_.x * sc_, *y = menuFg_.y * sc_, *w = menuFg_.w * sc_, *h = menuFg_.h * sc_;
+  /* (v1.25) con la lengueta de la flechita, que cuelga de su pie */
+  *x = menuFg_.x * sc_, *y = menuFg_.y * sc_, *w = menuFg_.w * sc_, *h = (menuFg_.h + (fgLengua_.w > 0.0f ? fgLengua_.h : 0.0f)) * sc_;
   return true;
 }
 
@@ -3506,17 +3519,28 @@ void Hud::dibujaPanel(int vw, int vh) {
         /* (v1.19) solo las de los juegos puestos en 3D (Rodolfo: «que solo esten animados los juegos marcados 3d, que los
            2d no»): la de uno en 2D se queda quieta, con su marco al pasar el raton y nada mas. Si se cambia su interruptor
            con el raton encima, va y viene poco a poco, como lo demas */
-        const float incl = anima(clv(25, kf), animar_ && it.valor ? 1.0f : 0.0f, 0.090f);
+        /* (v1.25) en ShaderHub no hay 3D que marcar (Rodolfo: «en el modo shaderhub quita el pill 3d, ahi no existe, ahi
+           solo existe la profundidad»): sin la pastillita, y se animan todas */
+        const bool conChip = !st_.sin3D;
+        const float incl = anima(clv(25, kf), animar_ && (it.valor || !conChip) ? 1.0f : 0.0f, 0.090f);
+        /* (v1.25) lo 2D, en el rojo de los botones de desinstalar (Rodolfo: «change the border and 2d status pill of games
+           to the same red shown in uninstall buttons», «remember to do it on performance mode, keep shaderhub one
+           intact»): el marco de la carta de un juego en 2D y su pastillita; en 3D, el acento del modo (el azul, o el ambar
+           del rendimiento). `pb`: por donde va la bola, de 0 (2D) a 1 (3D); el color pasa de uno a otro con ella */
+        const float pb = anima(clv(23, kf), it.valor ? 1.0f : 0.0f, 0.060f);
+        const float rojo2d[3] = {0.82f, 0.33f, 0.36f};
         const float tx = anima(clv(21, kf), haciaX * incl, 0.090f, 2.0f), ty = anima(clv(22, kf), haciaY * incl, 0.090f, 2.0f);
         ImagenCpu carta{Rect{cara.x, cara.y + desplazY_, cara.w, cara.h},
                         Rect{panelCuerpo_.x, panelCuerpo_.y + desplazAntes, panelCuerpo_.w, panelCuerpo_.h}, nullptr, 0, 0, R(10.0f),
                         v_.size(), alfaGlobal_, it.gris};
-        carta.incY = tx * 0.122f, carta.incX = -ty * 0.087f;
-        /* (v1.19) crece un 5 % (Rodolfo: «haz un poco mas grandes las portadas de juego en la animacion»; antes un 2 %) */
-        carta.escala = 1.0f + 0.05f * rc * incl;
+        /* (v1.25) mas inclinacion y mas grande (Rodolfo: «haz la inclinacion con el mouse mas notoria y el cuadro algo mas
+           grande»): hasta 11 grados a los lados y 8 arriba y abajo (antes 7 y 5), y crece un 8 % (antes un 5; en la v1.19,
+           «haz un poco mas grandes las portadas de juego en la animacion», paso del 2 al 5) */
+        carta.incY = tx * 0.192f, carta.incX = -ty * 0.140f;
+        carta.escala = 1.0f + 0.08f * rc * incl;
         carta.filo = 3.0f, carta.filoAlfa = rc;
-        for (int k = 0; k < 3; k++) carta.filoColor[k] = accent[k];
-        carta.brilloX = 0.5f + 0.5f * tx, carta.brilloY = 0.5f + 0.5f * ty, carta.brillo = 0.13f * rc * incl;
+        for (int k = 0; k < 3; k++) carta.filoColor[k] = conChip ? mezcla(rojo2d[k], accent[k], pb) : accent[k];
+        carta.brilloX = 0.5f + 0.5f * tx, carta.brilloY = 0.5f + 0.5f * ty, carta.brillo = 0.17f * rc * incl;
         if (it.img && it.imgW > 0 && it.imgH > 0) {
           /* (v1.16) con la interfaz subiendo, la caratula sube con ella */
           carta.px = it.img->data(), carta.w = it.imgW, carta.h = it.imgH;
@@ -3546,9 +3570,9 @@ void Hud::dibujaPanel(int vw, int vh) {
         /* el nombre, cortado a lo que quepa, y a su derecha el interruptor 2D | 3D (v0.91): la bola
            a la izquierda es 2D (apagado), a la derecha 3D (encendido), con las dos letras dentro */
         const Rect chip{cara.x + cara.w - 58.0f, cara.y + cara.h + 8.0f, 58.0f, 24.0f};
-        z.subs.push_back(chip);
+        z.subs.push_back(conChip ? chip : Rect{-1e6f, -1e6f, 0.0f, 0.0f});   /* sigue siendo el sub 1, aunque no se vea */
         std::string nombre = it.rotulo;
-        const float cabeN = cara.w - 66.0f;
+        const float cabeN = cara.w - (conChip ? 66.0f : 6.0f);
         if (textWidth(nombre, 13.0f) > cabeN) {
           std::string corto;
           size_t k = 0;
@@ -3561,17 +3585,20 @@ void Hud::dibujaPanel(int vw, int vh) {
           nombre = corto + "..";
         }
         text(nombre, cara.x + 2.0f, cara.y + cara.h + 13.0f, 13.0f, ink[0], ink[1], ink[2], (0.90f + 0.10f * rc) * tenue);
+        if (conChip) {
         const bool hc2 = dentro && chip.inside(mx_, my_) && !it.gris;
-        /* (v1.18) la bola se desliza de un lado al otro y el fondo pasa del gris al acento con ella */
-        const float pb = anima(clv(23, kf), it.valor ? 1.0f : 0.0f, 0.060f), rchip = realce(clv(24, kf), hc2);
-        mask9(chip, 0, R(12.0f), mezcla(0.30f, accent[0], pb), mezcla(0.31f, accent[1], pb), mezcla(0.36f, accent[2], pb),
+        /* (v1.18) la bola se desliza de un lado al otro y el fondo pasa de un color al otro con ella: (v1.25) del rojo
+           del 2D (antes un gris) al acento del 3D */
+        const float rchip = realce(clv(24, kf), hc2);
+        mask9(chip, 0, R(12.0f), mezcla(rojo2d[0], accent[0], pb), mezcla(rojo2d[1], accent[1], pb), mezcla(rojo2d[2], accent[2], pb),
               (0.92f + 0.08f * rchip) * tenue);
         const Rect bola{chip.x + 2.0f + pb * (chip.w - 24.0f), chip.y + 2.0f, 20.0f, 20.0f};
         mask9(bola, 0, R(10.0f), 0.97f, 0.97f, 0.99f, tenue);
         /* la letra de lo que esta puesto va en la bola; la otra, tenue, en el hueco que deja (v0.92:
            las dos a la misma altura y la bola a 2 px de cada borde; antes quedaba 3 arriba y 1 abajo) */
         text(it.valor ? "3D" : "2D", bola.x + bola.w * 0.5f, chip.y + 6.0f, 10.5f, 0.12f, 0.12f, 0.16f, tenue, true);
-        text(it.valor ? "2D" : "3D", it.valor ? chip.x + 19.0f : chip.x + chip.w - 19.0f, chip.y + 6.0f, 10.5f, 1.0f, 1.0f, 1.0f, 0.55f * tenue, true);
+        text(it.valor ? "2D" : "3D", it.valor ? chip.x + 19.0f : chip.x + chip.w - 19.0f, chip.y + 6.0f, 10.5f, 1.0f, 1.0f, 1.0f, 0.70f * tenue, true);
+        }
         /* (v1.15) al pasar el raton, arriba a la derecha de la caratula, el engranaje de sus integraciones (Rodolfo:
            «un engranaje que aparezca al pasar el mouse donde te puse en la foto»). Es el sub 2 */
         /* (v1.18) y a su izquierda el de sus efectos de ReShade (Rodolfo: «Add a shaders icon to each game on the games tab»),
@@ -4321,6 +4348,7 @@ Hud::Hit Hud::hit(float mxa, float mya) const {
     if (askDont_.inside(mx, my)) return HitAskDont;
   }
   /* (v1.18) el menu de la generacion de cuadros y el cuadrito (con la pastilla oculta tambien) */
+  if (st_.menuFg && fgLengua_.w > 0.0f && fgLengua_.inside(mx, my)) return HitFgCuadro;   /* (v1.25) la flechita lo cierra */
   if (st_.menuFg && menuFg_.inside(mx, my)) {
     for (int f = 0; f < 6; f++)
       for (int k = 0; k < 8; k++)

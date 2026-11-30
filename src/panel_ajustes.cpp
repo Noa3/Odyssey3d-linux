@@ -83,7 +83,8 @@ int cmdAjustes(int argc, char **argv) {
       if (std::fscanf(f, "%ld", &viejo) != 1) viejo = 0;
       std::fclose(f);
     }
-    if (viejo > 1 && ::kill((pid_t)viejo, 0) == 0) {
+    /* (v1.25) salvo que sea este mismo proceso, que se volvio a arrancar para pasar a otra pantalla (mas abajo) */
+    if (viejo > 1 && viejo != (long)::getpid() && ::kill((pid_t)viejo, 0) == 0) {
       char destino[512] = {0};
       const std::string enlace = "/proc/" + std::to_string(viejo) + "/exe";
       const ssize_t n = ::readlink(enlace.c_str(), destino, sizeof destino - 1);
@@ -94,6 +95,7 @@ int cmdAjustes(int argc, char **argv) {
     }
   }
   bool enJuegos = false, forzarGrande = false, desdePastilla = false;
+  int pestanaPedida = -1;   /* (v1.25) --pestana N: la que estaba abierta al pasar el panel a otra pantalla */
   std::string volcado, pista;
   for (int i = 0; i < argc; i++) {
     const std::string a = argv[i];
@@ -102,6 +104,7 @@ int cmdAjustes(int argc, char **argv) {
     else if (a == "--desde-pastilla") desdePastilla = true;   /* (v1.16) lo abrio el engranaje de la pastilla del visor */
     else if (a == "--dump" && i + 1 < argc) volcado = argv[++i];
     else if (a == "--pantalla" && i + 1 < argc) pista = argv[++i];
+    else if (a == "--pestana" && i + 1 < argc) pestanaPedida = std::max(0, std::min(5, std::atoi(argv[++i])));
   }
   std::signal(SIGTERM, alCerrarPanel);
   std::signal(SIGINT, alCerrarPanel);
@@ -181,7 +184,7 @@ int cmdAjustes(int argc, char **argv) {
     if (readSmallFile(rutaAjusteOdyssey("panel-raya"), t) && std::sscanf(t.c_str(), "%f %f %f %f", &r[0], &r[1], &r[2], &r[3]) >= 3)
       for (int k = 0; k < 4; k++) st.vistaRaya[k] = std::max(0.04f, std::min(0.96f, r[k]));
   }
-  st.pestana = enJuegos ? 1 : (haySesion ? 0 : st.pestanaInicio);
+  st.pestana = pestanaPedida >= 0 ? pestanaPedida : enJuegos ? 1 : (haySesion ? 0 : st.pestanaInicio);
   st.version = std::string("OdysseyVK ") + ODYSSEYVK_VERSION;
   st.desdePastilla = desdePastilla || entornoOdyssey("ODYSSEYVK_DESDE_PASTILLA");   /* (v1.16) la flecha de volver */
   /* (v1.16) al estilo de vkDaedalus, a pantalla completa; ODYSSEYVK_PANEL_VIEJO=1 deja el panel flotante de antes */
@@ -663,10 +666,28 @@ int cmdAjustes(int argc, char **argv) {
         prefs::elegirPantalla(g.sub);
         st.corrida = 0.0f;
         rellenar();
-        st.pie = prefs::notaDePantalla(st.pantallas[(size_t)g.sub].clase);
+        st.pie = prefs::notaDePantalla(st.pantallas[(size_t)g.sub].clase, !haySesion);
         std::printf("[ajustes] pantalla %s: %s\n", st.pantallas[(size_t)g.sub].rotulo.c_str(), st.sin3D ? "sin 3D" : "con 3D");
         std::fflush(stdout);
         repintar = true;
+        /* (v1.25) en el escritorio, el panel se va a esa pantalla al momento (Rodolfo: «que el dar click de uno a otro
+           monitor mueva la interfaz al mismo en el modo desktop, y que se ejecute todo en el monitor seleccionado, añade
+           el texto para indicarlo»). La capa se abre atada a una salida, asi que el panel se vuelve a arrancar en la
+           otra, con la misma pestana; con una sesion abierta se queda donde esta, sobre el visor. Lo que se lanza desde
+           aqui va a esa pantalla: prefs::lanzarJuego lo apunta y el servicio manda alli la ventana del juego */
+        {
+          const std::string conector = prefs::conectorDePantalla(g.sub);
+          char exe[512] = {0};
+          if (!haySesion && volcado.empty() && !conector.empty() && conector != ov.outputName() &&
+              ::readlink("/proc/self/exe", exe, sizeof exe - 1) > 0) {
+            std::printf("[ajustes] el panel pasa a %s (estaba en %s)\n", conector.c_str(), ov.outputName().c_str());
+            std::fflush(stdout);
+            const std::string pest = std::to_string(st.pestana);
+            char *const av[] = {exe, (char *)"--pantalla", (char *)conector.c_str(), (char *)"--pestana", (char *)pest.c_str(), nullptr};
+            ::execv(exe, av);
+            std::fprintf(stderr, "[ajustes] no se pudo volver a arrancar el panel en %s: %s\n", conector.c_str(), std::strerror(errno));
+          }
+        }
       } else if (g.tipo == (int)Hud::HitPanelError) {
         /* (v1.18) «Informar de un error»: la pagina del informe, en Ajustes */
         std::string aviso;

@@ -202,7 +202,9 @@ void sobreVideo(bool si);
 void elegirPantalla(int cual);
 /* la pantalla en la que se abre el panel esta vez (por su conector), sin guardarla: la que le dice el visor */
 void pantallaDeAhora(const std::string &conector);
-std::string notaDePantalla(int clase);
+/* (v1.25) `ahora`: en el escritorio, el panel pasa a esa pantalla al momento y lo que se lance se abre en ella */
+std::string notaDePantalla(int clase, bool ahora = false);
+std::string conectorDePantalla(int cual);   /* el conector (DP-4) de la ficha `cual`, o vacio */
 /* (v1.18) abrir la pagina de efectos: "*" = los de todos los juegos, o un appid (la prueba del HUD) */
 void efectosDe(const std::string &que);
 /* (v1.15) lo que, si cambia, hay que rehacer la pestana Integraciones (integ::firma y el «Copiado» del boton) */

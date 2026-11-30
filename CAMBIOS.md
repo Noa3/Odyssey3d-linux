@@ -34,6 +34,73 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - Lo que trae sobre la 1.24 (cada cosa en su entrada, abajo): los Hz del CRT de ShaderBeam llegan a los del monitor, el
   BFI simple va en refrescos enteros, la vista de depuración está rehecha y se abre de verdad desde el panel, y el
   reescalado de los vídeos mide sin parar el dibujo y sube a 6K y 8K también lo que ya llega a la pantalla.
+- Y: dentro de gamescope los juegos van sin la capa WSI y sin MAKO (salvo con su generación de cuadros encendida), también
+  al lanzar, sin cerrar Steam; `ENABLE_MAKO` ya no se ve en el panel; lo 2D de las carátulas va en rojo, se inclinan y
+  crecen más; la flechita del cuadrito sigue al submenú; con el contador de FPS la pastilla no sale al empezar; y en el
+  escritorio el panel pasa a la pantalla que se pique.
+
+## Gamescope y MAKO: la pantalla en blanco de Raji y Harold Halibut, y ENABLE_MAKO que ya no se ve (v1.25)
+
+Rodolfo: «Harold halibut y raji se abrieron sin nada, solo una pantalla blanca», y mientras se miraba: «recuerda que si
+algo se abre con gamescope debes desactivar el enable mako en ese juego», «el parametro, de hecho escondelo», «hazlo
+dependiente de su slider», «en los menus de juegos», «justo, el toggle debe depender del que incluye gamescope o sin
+escalar» (con la foto del selector «Nada | Gamescope | MAKO»: «ese»), «cualquier cosa que tenga conflictos entre si debe
+desactivar a la otra, y viceversa» y «con gamescope solo sirve el framegen de mako creo, pero no el upscale».
+
+- **Lo que dice su registro** (22:02 a 22:05). Los dos juegos se abrieron dentro de gamescope 3.17.0 con la línea de
+  Steam de ANTES: sin `DISABLE_GAMESCOPE_WSI=1` y con `ENABLE_MAKO=1`. Las líneas solo se escriben con Steam cerrado y
+  la marca de «pendiente» estaba puesta desde las 17:55 (`odysseyvk integraciones ver`: 11 juegos por escribir). Dentro,
+  con la capa WSI de gamescope, MAKO 5.0.0 y Neural Forge, Raji creaba y destruía su cadena de intercambio cada 70 ms
+  («[Gamescope WSI] Created swapchain», «MAKO Renderer: upstream presentation fence observed», «Destroying swapchain»)
+  sin presentar nada: la ventana de gamescope dio 3 cuadros en 4 s y ninguno más. El servicio le puso el 3D «sin
+  preguntar por gamescope» y el visor decía «el flujo se cortó» cada 3 s. Eso es la pantalla en blanco.
+- **La regla** (`integ::paraLinea`, `integ::linea`). `ENABLE_MAKO` ya no lo decide su interruptor: sin gamescope va
+  puesto (con MAKO instalado); con gamescope, solo en el juego que tiene encendida su generación de cuadros (que ahí sí
+  sirve); el reescalado de MAKO nunca va con gamescope (se acabó gamescope a la resolución de salida con MAKO subiendo
+  dentro, `ODYSSEYVK_RENDER`). Con lo de hoy: Harold Halibut sale sin MAKO; Raji, que tiene la generación encendida, lo
+  conserva; los dos con `DISABLE_GAMESCOPE_WSI=1`.
+- **Al lanzar, sin esperar a cerrar Steam** (`odysseyvk juego`, `arreglarEntornoDelJuego`). El envoltorio que ya iba
+  delante de `%command%` con Neural Forge aplica lo mismo en el momento: dentro de gamescope pone
+  `DISABLE_GAMESCOPE_WSI=1` si la línea no dice nada de esa capa (ni va con el HDR de gamescope), quita `ENABLE_MAKO` si
+  el juego no tiene la generación encendida (y pone `DISABLE_MAKO=1`) y apaga el reescalado de MAKO de su perfil; fuera
+  de gamescope pone `ENABLE_MAKO=1` si faltaba. El envoltorio va ahora también en las líneas de quien tiene MAKO
+  instalado. Probado con una casa de prueba: los cuatro casos (dentro con la línea vieja, fuera sin MAKO, dentro con el
+  HDR, sin juego) dan el entorno esperado.
+- **El panel.** `ENABLE_MAKO` ya no sale en PARÁMETROS. En «Reescalar con», elegir MAKO quita gamescope (antes solo su
+  reescalado) y poner gamescope (el selector o su interruptor) quita el reescalado de MAKO, y se dice. Encender o apagar
+  la generación de un juego desde sus Integraciones pone al día su línea. Los textos que mandaban a poner
+  `ENABLE_MAKO=1` dicen ahora lo que hay.
+- **«Nada» es sin gamescope.** Visto en lo pendiente: Cyberpunk, con «Reescalar con: Nada» (`reescalado = 0`) y
+  gamescope puesto en «todos», iba a escribirse como `gamescope -w 2048 -h 1536 -W 3840 -H 2160 -S stretch`: dentro de
+  gamescope y estirado sin filtro. El juego que quita el reescalado y no dice nada de gamescope va sin él
+  (`integ::efectivo`); para tener gamescope sin reescalar se pone su interruptor en el juego.
+- **Sin probar**: abrir los dos juegos de verdad (es su Steam). Stray no lleva el envoltorio en su línea de ahora (va sin
+  Neural Forge): hasta que Steam se cierre una vez y se escriban las 11 líneas, sigue con la de antes.
+
+## Las carátulas, la flechita del cuadrito, la pastilla con el contador y las pantallas (v1.25)
+
+- **Lo 2D, en rojo.** Rodolfo, con una foto de una carátula: «Change he border and 2d status pill of games to the same
+  red shown in uninstalo buttons», «Remember to do it on performance mode, keep shaderhub one intact». El marco de la
+  carta de un juego en 2D y su pastillita van en el rojo de los botones de desinstalar (0,82 · 0,33 · 0,36; la
+  pastillita era gris); en 3D, el acento del modo (el azul, o el ámbar del rendimiento). Leído así: el rojo es de lo 2D.
+- **En ShaderHub, sin pastillita.** «en el modo shaderhub quita el pill 3d, ahi no existe, ahi solo existe la
+  profundidad»: no se pinta ni se pica, el nombre ocupa su sitio y se animan todas las cartas.
+- **Más inclinación y más grande.** «Haz la inclinacion con el mouse mas notoria y el cuadro algo mas grande»: hasta 11
+  grados a los lados y 8 arriba y abajo (antes 7 y 5), y la carta crece un 8 % (antes un 5).
+- **La flechita sigue al submenú.** «que la flechita se mueva hacia arriba y hacia abajo dependiendo del submenu»:
+  cerrado, la lengüeta va bajo el cuadrito y apunta abajo; abierto, baja al pie del submenú que sea (cada uno mide lo
+  suyo) y apunta arriba, y picarla lo cierra.
+- **Con el contador de FPS, la pastilla no sale al empezar.** «si el fps counter esta activo que se muestre antes que
+  el pill, ell pill solo al acercar el mouse cuando el counter este habilitado»: en los tres primeros segundos, en
+  cuanto se sabe que el contador va, la pastilla se quita sin esperar a los 5 s; vuelve al llevar el ratón a su rincón.
+- **Las pantallas.** «que el dar click de uno a otro monitor mueva la interfaz al mismo en el modo desktop, y que se
+  ejecute todo en el monitor seleccionado, añade el texto para indicarlo»: en el escritorio, picar otra pantalla en la
+  barra de arriba vuelve a arrancar el panel en ella, con la misma pestaña (`--pantalla`, `--pestana`); lo que se lanza
+  desde el panel se apunta (`lanzado-en`) y el servicio manda a esa pantalla la ventana nueva de ese juego o de gamescope
+  durante tres minutos; y el pie lo dice. Con una sesión abierta el panel se queda sobre el visor, como antes.
+- **Probado**: el cuadrito con el menú cerrado y con los dos submenús abiertos (la flechita, donde toca); la pestaña
+  Juegos en un KWin aparte (la carta inclinada y crecida al pasar el ratón). **Sin probar**: nada con dos pantallas (el
+  KWin de prueba tiene una), ni la pastilla al empezar una sesión, ni ShaderHub.
 
 ## ShaderBeam: los Hz del CRT hasta los del monitor, el BFI en refrescos enteros y la vista de depuración rehecha (v1.25)
 

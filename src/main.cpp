@@ -2273,6 +2273,71 @@ std::string xidDelJuego(time_t desde, const std::set<std::string> &nombres) {
 }
 }  // namespace
 
+/* (v1.25) ¿este proceso corre dentro de gamescope? Lo dice su entorno (GAMESCOPE_WAYLAND_DISPLAY) o, si no, que alguno de
+   sus padres sea gamescope (`gamescope ... -- env ... odysseyvk juego %command%`) */
+static bool dentroDeGamescope() {
+  if (const char *g = std::getenv("GAMESCOPE_WAYLAND_DISPLAY"); g && *g) return true;
+  pid_t p = ::getppid();
+  for (int k = 0; k < 8 && p > 1; k++) {
+    std::string comm, st;
+    if (!readSmallFile("/proc/" + std::to_string((long)p) + "/comm", comm)) break;
+    if (strTrim(comm).rfind("gamescope", 0) == 0) return true;
+    if (!readSmallFile("/proc/" + std::to_string((long)p) + "/stat", st)) break;
+    const size_t fin = st.rfind(')');   /* «pid (comm) estado ppid ...»: el nombre puede llevar espacios y parentesis */
+    long pp = 0;
+    char estado = 0;
+    if (fin == std::string::npos || std::sscanf(st.c_str() + fin + 1, " %c %ld", &estado, &pp) != 2) break;
+    p = (pid_t)pp;
+  }
+  return false;
+}
+/* (v1.25) Lo que decide la linea de Steam sobre gamescope y MAKO (integ::linea, integ::paraLinea), aplicado tambien aqui, al
+   lanzar: las lineas solo se escriben con Steam cerrado, y la de antes (gamescope con su capa WSI y con ENABLE_MAKO=1 sin
+   hacer falta) es la que dejo en blanco a Raji y a Harold Halibut el 29-nov, con la marca de «pendiente» puesta desde las
+   17:55. Asi vale desde el siguiente arranque del juego, sin cerrar Steam; y encender o apagar la generacion de cuadros
+   de un juego con gamescope vale tambien al volver a abrirlo */
+static void arreglarEntornoDelJuego(const std::string &appid) {
+  const bool gs = dentroDeGamescope();
+  /* la capa WSI de gamescope, fuera (lo de integ::linea), salvo que la linea ya diga algo de ella o vaya con el HDR de
+     gamescope, que la necesita (entonces lleva __NV_DISABLE_EXPLICIT_SYNC=1) */
+  if (gs && !std::getenv("DISABLE_GAMESCOPE_WSI") && !std::getenv("ENABLE_GAMESCOPE_WSI") && !std::getenv("__NV_DISABLE_EXPLICIT_SYNC")) {
+    std::fprintf(stderr, "[odysseyvk] dentro de gamescope: el juego va con DISABLE_GAMESCOPE_WSI=1\n");
+    ::setenv("DISABLE_GAMESCOPE_WSI", "1", 1);
+  }
+  /* MAKO, como lo decide integ::paraLinea: sin gamescope, puesto; con gamescope, solo con la generacion de cuadros de este
+     juego encendida. Y dentro de gamescope, sin su reescalado (el perfil que lo tuviera puesto se queda sin el) */
+  if (!mako::instalado() || appid.empty()) return;
+  const integ::Estado e = integ::cargar();
+  bool quiere = !gs;
+  if (gs) {
+    const std::string exe = mako::exeDeJuego(appid, integ::exeDe(e, appid));
+    const mako::Perfil p = exe.empty() ? mako::Perfil{} : mako::leer(exe);
+    quiere = p.existe && p.puesta;
+    if (p.existe && p.escala) {
+      std::string err;
+      if (mako::fijar(exe, {{"scaling_enabled", "false"}}, &err))
+        std::fprintf(stderr, "[odysseyvk] dentro de gamescope: el reescalado de MAKO de %s, apagado (no van a la vez)\n", exe.c_str());
+    }
+  }
+  const char *mk = std::getenv("ENABLE_MAKO");
+  const bool puesto = mk && std::strcmp(mk, "1") == 0;
+  if (quiere && !puesto) {
+    std::fprintf(stderr, "[odysseyvk] el juego %s va con MAKO (ENABLE_MAKO=1 puesto al lanzar)\n", appid.c_str());
+    ::setenv("ENABLE_MAKO", "1", 1);
+    ::unsetenv("DISABLE_MAKO");
+    if (!std::getenv("MAKO_FG_HOST"))
+      if (const std::string host = mako::hostParaJuegos(); !host.empty()) ::setenv("MAKO_FG_HOST", host.c_str(), 1);
+    const char *oc = std::getenv("ODYSSEYVK"), *nf = std::getenv("NEURAL_FORGE_ENABLE");
+    if (oc && std::strcmp(oc, "1") == 0 && !(nf && std::strcmp(nf, "1") == 0)) ::setenv("ODYSSEYVK_CONTAR_MAKO", "1", 1);
+    if (!std::getenv("DISABLE_LSFGVK") && mako::lsfgVkInstalado()) ::setenv("DISABLE_LSFGVK", "1", 1);
+  } else if (!quiere && mk && *mk) {
+    std::fprintf(stderr, "[odysseyvk] dentro de gamescope y sin la generacion de cuadros encendida: el juego %s va sin MAKO\n", appid.c_str());
+    ::unsetenv("ENABLE_MAKO");
+    ::unsetenv("ODYSSEYVK_CONTAR_MAKO");
+    ::setenv("DISABLE_MAKO", "1", 1);   /* el disable_environment de su capa */
+  }
+}
+
 static int cmdJuego(int argc, char **argv) {
   int i0 = argc > 0 && std::strcmp(argv[0], "--") == 0 ? 1 : 0;
   if (argc - i0 <= 0) {
@@ -2284,6 +2349,7 @@ static int cmdJuego(int argc, char **argv) {
   idioma::cargar();   /* para el aviso: aqui se llega antes que el main lo cargue */
   const char *ap = std::getenv("SteamAppId");
   const std::string appid = ap ? ap : "";
+  arreglarEntornoDelJuego(appid);   /* (v1.25) gamescope y MAKO */
   if (!appid.empty() && fileExists(marcaNfApagado(appid))) {
     quitarNeuralForge();
     std::fprintf(stderr, "[odysseyvk] Neural Forge apagado para el juego %s: se cayo con el (%s)\n", appid.c_str(),
@@ -3672,7 +3738,7 @@ static int cmdIntegraciones(int argc, char **argv) {
     /* (v1.18) con anticheat, la capa de OdysseyVK no entra en el juego (integ::efectivo) */
     if (const std::string ac = integ::sinCapa(id); !ac.empty())
       std::printf("    anticheat: %s → sin la capa de OdysseyVK (la profundidad, de la red)\n", ac.c_str());
-    const std::string l = integ::linea(integ::efectivo(e, id), integ::exeDe(e, id), integ::gpuDe(e, id), integ::makoEscalaDe(e, id));
+    const std::string l = integ::linea(integ::paraLinea(e, id), integ::exeDe(e, id), integ::gpuDe(e, id), integ::makoEscalaDe(e, id));
     std::printf("    OdysseyVK: %s%s\n", l.empty() ? "(nada)" : l.c_str(), pend.count(id) ? "   ← por escribir" : "");
   }
   return 0;
@@ -7339,6 +7405,40 @@ static int cmdServe(int argc, char **argv) {
       std::set<std::string> estan;
       for (const WindowInfo &w : wm.windows()) estan.insert(w.uuid);
       freno.podar(estan);
+    }
+    /* (v1.25) lo lanzado desde el panel se abre en la pantalla elegida en el (Rodolfo: «que se ejecute todo en el monitor
+       seleccionado»). El panel apunta la pantalla y el juego en `lanzado-en` (prefs::lanzarJuego); durante los tres
+       minutos siguientes, cada ventana NUEVA de ese juego (steam_app_APPID) o de gamescope se manda a esa salida, una vez.
+       KWin abre las ventanas en la pantalla activa, que suele ser esa misma (alli esta el panel y el raton): esto es para
+       cuando no lo es */
+    {
+      static std::set<std::string> vistas;
+      static bool primera = true;
+      std::string conector, appid;
+      {
+        const std::string ruta = rutaEstadoOdyssey("lanzado-en");
+        struct stat sb{};
+        std::string txt;
+        if (::stat(ruta.c_str(), &sb) == 0 && ::time(nullptr) - sb.st_mtime < 180 && readSmallFile(ruta, txt)) {
+          std::istringstream in(txt);
+          std::getline(in, conector);
+          std::getline(in, appid);
+          conector = strTrim(conector), appid = strTrim(appid);
+        }
+      }
+      std::set<std::string> ahora;
+      for (const WindowInfo &w : wm.windows()) {
+        ahora.insert(w.uuid);
+        if (primera || conector.empty() || vistas.count(w.uuid)) continue;
+        if (!(w.appId == "gamescope" || (!appid.empty() && w.appId == "steam_app_" + appid))) continue;
+        std::string err;
+        const bool ok = wm.sendToOutput(w.uuid, conector, &err);
+        std::printf("[serve] lanzado desde el panel: la ventana de %s va a %s%s%s\n", w.appId.c_str(), conector.c_str(),
+                    ok ? "" : " · no se pudo: ", ok ? "" : err.c_str());
+        std::fflush(stdout);
+      }
+      vistas.swap(ahora);
+      primera = false;
     }
     /* desde cuando lleva cada ventana a pantalla completa (para no lanzar el 3D a un juego que aun se esta abriendo) */
     {

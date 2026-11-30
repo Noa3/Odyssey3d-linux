@@ -37,6 +37,15 @@ Lo que tienes:
   cuesta a la tarjeta.
 - **El reescalado de los vídeos ya no da tirones al medir**, y sube a 6K u 8K también un vídeo que ya llega a la
   resolución de la pantalla.
+- **Gamescope y MAKO ya no chocan**: dentro de gamescope los juegos van sin su capa WSI y MAKO solo entra en el juego que
+  tiene la generación de cuadros encendida (su reescalado nunca va con gamescope). Se aplica también al lanzar el juego,
+  sin esperar a cerrar Steam. `ENABLE_MAKO` ya no se elige: sale solo.
+- **Las carátulas de Juegos**: lo 2D en rojo (el marco y la pastillita), más inclinación y más tamaño al pasar el ratón;
+  en ShaderHub, sin la pastillita 2D/3D.
+- **El cuadrito de los FPS**: su flechita baja al pie del submenú abierto y apunta arriba; y con el contador puesto, la
+  pastilla no sale al empezar: aparece al acercar el ratón.
+- **En el escritorio, picar otra pantalla** en la barra del panel lo pasa a ella al momento, y lo que se lance desde ahí
+  se abre en esa pantalla.
 
 ### Lo nuevo de la 1.24
 

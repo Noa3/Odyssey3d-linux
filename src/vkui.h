@@ -691,7 +691,7 @@ private:
   /* los dibujos de la tarjeta: aspa, palomita, anillo del "?", el `hueco` que redondea esquinas y
      las dos siluetas del paisaje (todas en pixeles del atlas) */
   Rect icoCerrar_, icoPalomita_, icoAnillo_, hueco_, monteLejos_, monteCerca_, icoEngranaje_, icoFlecha_, icoGlobo_,
-      icoRayo_, icoBajar_, icoDerecha_, icoPin_, icoChip_, icoLlave_, icoLogo_, icoEncender_;
+      icoRayo_, icoBajar_, icoSubir_, icoDerecha_, icoPin_, icoChip_, icoLlave_, icoLogo_, icoEncender_;
   /* (v1.16) los de las teselas al estilo de vkDaedalus: el cubo del 3D, el mando de Juegos, el enchufe de
      Integraciones, los deslizadores de Ajustes, la cabeza del seguimiento, las barras de los FPS y las capas del HUD */
   Rect icoCubo_, icoMando_, icoEnchufe_, icoDeslizadores_, icoCabeza_, icoBarras_, icoCapas_, icoFg_,
@@ -772,6 +772,8 @@ private:
   Rect btnAM_[2];    /* su menu: Auto y Manual */
   /* (v1.18) el cuadrito de los FPS y el menu de la generacion de cuadros: 5 filas de hasta 8 opciones */
   Rect cuadroFps_{-10.0f, -10.0f, 0.0f, 0.0f}, menuFg_{-10.0f, -10.0f, 0.0f, 0.0f};
+  /* (v1.25) la lengueta de la flechita con el menu abierto: debajo del menu y hacia arriba (lo cierra) */
+  Rect fgLengua_{-10.0f, -10.0f, 0.0f, 0.0f};
   Rect fgOpc_[6][8];
   void dibujaMenuFg(const float accent[3], const float ink[4], const float dim[4]);
   /* el panel de ajustes: su caja, el aspa, las pestanas, el cuerpo que corre y la caja de cada fila */

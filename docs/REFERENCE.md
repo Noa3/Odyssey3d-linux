@@ -36,6 +36,15 @@ What you get:
   and what it costs the GPU.
 - **Video upscaling no longer stutters while measuring**, and also takes a video that already arrives at the screen's
   resolution up to 6K or 8K.
+- **Gamescope and MAKO no longer clash**: inside gamescope games run without its WSI layer and MAKO only loads in the
+  game that has frame generation on (its upscaling never runs with gamescope). This is also applied when the game is
+  launched, without waiting for Steam to be closed. `ENABLE_MAKO` is no longer a choice: it is set automatically.
+- **Game covers**: 2D is shown in red (the frame and the pill), with more tilt and size on hover; in ShaderHub the
+  2D/3D pill is gone.
+- **The FPS box**: its arrow moves to the foot of the open submenu and points up; and with the counter on, the pill does
+  not show at start: it appears when the mouse comes near.
+- **On the desktop, clicking another display** in the panel's top bar moves the panel there at once, and what you launch
+  from it opens on that display.
 
 ### New in 1.24
 

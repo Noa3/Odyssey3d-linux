@@ -394,6 +394,21 @@ bool lanzarJuego(const std::string &id, std::string *err) {
       return false;
     }
   const std::string url = "steam://rungameid/" + id;
+  /* (v1.25) a que pantalla va lo que se lanza desde el panel: la elegida arriba (`pantalla_hub`). Se apunta, con el juego,
+     en ~/.local/state/odysseyvk/lanzado-en, y el servicio manda alli su ventana cuando aparece (main.cpp, serve) */
+  {
+    const auto conf = ajuste::leerServeConf();
+    const auto it = conf.find("pantalla_hub");
+    const std::string ruta = rutaEstadoOdyssey("lanzado-en");
+    if (it != conf.end() && !it->second.empty()) {
+      if (FILE *f = std::fopen(ruta.c_str(), "we")) {
+        std::fprintf(f, "%s\n%s\n", it->second.c_str(), id.c_str());
+        std::fclose(f);
+      }
+    } else {
+      ::unlink(ruta.c_str());
+    }
+  }
   const pid_t pid = ::fork();
   if (pid < 0) {
     if (err) *err = std::string("no se pudo arrancar: ") + std::strerror(errno);
@@ -1564,8 +1579,10 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
                       {"mangohud", "MANGOHUD", "El contador de MangoHud encima del juego"},
                       {"vkdaedalus", "ENABLE_VKDAEDALUS", "La capa de vkDaedalus"},
                       {"neural_forge", "NEURAL_FORGE_ENABLE", "La capa de Neural Forge; su ejecutable (NEURAL_FORGE_TARGET_EXE) se toma de Neural Forge"},
-                      {"vkbasalt", "ENABLE_VKBASALT", "Los filtros de vkBasalt"},
-                      {"mako", "ENABLE_MAKO", "La generación de cuadros de MAKO: se ajusta con clic derecho en el FPS monitor"}};
+                      {"vkbasalt", "ENABLE_VKBASALT", "Los filtros de vkBasalt"}};
+  /* (v1.25) ENABLE_MAKO ya no sale aqui (Rodolfo: «el parametro, de hecho escondelo», «el toggle debe depender del que
+     incluye gamescope o sin escalar»): sale solo (integ::paraLinea). Sin gamescope va puesto; con gamescope, solo en el
+     juego con la generacion de cuadros encendida, y su reescalado nunca va con gamescope («Reescalar con», abajo) */
   /* (v1.18) las de vkDaedalus y vkBasalt, aparte y plegadas (Rodolfo: «esconde los parametros de vksaedalus y vkbasalt en
      un dropdown si estan o no instalados, en el menu de activacion, recordando al usuario junto al boton de dropdown que
      OdysseyVK tiene su propio sistema de sombreadores y efectos»): van despues de las demas, con su nota en la cabecera */
@@ -1635,7 +1652,8 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
       ne.rotulo = idioma::tr("Ábrelo una vez con el 3D para saber su ejecutable (el perfil de MAKO va por él).");
       pon(ne, "");
     } else {
-      ne.rotulo = exe + (val("mako") == "1" ? std::string() : " · " + std::string(idioma::tr("ENABLE_MAKO está apagado: se guarda para cuando lo pongas")));
+      /* (v1.25) con gamescope MAKO solo entra con la generacion encendida: se dice */
+      ne.rotulo = exe + (val("gamescope") != "1" ? std::string() : " · " + std::string(idioma::tr("con gamescope, MAKO solo entra en el juego con la generación encendida")));
       pon(ne, "");
       filasPerfilMako(st, ids, exe, jid);
     }
@@ -1799,8 +1817,8 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     Hud::ItemPanel r;
     r.tipo = Hud::ItemPanel::Opciones, r.rotulo = idioma::tr("Reescalar con"), r.opciones = {idioma::tr("Nada"), "Gamescope", "MAKO"};
     r.ayudas = {idioma::tr("El juego dibuja a la resolución de la pantalla"),
-                idioma::tr("Gamescope dibuja el juego más pequeño y lo sube con FSR o NIS (pone gamescope)"),
-                idioma::tr("MAKO dibuja el juego más pequeño y lo sube dentro del propio juego, sin gamescope (pone ENABLE_MAKO)")};
+                idioma::tr("Gamescope dibuja el juego más pequeño y lo sube con FSR o NIS (pone gamescope y quita el reescalado de MAKO)"),
+                idioma::tr("MAKO dibuja el juego más pequeño y lo sube dentro del propio juego, sin gamescope (si estaba puesto, lo quita)")};
     r.elegido = conGs ? 1 : conMako ? 2 : 0, r.propio = propio("reescalado") || conMako;
     pon(r, "integ:reescalar");
     if (conGs) {
@@ -1859,9 +1877,8 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
       pon(ni, "integ:mako_nitidez");
       Hud::ItemPanel nm;
       nm.tipo = Hud::ItemPanel::Nota;
-      const bool makoPuesto = val("mako") == "1";
       nm.rotulo = (jid.empty() ? idioma::trf("{} juegos", {std::to_string(exesEsc.size())}) : exeEsc) + " · " +
-                  std::string(idioma::tr(makoPuesto ? "va en su perfil de MAKO; se aplica al abrir el juego" : "ENABLE_MAKO está apagado: se guarda para cuando lo pongas"));
+                  std::string(idioma::tr("va en su perfil de MAKO; se aplica al abrir el juego"));
       pon(nm, "");
     }
     if (!conMako) {
@@ -1887,7 +1904,7 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     /* (v1.18) la variable que acompaña a gamescope, dicha (ver integ::linea) */
     if (val("gamescope") == "1" && val("otros").find("GAMESCOPE_WSI=") == std::string::npos &&
         val("hdr_gamescope") != "1")   /* con el HDR de gamescope va con su capa */
-      st.items[kg].nota = idioma::tr("Los juegos van con DISABLE_GAMESCOPE_WSI=1: sin ella gamescope se cae con MAKO y con algunos programas");
+      st.items[kg].nota = idioma::tr("Los juegos van con DISABLE_GAMESCOPE_WSI=1 (sin ella gamescope se cae con algunos programas); MAKO solo entra en los que tienen la generación de cuadros encendida, y no reescala");
   }
   if (gsAbierto && val("gamescope") == "1") {
     const bool en1610 = es1610(val("render")) || es1610(val("salida"));
@@ -1944,7 +1961,7 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
   pon(sec, "");
   {
     Hud::ItemPanel l;
-    l.tipo = Hud::ItemPanel::Linea, l.valorTexto = integ::linea(ef, jid.empty() ? std::string() : integ::exeDe(e, jid), jid.empty() ? std::string() : integ::gpuDe(e, jid), integ::makoEscalaDe(e, jid));
+    l.tipo = Hud::ItemPanel::Linea, l.valorTexto = integ::linea(integ::paraLinea(e, jid), jid.empty() ? std::string() : integ::exeDe(e, jid), jid.empty() ? std::string() : integ::gpuDe(e, jid), integ::makoEscalaDe(e, jid));
     l.rotulo = idioma::tr("Nada: Steam arranca el juego tal cual");
     l.valor = ahoraSeg() < g_copiadoHasta;
     l.nota = idioma::tr(l.valor ? "Copiado" : "Copiar");
@@ -2003,7 +2020,7 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     Hud::ItemPanel b;
     b.tipo = Hud::ItemPanel::Boton, b.rotulo = j.nombre;
     b.nota = it->second.propia ? std::string(idioma::tr("su línea de Steam no la sé leer: no la toco"))
-                               : integ::linea(integ::efectivo(e, j.id), integ::exeDe(e, j.id), integ::gpuDe(e, j.id), integ::makoEscalaDe(e, j.id));
+                               : integ::linea(integ::paraLinea(e, j.id), integ::exeDe(e, j.id), integ::gpuDe(e, j.id), integ::makoEscalaDe(e, j.id));
     if (b.nota.empty()) b.nota = idioma::tr("Nada: Steam arranca el juego tal cual");
     b.valorTexto = idioma::tr("Abrir"), b.valor = true;
     pon(b, "integ:juego:" + j.id);
@@ -2040,7 +2057,7 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
   if (integ::leerSteam(steam, nullptr)) integ::sincronizar(e, ids, steam);
   const integ::Ajustes ef = integ::efectivo(e, g_integJuego);
   if (que == "copiar") {
-    const std::string l = integ::linea(ef, g_integJuego.empty() ? std::string() : integ::exeDe(e, g_integJuego),
+    const std::string l = integ::linea(integ::paraLinea(e, g_integJuego), g_integJuego.empty() ? std::string() : integ::exeDe(e, g_integJuego),
                                      g_integJuego.empty() ? std::string() : integ::gpuDe(e, g_integJuego), integ::makoEscalaDe(e, g_integJuego));
     std::string err;
     if (l.empty()) return false;
@@ -2204,11 +2221,17 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
             return true;
           }
         }
-        if (conGs) cambiarIntegracion("reescalado", "0", juegos, nullptr);
+        /* (v1.25) lo que choca se apaga, en los dos sentidos (Rodolfo: «cualquier cosa que tenga conflictos entre si debe
+           desactivar a la otra, y viceversa»): MAKO va sin gamescope, asi que elegirlo quita gamescope (y con el su
+           reescalado: integ::fijar), no solo el reescalado como antes */
+        const bool habiaGs = ef.count("gamescope") && ef.at("gamescope") == "1";
+        if (habiaGs) cambiarIntegracion("gamescope", "0", juegos, nullptr);
+        else if (conGs) cambiarIntegracion("reescalado", "0", juegos, nullptr);
         if (!(ef.count("mako") && ef.at("mako") == "1")) cambiarIntegracion("mako", "1", juegos, nullptr);
         if (aviso)
-          *aviso = g_integJuego.empty() ? idioma::trf("reescalado con MAKO en {} juegos: cada uno lo toma al abrirse", {std::to_string(exes.size())})
-                                        : idioma::trf("reescalado con MAKO ×{}: el juego lo toma al abrirse", {conDecimal(std::atof(fac), 2)});
+          *aviso = habiaGs ? std::string(idioma::tr("reescalado con MAKO: gamescope queda apagado, que no van a la vez"))
+                   : g_integJuego.empty() ? idioma::trf("reescalado con MAKO en {} juegos: cada uno lo toma al abrirse", {std::to_string(exes.size())})
+                                          : idioma::trf("reescalado con MAKO ×{}: el juego lo toma al abrirse", {conDecimal(std::atof(fac), 2)});
         /* el factor, al que toca por las resoluciones; y la linea de Steam, que con gamescope cambia (integraciones.h) */
         ataFactorMako(juegos, g_integJuego.empty() ? nullptr : aviso);
         integ::aplicar(idsDe(juegos), true);
@@ -2305,6 +2328,18 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
     return false;
   }
   if (nuevo == ahora) return false;
+  /* (v1.25) y al reves: poner gamescope (su interruptor) quita el reescalado de MAKO de esos juegos, que ya no se
+     cargaria (el selector «Reescalar con» dejaria de decir MAKO con gamescope puesto), y se dice */
+  if (que == "gamescope" && nuevo == "1") {
+    bool tenia = false;
+    for (const std::string &x : exesDeMako(e, g_integJuego, juegos)) {
+      std::string err;
+      if (mako::leer(x).escala && mako::fijar(x, {{"scaling_enabled", "false"}}, &err)) tenia = true;
+    }
+    const bool hecho = cambiarIntegracion(que, nuevo, juegos, aviso);
+    if (hecho && aviso && tenia) *aviso = idioma::tr("gamescope puesto: el reescalado de MAKO queda apagado, que no van a la vez");
+    return hecho;
+  }
   return cambiarIntegracion(que, nuevo, juegos, aviso);
 }
 }  // namespace
@@ -2810,7 +2845,7 @@ static void filasFgCuerpo(Hud::State &st, std::vector<std::string> &ids) {
   filasPerfilMako(st, ids, j.exe, "");
   Hud::ItemPanel n;
   n.tipo = Hud::ItemPanel::Nota;
-  n.rotulo = !j.enJuego ? idioma::tr("MAKO no está cargado en este juego: pon ENABLE_MAKO=1 en Integraciones. Lo que elijas se guarda para cuando lo esté.")
+  n.rotulo = !j.enJuego ? idioma::tr("MAKO no está cargado en este juego: hay que volver a abrirlo (con gamescope solo entra con la generación encendida). Lo que elijas se guarda para cuando lo esté.")
                         : idioma::tr("Se guarda en el perfil de MAKO de este juego y vale en marcha; cambiar de modelo, al volver a abrir el juego.");
   pon(n, "");
 }
@@ -3776,11 +3811,14 @@ void elegirPantalla(int cual) {
     ajuste::fijarEnServeConf("pantalla_hub", g_pantallasVistas[(size_t)cual].conector, &e);
   }
 }
-std::string notaDePantalla(int clase) {
+std::string notaDePantalla(int clase, bool ahora) {
   return idioma::tr(clase == 1   ? "Pantalla 3D: todo OdysseyVK"
                     : clase == 2 ? "Monitor 3D sin gafas que OdysseyVK aún no sabe poner en 3D: va como una pantalla normal"
                                  : "Pantalla sin 3D: juegos, efectos e integraciones; lo del 3D, apagado") +
-         std::string(" · ") + idioma::tr("el hub se abre en ella desde la próxima vez");
+         std::string(" · ") + idioma::tr(ahora ? "el panel pasa a esta pantalla, y lo que lances desde aquí se abre en ella" : "el hub se abre en ella desde la próxima vez");
+}
+std::string conectorDePantalla(int cual) {
+  return cual >= 0 && (size_t)cual < g_pantallasVistas.size() ? g_pantallasVistas[(size_t)cual].conector : std::string();
 }
 static bool g_pantallasViejas = false;   /* releerlas ya (se cambio `sin_3d`) */
 static std::string g_pantallaDeAhora;    /* el conector que pidio quien abrio el panel (el visor) */
@@ -4498,7 +4536,11 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
   if (id.rfind("fgj:", 0) == 0) {   /* (v1.18) el perfil de MAKO de un juego, desde sus Integraciones: «fgj:que:exe» */
     const size_t dos = id.find(':', 4);
     if (dos == std::string::npos) return false;
-    return aplicarPerfilMako(id.substr(dos + 1), id.substr(4, dos - 4), sub, aviso);
+    /* (v1.25) con gamescope la generacion de cuadros de MAKO si sirve (el reescalado no): con ella encendida la linea
+       de ese juego lleva ENABLE_MAKO (integ::paraLinea), asi que hay que ponerla al dia */
+    const bool hecho = aplicarPerfilMako(id.substr(dos + 1), id.substr(4, dos - 4), sub, aviso);
+    if (hecho && id.substr(4, dos - 4) == "puesta") integ::aplicar(idsDe(juegos), true);
+    return hecho;
   }
   /* (v1.15) el engranaje de una caratula: las Integraciones de ese juego */
   /* (v1.18) el icono de efectos de una caratula: los efectos de ese juego, en su pestana */

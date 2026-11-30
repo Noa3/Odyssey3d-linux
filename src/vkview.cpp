@@ -6636,6 +6636,20 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             panelVivo = plat::procesoVivo(pidP, "odysseyvk");
           }
         }
+        /* (v1.25) con el contador de FPS puesto, al empezar sale el y no la pastilla (Rodolfo: «si el fps counter esta
+           activo que se muestre antes que el pill, el pill solo al acercar el mouse cuando el counter este habilitado»):
+           en los tres primeros segundos de la sesion, en cuanto se sabe que el contador va (el de los juegos por su
+           ajuste; sobre un video, cuando ya se ve), la pastilla se quita sin esperar a los 5 s. Vuelve como siempre, al
+           llevar el raton a su rincon */
+        static bool arranqueVisto = false;
+        if (!arranqueVisto && !fija) {
+          const bool contador = (ui.esJuego == 1 && g_fpsCuadro) || ui.hud.cuadroFps();
+          if (now - desde > 3.0) arranqueVisto = true;
+          else if (contador && ui.hud.overlayVisible() && !cerca && !hsP.menuRendimiento && !hsP.menuNormal && !hsP.panel && !panelVivo) {
+            arranqueVisto = true;
+            cambioCapa(ui, false, "el contador de FPS esta puesto: la pastilla sale al acercar el raton");
+          }
+        }
         if (fija || !ui.hud.overlayVisible() || cerca || hsP.menuRendimiento || hsP.menuNormal || hsP.panel || panelVivo) usada = now;
         else if (now - usada >= 5.0) cambioCapa(ui, false, "se oculto sola a los 5 s sin usarla");
       }

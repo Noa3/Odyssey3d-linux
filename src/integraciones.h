@@ -73,6 +73,11 @@ bool guardar(const Estado &e, std::string *err = nullptr);
 /* lo que vale para un juego: lo de todos con lo suyo encima. (v1.18) Salvo ODYSSEYVK en un juego con anticheat, que sale
    apagada: nuestra capa no entra en el (ver sinCapa) */
 Ajustes efectivo(const Estado &e, const std::string &appid);
+/* (v1.25) lo mismo, con ENABLE_MAKO decidido aqui y no por su interruptor, que ya no se ve en el panel (ver linea()): sin
+   gamescope, puesto (con MAKO instalado); con gamescope, solo si ese juego tiene encendida su generacion de cuadros
+   (`makoGenera`: su perfil de MAKO). Es lo que va a linea() */
+Ajustes paraLinea(const Estado &e, const std::string &appid);
+bool makoGenera(const Estado &e, const std::string &appid);
 /* (v1.18) el anticheat por el que ese juego va sin la capa de OdysseyVK («EasyAntiCheat», «VAC»...), o vacio (anticheat.h) */
 std::string sinCapa(const std::string &appid);
 /* cambia una clave en todos (appid vacio) o en un juego: si queda igual que lo de todos, deja de ser propia.
