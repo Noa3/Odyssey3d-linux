@@ -125,7 +125,9 @@ public:
   /* fuente -> RGBA sz x sz. De normal sale lo que ve el conversor (con `setMediaFuente`, solo la
      imagen izquierda); `entera` = el cuadro entero pase lo que pase, que es lo que necesita el
      detector de la barra del reproductor para comparar las dos mitades. */
-  bool readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera = false);
+  bool readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera = false, float anchoEntero = 0.0f);
+  /* (v1.18) `anchoEntero` > 0: la copia sale SIN deformar, como si el cuadro entero midiera eso de ancho (el alto es
+     el de la copia): solo cabe su parte izquierda. Para medir formas (apretado.h); sin proporcion ni recuadro */
   bool setDepthMap(const uint8_t *g, int w, int h, std::string *err);
   /* lo mismo, con el mapa ya repartido por ojo (dos bytes por punto: izquierdo, derecho) */
   bool setDepthMapRG(const uint8_t *rg, int w, int h, std::string *err);

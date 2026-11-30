@@ -30,6 +30,7 @@
 #ifdef HAVE_ORT
 #include "depth.h"
 #include "tipovideo.h"   /* (v1.18) el tipo de video: ya no se mira una sola vez */
+#include "apretado.h"    /* (v1.18) el dividido sin apretar: por el titulo, por la imagen o a mano */
 #include "proporcion.h"  /* (v1.18) el dividido completo, a su proporcion */
 #include "recuadro.h"    /* (v1.18) la miniatura del reproductor al pasar por la barra de tiempos */
 #include "cadencia.h"    /* (v1.18) el ritmo del video: «Movie Mode» */
@@ -156,6 +157,7 @@ struct VkUi {
   bool convWant = false;     /* la tarjeta del hub pidio "video normal": encender, no alternar */
   bool convFuera = false;    /* el boton de video dividido de la pastilla: apagar, no alternar */
   int modoPedido = 0;        /* los botones de icono: 1 normal · 2 dividido · 3 dividido suavizado (0 = nada) */
+  int proporcionMano = 0;    /* (v1.18) picando otra vez en «Dividido»: 0 automatica · 1 sin apretar · 2 apretado */
   bool modoTocado = false;   /* (v1.18) el modo se eligio con un boton o una tecla: el detector del tipo de video ya no opina */
   bool peli = false;         /* (v1.18) «Movie Mode»: el visor dibuja al ritmo de la pelicula (ver el bucle) */
   int preajustePedido = -1;  /* un preajuste del modo rendimiento (pastilla u orden `preajuste`): 0..2 */
@@ -1253,7 +1255,21 @@ void applyHit(VkUi &ui, Hud::Hit hit) {
          cosa (v0.84). HitModoSuave ya no tiene boton: queda para la prueba por nombre. */
       const int modo = hit == Hud::HitModoNormal ? 1
                        : (hit == Hud::HitModoSuave ? 3 : (ui.suavizadoAuto ? 2 : (ui.suavizado ? 3 : 2)));
-      if (st.modo3d == modo && st.weaveOn) break;   /* ya estaba en ese */
+      if (st.modo3d == modo && st.weaveOn) {   /* ya estaba en ese */
+        /* (v1.18) picar otra vez en «Dividido»: la proporcion de las dos imagenes, a mano (apretado.h). Rodolfo: «y
+           este ovalado», con un video que no dice en ningun sitio que sus mitades vienen sin apretar */
+        if (hit == Hud::HitModoDividido) {
+          ui.proporcionMano = (ui.proporcionMano + 1) % 3;
+          static const char *kProp[] = {"Vídeo dividido: la proporción, automática", "Vídeo dividido: cada imagen a su tamaño, sin estirar",
+                                        "Vídeo dividido: cada imagen estirada al ancho"};
+          ui.extraInfo = idioma::tr(kProp[ui.proporcionMano]);
+          ui.extraHasta = glfwGetTime() + 4.0;
+          std::printf("[proporcion] a mano desde la pastilla: %s\n",
+                      ui.proporcionMano == 0 ? "automatica" : ui.proporcionMano == 1 ? "las imagenes vienen sin apretar" : "las imagenes vienen apretadas");
+          std::fflush(stdout);
+        }
+        break;
+      }
       st.ask = false;
       st.weaveOn = true;
       t.topBottom = false;
@@ -4988,6 +5004,11 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       /* (v1.18) y si el dividido es «completo» (cada imagen a su tamano, con franjas): proporcion.h.
          ODYSSEYVK_PROPORCION=0 lo deja como antes; un numero de 1 a 2 lo pone a mano, sin mirar (2 = un 32:9) */
       static DetectorProporcion proporcion;
+      static DetectorApretado apretadoDet;   /* (v1.18) y si vienen sin apretar aunque llenen el cuadro: apretado.h */
+      static float proporcionPuesta = 0.0f;
+      static std::string tituloVisto;
+      static bool hayTitulo = false;
+      static double ultimoTitulo = -10.0, ultimaForma = -10.0;
       static const float kProporcionFija = [] {
         const char *e = entornoOdyssey("ODYSSEYVK_PROPORCION");
         const double v = e ? std::atof(e) : 0.0;
@@ -5036,6 +5057,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           std::fflush(stdout);
         }
         proporcion.olvidar();
+        apretadoDet.olvidar(), tituloVisto.clear(), hayTitulo = false, ultimoTitulo = -10.0;
+        ui.proporcionMano = 0;
+        proporcionPuesta = 0.0f;
         wv.setProporcion(0.0f);
         recuadro.olvidar(), habiaRecuadro = false;
         wv.setRecuadro(0.0f, 0.0f, 0.0f, 0.0f);
@@ -5081,7 +5105,6 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           const Filas2D f = detector.analizar(chica.data(), lado, lado, now, &med);
           wv.setFilas2D(f.arriba, f.abajo);
           if (kProporcion && proporcion.analizar(chica.data(), lado, fbH > 0 ? (float)fbW / (float)fbH : 16.0f / 9.0f, now)) {
-            wv.setProporcion(proporcion.cuanto);
             if (proporcion.completo)
               std::printf("[proporcion] video dividido completo (la imagen ocupa el %.0f %% del alto, entre franjas): cada vista se "
                           "agranda %.2f veces para verse a su proporcion\n",
@@ -5089,6 +5112,60 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             else
               std::printf("[proporcion] las franjas se llenaron de imagen: cada vista vuelve a su tamano de siempre\n");
             std::fflush(stdout);
+          }
+          /* (v1.18) y las que llenan el cuadro pero traen sus dos imagenes sin apretar (apretado.h): el titulo del
+             video cada 3 s, la forma de la imagen cada 1,2 s (en una copia sin deformar) y lo que se pico a mano */
+          if (kProporcion) {
+            const float aspectoV = fbH > 0 ? (float)fbW / (float)fbH : 16.0f / 9.0f;
+            if (now - ultimoTitulo >= 3.0) {
+              ultimoTitulo = now;
+              std::string t;
+              /* (taller) ODYSSEYVK_PROPORCION_TITULO=texto: ese titulo, sin preguntar al navegador («-» = sin titulo) */
+              static const char *kTituloTaller = entornoOdyssey("ODYSSEYVK_PROPORCION_TITULO");
+              if (kTituloTaller && std::string(kTituloTaller) != "-") t = kTituloTaller;
+              const bool hay = kTituloTaller ? !t.empty() : (media.playerFound() && media.titulo(&t));
+              if (hay != hayTitulo || t != tituloVisto) {
+                hayTitulo = hay, tituloVisto = t;
+                apretadoDet.titulo(t);
+                /* (el titulo no se escribe: el registro puede acabar en un informe) */
+                std::printf("[proporcion] video nuevo: su titulo %s\n", !hay ? "no se pudo leer" : apretadoDet.pista > 0 ? "dice que las imagenes vienen sin apretar"
+                                                                       : apretadoDet.pista < 0 ? "dice que vienen apretadas (medio SBS)" : "no dice como vienen las imagenes");
+                std::fflush(stdout);
+              }
+            }
+            if (ui.proporcionMano == 0 && !proporcion.completo && now - ultimaForma >= 1.2) {
+              ultimaForma = now;
+              static std::vector<uint8_t> igual;
+              std::string ei;
+              if (wv.readSmall(igual, &ei, true, (float)lado * aspectoV)) {
+                int ya = 0, yb = lado;
+                proporcion.altoImagen(lado, &ya, &yb);
+                const int mitad = std::min(lado, (int)std::lround((double)lado * aspectoV * 0.5));
+                const int antes = apretadoDet.estado;
+                if (apretadoDet.muestra(apretado::medir(igual.data(), lado, 3, mitad - 3, ya + 3, yb - 3), now)) {
+                  std::printf("[proporcion] por la imagen (%zu escenas, media %+.2f, oblicuos %.2f): las dos imagenes vienen %s\n", apretadoDet.lr.size(),
+                              apretadoDet.media, apretadoDet.oblicuos, apretadoDet.estado == 2 ? "sin apretar" : antes == 2 ? "apretadas, no como se creia" : "apretadas");
+                  std::fflush(stdout);
+                }
+              }
+            }
+            float quiere = 0.0f;
+            if (ui.proporcionMano != 2) {
+              if (proporcion.completo) quiere = proporcion.cuanto;
+              else if (ui.proporcionMano == 1 || apretadoDet.estado == 2) quiere = std::clamp(1.0f / proporcion.altoImagen(lado), 1.0f, 2.0f);
+            }
+            if (std::fabs(quiere - proporcionPuesta) > 0.012f) {
+              proporcionPuesta = quiere;
+              wv.setProporcion(quiere);
+              if (!proporcion.completo || ui.proporcionMano == 2) {
+                if (quiere > 0.0f)
+                  std::printf("[proporcion] las dos imagenes vienen sin apretar (%s): cada vista a su proporcion, %.0f %% del ancho\n",
+                              ui.proporcionMano == 1 ? "puesto a mano" : apretadoDet.pista > 0 ? "lo dice el titulo" : "lo dice la imagen", 100.0 * quiere / 2.0);
+                else
+                  std::printf("[proporcion] cada vista, estirada al ancho como siempre\n");
+                std::fflush(stdout);
+              }
+            }
           }
           const bool hay = f.arriba > 0.0f || f.abajo > 0.0f;
           const bool cambio = hay != habiaBarra;

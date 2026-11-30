@@ -2518,6 +2518,7 @@ void Hud::dibujaPanel(int vw, int vh) {
       panelCerrar_ = panelVolver_ = panelActualizar_ = panelError_ = panelPuerto_ = fuera;
       panelPantallas_.clear();
       panelPestanas_.assign(st_.pestanas.size(), fuera);
+      panelPinPestana_.assign(st_.pestanas.size(), fuera), pinPestanaHov_ = -1;
       panelTeselas_.assign(st_.teselas.size(), fuera);
       panelTeselaFlecha_.assign(st_.teselas.size(), fuera);
       panelMenuAncla_ = fuera;
@@ -2646,6 +2647,7 @@ void Hud::dibujaPanel(int vw, int vh) {
     const float centroW = (float)nT * anchoT + 2.0f * (float)(nT - 1);
     const float centroX = F.x + std::floor((F.w - centroW * s) * 0.5f);
     panelPestanas_.assign(st_.pestanas.size(), fuera);
+    panelPinPestana_.assign(st_.pestanas.size(), fuera), pinPestanaHov_ = -1;
     const Rect *iconoPest[6] = {&icoCubo_, &icoMando_, &icoEnchufe_, &icoDeslizadores_, &icoFg_, &icoEfectos_};   /* (v1.18) y los efectos */
     auto nombrePest = [&](int i) { return i == 0 ? std::string(idioma::tr("3D")) : st_.pestanas[(size_t)i]; };
     Rect rayaPuesta{-10.0f, -10.0f, 0.0f, 0.0f};
@@ -2675,6 +2677,16 @@ void Hud::dibujaPanel(int vw, int vh) {
       if (i < 6)
         icono({t.x + (t.w - 56.0f * s) * 0.5f, t.y + (64.0f - 2.0f * rh) * s, 56.0f * s, 56.0f * s}, *iconoPest[i], mezcla(hex(0xC9D0D7u, 0), accent[0], rp),
               mezcla(hex(0xC9D0D7u, 1), accent[1], rp), mezcla(hex(0xC9D0D7u, 2), accent[2], rp), (0.85f + 0.15f * std::max(rh, rp)) * tenueT);
+      /* (v1.18) el pin de la pestana de entrada, arriba a la derecha de la tesela: encendido en la que lo tiene, y tenue
+         en la que lleva el raton encima, para ponerselo (Rodolfo: «un pequeño pin en la pestaña que quieres por defecto») */
+      if (!gris && (i == st_.pestanaInicio || t.inside(mx_, my_))) {
+        const Rect pin{t.x + t.w - 30.0f * s, t.y + 8.0f * s, 22.0f * s, 22.0f * s};
+        const bool esInicio = i == st_.pestanaInicio, hp = pin.inside(mx_, my_);
+        panelPinPestana_[(size_t)i] = pin;
+        if (hp) mask9(pin, 0, 11.0f * s, 1.0f, 1.0f, 1.0f, 0.12f), pinPestanaHov_ = i;
+        icono({pin.x + 4.0f * s, pin.y + 4.0f * s, 14.0f * s, 14.0f * s}, icoPin_, esInicio ? accent[0] : ink[0], esInicio ? accent[1] : ink[1],
+              esInicio ? accent[2] : ink[2], esInicio ? 1.0f : (hp ? 0.90f : 0.45f));
+      }
       /* en gris, la nota dice por que: solo se abre en el escritorio */
       /* (v1.18) y la del 3D en una pantalla que no lo tiene: que es un monitor 2D (Rodolfo: «en lo de 3d pon 2D monitor
          abajo») */
@@ -3794,6 +3806,15 @@ void Hud::dibujaPanel(int vw, int vh) {
         mask9({panelEsquina_.x + 18.0f - 5.0f * (float)k, panelEsquina_.y + 8.0f + 5.0f * (float)fila, 3.0f, 3.0f}, 0, 1.5f, c, c,
               c + 0.02f, 1.0f);
   }
+  /* (v1.18) y el del pin de una pestana */
+  if (pinPestanaHov_ >= 0 && (size_t)pinPestanaHov_ < panelPinPestana_.size() && !st_.menuIdioma) {
+    const std::string r = idioma::tr(pinPestanaHov_ == st_.pestanaInicio ? "Esta pestaña se abre de entrada" : "Abrir esta pestaña de entrada");
+    const Rect &pin = panelPinPestana_[(size_t)pinPestanaHov_];
+    const float w = textWidth(r, 12.5f) + 24.0f;
+    const Rect rr{pin.x + pin.w - w, pin.y + pin.h + 6.0f, w, 30.0f};
+    mask9(rr, 0, 10.0f, 0.0f, 0.0f, 0.0f, 0.90f);
+    text(r, rr.x + 12.0f, rr.y + 8.0f, 12.5f, ink[0], ink[1], ink[2], 0.95f);
+  }
   /* el rotulo del pin, al pasar por encima */
   if (hfij) {
     const std::string r = idioma::tr(st_.fijado ? "Fijado encima: un clic en el juego no cierra el panel. Pica para soltarlo."
@@ -3904,6 +3925,11 @@ Hud::Hit Hud::hitDetalle(float mxa, float mya, int *item, int *sub, float *frac)
   if (panelIdioma_.inside(mx, my)) return HitPanelIdioma;
   if (panelActualizar_.inside(mx, my)) return HitPanelActualizar;
   if (panelCopiar_.inside(mx, my)) return HitPanelCopiar;
+  for (size_t i = 0; i < panelPinPestana_.size(); i++)   /* (v1.18) el pin de la pestana, antes que la pestana */
+    if (panelPinPestana_[i].inside(mx, my)) {
+      if (sub) *sub = (int)i;
+      return HitPanelPinPestana;
+    }
   for (size_t i = 0; i < panelPestanas_.size(); i++)
     if (panelPestanas_[i].inside(mx, my)) {
       if ((i < st_.pestanaGris.size() && st_.pestanaGris[i]) || (st_.sin3D && i == 0)) return HitPanel;   /* (v1.16) en gris: no se abre */

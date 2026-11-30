@@ -48,6 +48,24 @@ struct DetectorProporcion {
 
   void olvidar() { *this = DetectorProporcion{}; }
 
+  /* (v1.18) la parte del alto que ocupa la imagen segun lo visto hasta ahora (1 si no hay franjas iguales arriba y
+     abajo), y sus filas. Para los divididos sin apretar que no llegan a «completo» (apretado.h) */
+  float altoImagen(int lado, int *de = nullptr, int *hasta = nullptr) const {
+    if (de) *de = 0;
+    if (hasta) *hasta = lado;
+    if (lado < 16 || visto.size() != (size_t)lado) return 1.0f;
+    const int medio = lado / 2;
+    if (visto[(size_t)medio] < 0.5f) return 1.0f;
+    int a = medio, b = medio + 1;
+    while (a > 0 && visto[(size_t)a - 1] >= 0.5f) a--;
+    while (b < lado && visto[(size_t)b] >= 0.5f) b++;
+    const int arriba = a, abajo = lado - b;
+    if (arriba < 4 || abajo < 4 || std::abs(arriba - abajo) > std::max(3, lado / 50) || b - a < lado / 4) return 1.0f;
+    if (de) *de = a;
+    if (hasta) *hasta = b;
+    return (float)(b - a) / (float)lado;
+  }
+
   /* un analisis sobre el cuadro entero (RGBA de lado x lado; `aspecto`, el ancho entre el alto de la ventana).
      true si cambio lo que hay que poner (`cuanto`) */
   bool analizar(const uint8_t *rgba, int lado, float aspecto, double ahora) {

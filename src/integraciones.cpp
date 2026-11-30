@@ -466,7 +466,7 @@ void comoTodos(Estado &e, const std::string &appid) {
 }
 
 /* ---- la linea ---- */
-std::string linea(const Ajustes &a, const std::string &nfExe, const std::string &nfGpu) {
+std::string linea(const Ajustes &a, const std::string &nfExe, const std::string &nfGpu, bool makoEscala) {
   auto si = [&](const char *k) {
     const auto it = a.find(k);
     return it != a.end() && it->second == "1";
@@ -488,10 +488,17 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
          el juego tiene que ir por Wayland.
      Lo que «Otros parametros» ya diga de esas variables, manda */
   const bool hdrGs = gs && si("hdr_gamescope");
+  bool ataMako = false;
+  {
+    std::string w, h, w2, h2;
+    ataMako = gs && makoEscala && !si("reescalado") && medida(val("salida"), w, h) && medida(val("render"), w2, h2);
+  }
   if (gs) {
     partes.push_back("gamescope");
     std::string w, h;
-    if (medida(val("render"), w, h)) partes.insert(partes.end(), {"-w", w, "-h", h});
+    /* (v1.18) con el reescalado de MAKO el juego se abre a la resolucion de salida: el que sube es MAKO (integraciones.h) */
+    if (ataMako && medida(val("salida"), w, h)) partes.insert(partes.end(), {"-w", w, "-h", h});
+    else if (medida(val("render"), w, h)) partes.insert(partes.end(), {"-w", w, "-h", h});
     if (medida(val("salida"), w, h)) partes.insert(partes.end(), {"-W", w, "-H", h});
     if (!val("escala").empty()) partes.insert(partes.end(), {"-S", val("escala")});
     if (si("reescalado")) partes.insert(partes.end(), {"-F", val("filtro").empty() ? std::string("fsr") : val("filtro")});
@@ -502,6 +509,7 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
     partes.push_back("--");
   }
   std::vector<std::string> vars;
+  if (ataMako) vars.push_back("ODYSSEYVK_RENDER=" + val("render"));
   for (const Variable &v : kVariables) {
     if (!si(v.clave)) continue;
     vars.push_back(std::string(v.nombre) + "=1");
@@ -730,6 +738,15 @@ bool leerLinea(const std::string &lin, Leida &l) {
         }
       }
     if (!nuestra) otrosVars.push_back(crudoDe(t[r]));
+  }
+  /* (v1.18) ODYSSEYVK_RENDER=AxB con gamescope: la resolucion de render (gamescope va a la de salida y sube MAKO) */
+  for (size_t k = 0; k < otrosVars.size(); k++) {
+    std::string mw, mh;
+    if (otrosVars[k].rfind("ODYSSEYVK_RENDER=", 0) != 0 || a["gamescope"] != "1" || !medida(otrosVars[k].substr(17), mw, mh)) continue;
+    a["render"] = otrosVars[k].substr(17);
+    l.makoRender = true;
+    otrosVars.erase(otrosVars.begin() + (long)k);
+    break;
   }
   /* NEURAL_FORGE_TARGET_EXE sin NEURAL_FORGE_ENABLE=1 no es nuestro: se queda con las demas */
   if (!exe.empty() && a["neural_forge"] != "1") otrosVars.push_back("NEURAL_FORGE_TARGET_EXE=" + citar(exe)), exe.clear();
@@ -1238,6 +1255,23 @@ const std::vector<TarjetaJuego> &tarjetasParaJuego() {
   return v;
 }
 
+bool makoEscalaDe(const Estado &e, const std::string &appid) {
+  if (appid.empty() || !mako::instalado()) return false;
+  const std::string exe = mako::exeDeJuego(appid, exeDe(e, appid));
+  return !exe.empty() && mako::leer(exe).escala;
+}
+
+double factorMako(const Ajustes &a) {
+  auto alto = [&](const char *clave) {
+    const auto it = a.find(clave);
+    std::string w, h;
+    return it != a.end() && medida(strTrim(it->second), w, h) ? std::atof(h.c_str()) : 0.0;
+  };
+  const double s = alto("salida"), r = alto("render");
+  if (s <= 0.0 || r <= 0.0) return 0.0;
+  return std::max(1.0, std::min(2.0, s / r));
+}
+
 /* ---- poner al dia y escribir ---- */
 bool sincronizar(Estado &e, const std::vector<std::string> &appids, const std::map<std::string, std::string> &steam) {
   bool cambio = false;
@@ -1277,7 +1311,7 @@ std::map<std::string, std::string> porEscribir(const Estado &e, const std::vecto
     if (const auto it = e.juegos.find(id); it != e.juegos.end() && it->second.propia) continue;
     const auto s = steam.find(id);
     const std::string cur = s == steam.end() ? std::string() : s->second;
-    const std::string quiero = linea(efectivo(e, id), exeDe(e, id), gpuDe(e, id));
+    const std::string quiero = linea(efectivo(e, id), exeDe(e, id), gpuDe(e, id), makoEscalaDe(e, id));
     Leida l;
     if (!leerLinea(cur, l)) {
       /* una que no se sabe leer solo se pisa si ya se vio y se pidio llevarla (`comoTodos`, «Usar la de OdysseyVK») */
@@ -1291,7 +1325,7 @@ std::map<std::string, std::string> porEscribir(const Estado &e, const std::vecto
     for (const auto &[k, v] : l.ajustes) comoEsta[k] = v;
     /* (v1.18) salvo la que lleva gamescope sin DISABLE_GAMESCOPE_WSI=1: dice lo mismo que la que se
        quiere, pero es la que tumba gamescope, y hay que escribirla con la variable */
-    if (!l.faltaWsi && linea(comoEsta, l.nfExe, l.nfGpu) == quiero) continue;
+    if (!l.faltaWsi && linea(comoEsta, l.nfExe, l.nfGpu, l.makoRender) == quiero) continue;
     if (strTrim(cur) == quiero) continue;
     sal[id] = quiero;
   }

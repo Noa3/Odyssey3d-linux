@@ -542,6 +542,21 @@ bool panelFijado() {
   std::string t;
   return readSmallFile(rutaAjusteOdyssey("panel-fijado"), t) && strTrim(t) == "si";
 }
+/* (v1.18) Rodolfo: «que puedas poner un pequeño pin en la pestaña que quieres por defecto, que sea de entrada la de
+   juegos por stock» */
+int pestanaInicio() {
+  std::string t;
+  if (!readSmallFile(rutaAjusteOdyssey("panel-pestana"), t)) return 1;
+  t = strTrim(t);
+  if (t.empty() || t.size() > 2 || !std::isdigit((unsigned char)t[0])) return 1;
+  return std::atoi(t.c_str());
+}
+void fijarPestanaInicio(int cual) {
+  if (FILE *f = std::fopen(rutaAjusteOdyssey("panel-pestana").c_str(), "we")) {
+    std::fprintf(f, "%d\n", cual);
+    std::fclose(f);
+  }
+}
 void fijarPanel(bool si) {
   if (FILE *f = std::fopen(rutaAjusteOdyssey("panel-fijado").c_str(), "we")) {
     std::fputs(si ? "si\n" : "no\n", f);

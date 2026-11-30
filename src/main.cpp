@@ -3597,7 +3597,7 @@ static int cmdIntegraciones(int argc, char **argv) {
     if (integ::secundariaNf(s, a.count("juego_tarjeta") ? a.at("juego_tarjeta") : std::string()))
       std::printf("  %-18s %s · %s · PCIe %d.0 x%d (la tarjeta puede x%d)%s\n", "(la segunda)", s.valor().c_str(), s.nombre.c_str(),
                   s.gen, s.ancho, s.anchoTarjeta, s.delMonitor ? " · da tambien el monitor 3D" : "");
-    std::printf("OdysseyVK: %s\n", integ::linea(a, l.nfExe, l.nfGpu).c_str());
+    std::printf("OdysseyVK: %s\n", integ::linea(a, l.nfExe, l.nfGpu, l.makoRender).c_str());
     return 0;
   }
   if (que != "ver") {
@@ -3632,7 +3632,7 @@ static int cmdIntegraciones(int argc, char **argv) {
     /* (v1.18) con anticheat, la capa de OdysseyVK no entra en el juego (integ::efectivo) */
     if (const std::string ac = integ::sinCapa(id); !ac.empty())
       std::printf("    anticheat: %s → sin la capa de OdysseyVK (la profundidad, de la red)\n", ac.c_str());
-    const std::string l = integ::linea(integ::efectivo(e, id), integ::exeDe(e, id), integ::gpuDe(e, id));
+    const std::string l = integ::linea(integ::efectivo(e, id), integ::exeDe(e, id), integ::gpuDe(e, id), integ::makoEscalaDe(e, id));
     std::printf("    OdysseyVK: %s%s\n", l.empty() ? "(nada)" : l.c_str(), pend.count(id) ? "   ← por escribir" : "");
   }
   return 0;
@@ -5825,6 +5825,7 @@ static int cmdServe(int argc, char **argv) {
   double otrosDesde = 0.0;        /* ultimo momento en que cuidamos a las demas ventanas */
   bool otrosAvisado = false;      /* el aviso de por que las bajamos va una sola vez */
   double enfriadoHasta = 0.0;     /* cerramos una sesion hace poco: hasta aqui no se ofrece otra */
+  std::string reofrecerUuid;      /* (v1.18) la sesion se cerro porque cambio «Monitor 3D sin soporte»: esa ventana se vuelve a mirar ya */
   int muertesSeguidas = 0;        /* sesiones que murieron apenas empezaron */
   FrenoJuego freno;               /* (v1.18) el juego que pierde la pantalla completa al entrar el 3D: frenojuego.h */
   /* (v1.18) el foco del juego mientras arranca el visor: ver «el visor nace activo» mas abajo */
@@ -6129,6 +6130,14 @@ static int cmdServe(int argc, char **argv) {
           }
         }
         hijoDesde = 0.0;
+        /* (v1.18) la cerramos nosotros porque cambio «Monitor 3D sin soporte»: ni enfriado ni cuenta de muertes, y la
+           ventana deja de estar preguntada para que lo de abajo le abra la sesion que ahora le toca */
+        if (!reofrecerUuid.empty()) {
+          preguntadas.erase(reofrecerUuid);
+          reofrecerUuid.clear();
+          muertesSeguidas = 0;
+          enfriadoHasta = now + 1.0;
+        }
         /* Red de seguridad: el visor, al irse por su pie, restaura el panel y borra la instantanea.
            Si la instantanea sigue ahi es que el visor se fue de golpe (SIGKILL, cuelgue) y el monitor
            se quedo en modo 3D con la lente encendida. */
@@ -7028,6 +7037,22 @@ static int cmdServe(int argc, char **argv) {
                                     ? (long long)sb.st_mtim.tv_sec * 1000000000LL + (long long)sb.st_mtim.tv_nsec + (long long)sb.st_size
                                     : -1;
         if (marcaConf == -2) marcaConf = marca;   /* la primera vez solo se apunta */
+        /* (v1.18) «Monitor 3D sin soporte» cambiado con una sesion abierta. Rodolfo, que lo pico desde el panel de la
+           pastilla con un video en 3D: «it took me to the regular 3d pill when clicking x the first time»: la sesion 3D
+           seguia tal cual hasta que salio de pantalla completa. Ahora se cierra y esa ventana se vuelve a mirar: le toca
+           la de ShaderHub (o, al reves, la de 3D) */
+        {
+          static int sin3dAntes = -1;
+          const int sin3dAhora = pantallas::forzado2D() ? 1 : 0;
+          if (sin3dAntes >= 0 && sin3dAhora != sin3dAntes && hijo > 0 && !hijoUuid.empty()) {
+            std::printf("[serve] «Monitor 3D sin soporte» %s con una sesion %s abierta: se cierra y se abre la que toca ahora\n",
+                        sin3dAhora ? "puesto" : "quitado", g_sesionSin3D ? "de ShaderHub" : "3D");
+            std::fflush(stdout);
+            reofrecerUuid = hijoUuid;
+            ::kill(hijo, SIGTERM);
+          }
+          sin3dAntes = sin3dAhora;
+        }
         /* sin ninguna red al arrancar: en cuanto la abierta aparece en su carpeta (el boton de descarga
            del panel), se toma para el siguiente visor (v0.94) */
         if (redActiva.empty() && fileExists(rutaRedNuestra())) elegirRedes();
@@ -7281,7 +7306,7 @@ static int cmdServe(int argc, char **argv) {
          cuadros) y lo demas se deja como esta. Si no se sabe de ninguna pantalla (no se pudo leer el nucleo), todo sigue
          como siempre. `shaderhub = no` en serve.conf la quita */
       std::string salidaSin3D;
-      bool sin3D = false;
+      bool sin3D = false, forzadaEn = false;   /* forzadaEn: es el monitor 3D, marcado «sin soporte» */
       if (wm.fullscreenCandidate(w, {}) && !preguntadas.count(w.uuid)) {
         const std::vector<pantallas::Pantalla> pv = pantallas::lista();
         if (!pv.empty()) {
@@ -7291,7 +7316,7 @@ static int cmdServe(int argc, char **argv) {
             if (cx >= s.x && cx < s.x + s.w && cy >= s.y && cy < s.y + s.h) en = s.name;
           bool vista = false, con3D = false;
           for (const pantallas::Pantalla &p : pv)
-            if (p.conector == en) vista = true, con3D = p.clase == pantallas::Con3D;
+            if (p.conector == en) vista = true, con3D = p.clase == pantallas::Con3D, forzadaEn = p.forzada;
           sin3D = vista ? !con3D : !pantallas::hay3D(pv);
           if (sin3D) salidaSin3D = en;
         }
@@ -7299,11 +7324,15 @@ static int cmdServe(int argc, char **argv) {
       if (sin3D && !ignoredApp(w, cfg.ignore) && now >= enfriadoHasta &&
           (!esJuego(w.appId) || (fullVisto.count(w.uuid) && now - fullVisto[w.uuid] >= 4.0)) && !freno.frenada(w.uuid, now)) {
         preguntadas.insert(w.uuid);
-        if (esJuego(w.appId) && cfg.shaderHub && !dry && !salidaSin3D.empty()) {
+        /* (v1.18) en el monitor 3D marcado «sin soporte», tambien los videos: el interruptor dice que TODO pasa a
+           ShaderHub, y sin esto un video a pantalla completa se quedaba sin pastilla ninguna (Rodolfo: «pressing monitor
+           without 3d support spatialhub makes the pill not show anymore»; su registro: «zen esta a pantalla completa
+           en DP-4, que no tiene 3D: no se ofrece el 3D»). En las pantallas que nunca tuvieron 3D, como antes: solo juegos */
+        if ((esJuego(w.appId) || forzadaEn) && cfg.shaderHub && !dry && !salidaSin3D.empty()) {
           g_sesionSin3D = true;
           sesionSalida = salidaSin3D;
           hijo = spawnViewer(exe, w.uuid, "conv", cfg.red, cfg.cada, redActiva, salidaSin3D, redOtra, false, cfg.suavizado, &cfg, false,
-                             std::string(), false, false);
+                             std::string(), false, !esJuego(w.appId));
           hijoDesde = now;
           hijoUuid = w.uuid;
           hijoApp = strLower(w.appId);

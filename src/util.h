@@ -88,6 +88,10 @@ void marcaArranque(const char *paso);
 std::string resumenArranque();
 /* el pin del panel de ajustes (rama experimental): fijado encima o no, en ~/.config/odysseyvk/panel-fijado (v1.18; antes en ~/.local/state) */
 bool panelFijado();
+/* (v1.18) la pestana con la que se abre el panel en el escritorio (su pin): en ~/.config/odysseyvk/panel-pestana. De
+   fabrica, Juegos (la 1) */
+int pestanaInicio();
+void fijarPestanaInicio(int cual);
 void fijarPanel(bool si);
 /* el color de resaltado de KDE (de ~/.config/kdeglobals), 0..1; false si no lo hay */
 bool colorResaltadoKde(float rgb[3]);

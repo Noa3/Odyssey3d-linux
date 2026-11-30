@@ -1756,7 +1756,7 @@ bool VkWeave::prepareConverter(int sz, std::string *err) {
   return true;
 }
 
-bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera) {
+bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera, float anchoEntero) {
   if (!dev_ || !small_.valid() || !smallSet_) {
     if (err) *err = "el conversor no está preparado";
     return false;
@@ -1776,6 +1776,12 @@ bool VkWeave::readSmall(std::vector<uint8_t> &rgba, std::string *err, bool enter
     t4[0] = 0.0f;
     t4[3] = 1.0f;   /* copia pura: sin campo de la lente ni trama */
     if (entera) ((float *)(ub + kOffTun10))[0] = 0.0f;   /* el cuadro entero, aunque el conversor use media fuente */
+    if (anchoEntero > 0.0f) {
+      /* (v1.18) sin deformar: el sombreador saca su sitio de gl_FragCoord / res, asi que basta decirle otro ancho */
+      res[0] = anchoEntero;
+      ((float *)(ub + kOffTun11))[3] = 0.0f;
+      memset(ub + kOffTun14, 0, 16);
+    }
     void *q = nullptr;
     if (vkMapMemory(dev_->device(), smallUboMem_, 0, kUboBytes, 0, &q) != VK_SUCCESS) {
       if (err) *err = "no se pudo actualizar los parametros de la copia pequena";

@@ -31,6 +31,9 @@ public:
   /* "Playing" | "Paused" | "Stopped" | "" si no se pudo leer. */
   bool status(std::string *state, std::string *err = nullptr);
 
+  /* (v1.18) El titulo de lo que suena (xesam:title). Lo usa apretado.h: «VR», «Full SBS», «Half SBS». */
+  bool titulo(std::string *t);
+
   /* Alterna la reproducción. */
   bool playPause(std::string *err = nullptr);
 

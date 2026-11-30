@@ -85,13 +85,24 @@ void comoTodos(Estado &e, const std::string &appid);
 /* ---- la linea ---- */
 /* la linea de lanzamiento de unos ajustes, con el ejecutable de Neural Forge si va puesto:
    gamescope -w 2048 -h 1536 -W 3840 -H 2160 -S stretch -f --force-grab-cursor -- env MANGOHUD=1 ... %command% --x */
-std::string linea(const Ajustes &a, const std::string &nfExe, const std::string &nfGpu = std::string());
+std::string linea(const Ajustes &a, const std::string &nfExe, const std::string &nfGpu = std::string(), bool makoEscala = false);
+/* (v1.18) `makoEscala`: el juego reescala con MAKO (su perfil; makoEscalaDe). Rodolfo: «que los botones de factor esten
+   ligados a la resolucion de gamescope, para no confundir y poder quitarlos»: el factor de MAKO es salida / render
+   (factorMako), y entonces gamescope NO reescala: abre el juego a la resolucion de salida (-w -h = -W -H) y es MAKO el
+   que dibuja a la de render. La de render viaja en la linea como ODYSSEYVK_RENDER=AxB, para que leerLinea la devuelva
+   (si no, al leer la linea de vuelta la de render pasaria a ser la de salida) */
+struct Estado;
+bool makoEscalaDe(const Estado &e, const std::string &appid);
+/* el factor del reescalado de MAKO con esos ajustes: alto de `salida` entre alto de `render`, de 1 a 2 (lo que MAKO
+   admite); 0 si no se sabe */
+double factorMako(const Ajustes &a);
 /* lo que dice una linea de Steam: `ajustes` solo trae las claves que la linea decide (sin gamescope no dice nada
    de su resolucion). Falso si no se sabe leer. */
 struct Leida {
   Ajustes ajustes;
   std::string nfExe;
   std::string nfGpu;   /* (v1.18) el NEURAL_FORGE_OFFLOAD_GPU de la linea si no es el de secundariaNf (vacio: el nuestro) */
+  bool makoRender = false;   /* (v1.18) lleva ODYSSEYVK_RENDER: la de render es esa, y gamescope va a la de salida */
   bool faltaWsi = false;   /* (v1.18) lleva gamescope sin DISABLE_GAMESCOPE_WSI=1 (o, con su HDR, sin __NV_DISABLE_EXPLICIT_SYNC=1): asi se puede caer */
 };
 bool leerLinea(const std::string &linea, Leida &l);

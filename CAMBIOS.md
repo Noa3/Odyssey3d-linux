@@ -50,6 +50,63 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## El panel: carátulas siempre, un pin para la pestaña de entrada, y el reescalado de MAKO atado a las resoluciones (v1.18)
+
+- **Las carátulas de Juegos.** Rodolfo: «parece ser que no tengo imágenes en juegos». En su disco estaban (la caché
+  de Steam) y el panel sabía leerlas: solo se pedían al picar la pestaña por uno de los caminos. MEDIDO en un KWin
+  aparte con su biblioteca de verdad: entrando por el atajo de la primera página (o volviendo del informe de un
+  error) las cartas salían lisas, con su inicial. Ahora se piden siempre que se va a pintar Juegos.
+- **El pin de la pestaña de entrada.** Rodolfo: «que puedas poner un pequeño pin en la pestaña que quieres por
+  defecto, que sea de entrada la de juegos por stock». Cada pestaña enseña un pin arriba a la derecha al pasar el
+  ratón; picado, el panel se abre ahí (en el escritorio; con una sesión abierta se abre, como siempre, en la del
+  3D). De fábrica, Juegos. Se guarda en `~/.config/odysseyvk/panel-pestana`. Abrir en Juegos cuesta leer las
+  carátulas: MEDIDO, 11 ms con sus 11 juegos.
+- **«Reescalar con MAKO» también en «todos los juegos».** Rodolfo: «al presionar reescalado por mako ofrece
+  instalarlo, o no hace nada», «también quiero que se pueda elegir mako en el menú general, no solo en cada juego».
+  En la vista general solo dejaba una nota abajo («se elige en cada juego»). MAKO no tiene un perfil para todos, así
+  que ahora se pone en el perfil de cada juego de Steam del que se sabe el ejecutable (PROBADO con una copia de sus
+  ajustes: 9 juegos), y el método, la nitidez y volver a «Nada» o «Gamescope» van igual, a todos.
+- **Fuera los botones de «Factor».** Rodolfo: «que los botones de factor estén ligados a la resolución de gamescope,
+  para no confundir y poder quitarlos, si es que se puede», «o que si no se usa gamescope igual puedas seleccionarlo
+  en botones simples». El factor de MAKO sale ahora de dos resoluciones: la de salida entre la de renderizado (de ×1
+  a ×2, lo que MAKO admite).
+  - Con gamescope son las suyas («Resolución de renderizado» y «Resolución de salida»), y entonces gamescope ya no
+    reescala: abre el juego a la de salida (`-w -h` iguales a `-W -H`) y es MAKO el que dibuja a la de renderizado.
+    Esa resolución viaja en la línea de Steam como `ODYSSEYVK_RENDER=AxB` para poder leerla de vuelta.
+  - Sin gamescope, una fila de botones de resolución en Reescalado (solo las que caben entre ×1 y ×2 de la de salida).
+  - PROBADO: de QXGA a 4K queda ×1,41; con FHD, ×2; con QHD, ×1,5; la línea atada se lee y se vuelve a escribir igual.
+  - SIN PROBAR con un juego abierto: que con gamescope a la resolución de salida y MAKO subiendo se vea bien.
+
+## El monitor 3D marcado «sin soporte»: la pastilla de ShaderHub también en los vídeos, y al momento (v1.18)
+
+- Rodolfo: «pressing monitor without 3d support spatialhub makes the pill not show anymore», «it took me to the
+  regular 3d pill when clicking x the first time». Su registro: tras picar el interruptor con un vídeo en 3D, la sesión
+  3D siguió igual hasta que salió de pantalla completa, y después «zen esta a pantalla completa en DP-4, que no tiene
+  3D: no se ofrece el 3D»: ninguna pastilla.
+- **Causa**: en una pantalla sin 3D el servicio solo abría la sesión de ShaderHub para los juegos, y el cambio del
+  interruptor no tocaba la sesión que ya estaba abierta.
+- **Arreglo**: en el monitor 3D marcado «sin soporte» los vídeos también reciben la sesión de ShaderHub (en las
+  pantallas que nunca tuvieron 3D, como antes: solo juegos), y al cambiar el interruptor con una sesión abierta se
+  cierra y se abre la que toca (de 3D a ShaderHub o al revés), sin enfriado.
+- SIN PROBAR en su escritorio (estaba usándolo): compila y la lógica está leída, nada más.
+
+## El vídeo dividido que trae sus dos imágenes sin apretar («VR Edition»): ya no sale ovalado (v1.18)
+
+- Rodolfo, con «Edge of Space (VR Edition)» a pantalla completa: «y este ovalado». MEDIDO: el vídeo es de 1280×664,
+  dos imágenes de 640×664 sin apretar (las de los visores de cartón). Llena el cuadro como un medio SBS, así que la
+  regla de las franjas (el «completo» de 32:9) no lo veía, y cada mitad se estiraba al ancho entero.
+- **Cómo se reconoce** (`src/apretado.h`), porque por la forma del cuadro no se puede:
+  - por el **título** del vídeo, que el navegador publica por MPRIS: «VR», «Cardboard», «Full SBS», «FSBS» dicen
+    sin apretar; «Half SBS», «HSBS», apretado (VR180 y 360 no cuentan). El título no se escribe en el registro;
+  - por la **imagen**: apretada a la mitad, sus cambios en horizontal son más bruscos que en vertical. MEDIDO con 208
+    cuadros de 11 vídeos: separa el 85 % cuadro a cuadro, pero no basta sola (un vídeo con mucha línea horizontal
+    apretado mide como otro sin apretar), así que sin título solo se atreve con lo que queda muy por debajo (este
+    vídeo: −0,37 de media; lo decide a las 12 escenas) y con título solo sirve para desmentirlo;
+  - **a mano**: picar otra vez en «Dividido» pasa de automática a «sin estirar» y a «estirada al ancho».
+- PROBADO en el compositor aparte con 12 cuadros de ese vídeo: por la imagen a las 12 escenas, por el título al
+  instante y a mano; cada vista queda al 54 % del ancho (640×664). Un medio SBS de control se queda como estaba.
+- SIN PROBAR con el navegador de verdad (que el título llegue por MPRIS en su Zen).
+
 ## «Movie Mode»: el visor, al ritmo de la película (v1.18)
 
 - Rodolfo: «Cuando detectes que un video va a 24 cuadros por segundo, significa que es una película. Quiero que

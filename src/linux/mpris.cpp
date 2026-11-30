@@ -156,6 +156,41 @@ bool Mpris::status(std::string *state, std::string *err) {
 #endif
 }
 
+bool Mpris::titulo(std::string *t) {
+  if (t) t->clear();
+#ifdef HAVE_SDBUS
+  if (!bus_ || name_.empty()) return false;
+  sd_bus_error error = SD_BUS_ERROR_NULL;
+  sd_bus_message *reply = nullptr;
+  const int r = sd_bus_call_method(bus_, name_.c_str(), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties",
+                                   "Get", &error, &reply, "ss", kPlayerIface, "Metadata");
+  sd_bus_error_free(&error);
+  if (r < 0) return false;
+  bool hay = false;
+  /* un variante con un diccionario de variantes: se busca xesam:title y lo demas se salta */
+  if (sd_bus_message_enter_container(reply, 'v', "a{sv}") >= 0 && sd_bus_message_enter_container(reply, 'a', "{sv}") >= 0) {
+    while (!hay && sd_bus_message_enter_container(reply, 'e', "sv") > 0) {
+      const char *clave = nullptr;
+      if (sd_bus_message_read_basic(reply, 's', &clave) < 0) break;
+      if (clave && std::string(clave) == "xesam:title") {
+        const char *v = nullptr;
+        if (sd_bus_message_read(reply, "v", "s", &v) >= 0 && v) {
+          if (t) *t = v;
+          hay = true;
+        }
+      } else if (sd_bus_message_skip(reply, "v") < 0) {
+        break;
+      }
+      sd_bus_message_exit_container(reply);
+    }
+  }
+  sd_bus_message_unref(reply);
+  return hay;
+#else
+  return false;
+#endif
+}
+
 bool Mpris::playPause(std::string *err) {
 #ifdef HAVE_SDBUS
   if (!bus_ || name_.empty()) {

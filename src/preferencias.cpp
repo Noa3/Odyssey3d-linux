@@ -1358,6 +1358,43 @@ std::string g_informeDiag;
 int g_volverCual = 0;
 long g_volverHasta = 0;
 
+/* (v1.18) las resoluciones a las que MAKO puede dibujar para una salida de ese alto: las de siempre que quedan entre la
+   mitad y el total (MAKO sube de 1 a 2 veces) */
+static std::vector<const integ::Resolucion *> resolucionesDeMako(double altoSalida) {
+  std::vector<const integ::Resolucion *> v;
+  for (const integ::Resolucion &x : integ::resoluciones()) {
+    int w = 0, h = 0;
+    if (std::sscanf(x.medida, "%dx%d", &w, &h) == 2 && h > 0 && altoSalida / h >= 0.999 && altoSalida / h <= 2.001) v.push_back(&x);
+  }
+  return v;
+}
+
+/* (v1.18) el factor de MAKO de cada juego que reescala con el, al que le toca por sus resoluciones (integ::factorMako).
+   Rodolfo: «que los botones de factor esten ligados a la resolucion de gamescope [...] o que si no se usa gamescope igual
+   puedas seleccionarlo en botones simples». `aviso`: lo que quedo, si se da */
+static void ataFactorMako(const std::vector<Juego> &juegos, std::string *aviso) {
+  if (!mako::instalado()) return;
+  const integ::Estado e = integ::cargar();
+  double ultimo = 0.0;
+  auto uno = [&](const std::string &id) {
+    const std::string x = mako::exeDeJuego(id, integ::exeDe(e, id));
+    if (x.empty()) return;
+    const mako::Perfil pf = mako::leer(x);
+    const double f = integ::factorMako(integ::efectivo(e, id));
+    if (!pf.escala || f <= 0.0) return;
+    ultimo = f;
+    if (std::fabs(pf.escalaFactor - f) < 0.005) return;
+    char num[16];
+    std::snprintf(num, sizeof num, "%.2f", f);
+    std::string err;
+    mako::fijar(x, {{"scaling_factor", num}}, &err);
+  };
+  if (!g_integJuego.empty()) uno(g_integJuego);
+  else
+    for (const Juego &j : juegos) uno(j.id);
+  if (aviso && ultimo > 0.0) *aviso = idioma::trf("MAKO sube ×{}: el juego lo toma al abrirse", {conDecimal(ultimo, 2)});
+}
+
 bool cambiarIntegracion(const std::string &clave, const std::string &valor, const std::vector<Juego> &juegos,
                         std::string *aviso) {
   const std::vector<std::string> ids = idsDe(juegos);
@@ -1370,6 +1407,7 @@ bool cambiarIntegracion(const std::string &clave, const std::string &valor, cons
     if (aviso) *aviso = idioma::trf("no se pudo guardar: {}", {err});
     return true;
   }
+  if (clave == "render" || clave == "salida") ataFactorMako(juegos, nullptr);   /* (v1.18) el factor de MAKO va con ellas */
   if (aviso) *aviso = dichoDe(integ::aplicar(ids, true));
   return true;
 }
@@ -1385,6 +1423,21 @@ size_t cpDespues(const std::string &s, size_t i) {
   i++;
   while (i < s.size() && ((unsigned char)s[i] & 0xC0) == 0x80) i++;
   return i;
+}
+
+/* (v1.18) los ejecutables a los que va el reescalado de MAKO: el del juego `jid`, o sin juego («todos los juegos») los de
+   todos los juegos de Steam de los que se sabe (el que apunto el visor o el de la lista de Neural Forge). Sin MAKO, ninguno */
+static std::vector<std::string> exesDeMako(const integ::Estado &e, const std::string &jid, const std::vector<Juego> &juegos) {
+  std::vector<std::string> v;
+  if (!mako::instalado()) return v;
+  auto pon = [&](const std::string &id) {
+    const std::string x = mako::exeDeJuego(id, integ::exeDe(e, id));
+    if (!x.empty() && std::find(v.begin(), v.end(), x) == v.end()) v.push_back(x);
+  };
+  if (!jid.empty()) pon(jid);
+  else
+    for (const Juego &j : juegos) pon(j.id);
+  return v;
 }
 
 void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::vector<std::string> &ids) {
@@ -1716,9 +1769,15 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
   sec.rotulo = idioma::tr("REESCALADO");
   pon(sec, "");
   {
-    const std::string exeEsc = jid.empty() || !mako::instalado() ? std::string() : mako::exeDeJuego(jid, integ::exeDe(e, jid));
+    /* (v1.18) en «todos los juegos», el de MAKO va a los perfiles de todos los juegos de los que se sabe el ejecutable
+       (MAKO no tiene un perfil para todos). Rodolfo: «al presionar reescalado por mako ofrece instalarlo, o no hace
+       nada»: ahi solo salia una nota abajo */
+    const std::vector<std::string> exesEsc = exesDeMako(e, jid, juegos);
+    const std::string exeEsc = exesEsc.empty() ? std::string() : exesEsc.front();
     const mako::Perfil pe = exeEsc.empty() ? mako::Perfil{} : mako::leer(exeEsc);
-    const bool conGs = val("reescalado") == "1", conMako = !conGs && !exeEsc.empty() && pe.escala;
+    bool todosConMako = !exesEsc.empty();
+    for (const std::string &x : exesEsc) todosConMako = todosConMako && mako::leer(x).escala;
+    const bool conGs = val("reescalado") == "1", conMako = !conGs && todosConMako;
     Hud::ItemPanel r;
     r.tipo = Hud::ItemPanel::Opciones, r.rotulo = idioma::tr("Reescalar con"), r.opciones = {idioma::tr("Nada"), "Gamescope", "MAKO"};
     r.ayudas = {idioma::tr("El juego dibuja a la resolución de la pantalla"),
@@ -1741,17 +1800,37 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
                   idioma::tr(hayLs ? "El de Lossless Scaling, más ligero" : "El de Lossless Scaling: hace falta tenerlo instalado en Steam")};
       m.elegido = pe.escalaMetodo == "ls1" ? 1 : pe.escalaMetodo == "ls1-performance" ? 2 : 0;
       pon(m, "integ:mako_metodo");
-      Hud::ItemPanel fa;
-      fa.tipo = Hud::ItemPanel::Opciones, fa.rotulo = idioma::tr("Factor"), fa.opciones = {"×1,25", "×1,5", "×1,75", "×2"};
-      const double fs[4] = {1.25, 1.5, 1.75, 2.0};
-      fa.elegido = -1;
-      for (int k = 0; k < 4; k++) {
-        if (std::fabs(pe.escalaFactor - fs[k]) < 0.01) fa.elegido = k;
-        /* a que resolucion dibuja el juego en una pantalla 4K, para hacerse una idea */
-        fa.ayudas.push_back(idioma::trf("En 3840 × 2160 el juego dibuja a {} × {}", {std::to_string((int)std::lround(3840.0 / fs[k])), std::to_string((int)std::lround(2160.0 / fs[k]))}));
+      /* (v1.18) el factor ya no se elige suelto: sale de las resoluciones (integ::factorMako). Con gamescope, de las
+         suyas (renderizado y salida, en GAMESCOPE); sin el, de una fila de botones de resolucion aqui mismo, con la de
+         salida de siempre (la de la pantalla). Rodolfo: «que los botones de factor esten ligados a la resolucion de
+         gamescope, para no confundir y poder quitarlos [...] o que si no se usa gamescope igual puedas seleccionarlo en
+         botones simples» */
+      {
+        int sw = 0, sh = 0;
+        std::sscanf(val("salida").c_str(), "%dx%d", &sw, &sh);
+        const double fac = integ::factorMako(ef);
+        if (val("gamescope") == "1") {
+          Hud::ItemPanel nf;
+          nf.tipo = Hud::ItemPanel::Nota;
+          nf.rotulo = idioma::trf("MAKO sube ×{}: de la resolución de renderizado a la de salida, las de GAMESCOPE", {conDecimal(fac > 0.0 ? fac : pe.escalaFactor, 2)});
+          pon(nf, "");
+        } else {
+          Hud::ItemPanel fa;
+          fa.tipo = Hud::ItemPanel::Opciones, fa.rotulo = idioma::tr("Resolución de renderizado"), fa.elegido = -1, fa.propio = propio("render");
+          for (const integ::Resolucion *x : resolucionesDeMako((double)sh)) {
+            int w = 0, h = 0;
+            std::sscanf(x->medida, "%dx%d", &w, &h);
+            if (val("render") == x->medida) fa.elegido = (int)fa.opciones.size();
+            fa.opciones.push_back(x->abrev);
+            fa.ayudas.push_back(std::to_string(w) + " × " + std::to_string(h) + " · ×" + conDecimal(h > 0 ? (double)sh / h : 1.0, 2));
+          }
+          if (!fa.opciones.empty()) pon(fa, "integ:mako_render");
+          Hud::ItemPanel nf;
+          nf.tipo = Hud::ItemPanel::Nota;
+          nf.rotulo = idioma::trf("MAKO sube ×{} hasta {} × {} (la resolución de salida, en GAMESCOPE)", {conDecimal(fac > 0.0 ? fac : pe.escalaFactor, 2), std::to_string(sw), std::to_string(sh)});
+          pon(nf, "");
+        }
       }
-      if (fa.elegido < 0) fa.elegido = 4, fa.opciones.push_back("×" + conDecimal(pe.escalaFactor, 2)), fa.ayudas.push_back("");
-      pon(fa, "integ:mako_factor");
       Hud::ItemPanel ni;
       ni.tipo = Hud::ItemPanel::Opciones, ni.rotulo = idioma::tr("Nitidez"), ni.opciones = {"0,3", "0,5", "0,8", "1"};
       const double ns[4] = {0.3, 0.5, 0.8, 1.0};
@@ -1763,7 +1842,8 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
       Hud::ItemPanel nm;
       nm.tipo = Hud::ItemPanel::Nota;
       const bool makoPuesto = val("mako") == "1";
-      nm.rotulo = exeEsc + " · " + std::string(idioma::tr(makoPuesto ? "va en su perfil de MAKO; se aplica al abrir el juego" : "ENABLE_MAKO está apagado: se guarda para cuando lo pongas"));
+      nm.rotulo = (jid.empty() ? idioma::trf("{} juegos", {std::to_string(exesEsc.size())}) : exeEsc) + " · " +
+                  std::string(idioma::tr(makoPuesto ? "va en su perfil de MAKO; se aplica al abrir el juego" : "ENABLE_MAKO está apagado: se guarda para cuando lo pongas"));
       pon(nm, "");
     }
     if (!conMako) {
@@ -1771,7 +1851,6 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
       Hud::ItemPanel nn;
       nn.tipo = Hud::ItemPanel::Nota;
       if (!mako::instalado()) nn.rotulo = idioma::tr("Con MAKO: hace falta tener MAKO instalado.");
-      else if (jid.empty()) nn.rotulo = idioma::tr("Con MAKO se elige en cada juego: el engranaje de su carátula, en Juegos.");
       else if (exeEsc.empty()) nn.rotulo = idioma::tr("Ábrelo una vez con el 3D para saber su ejecutable (el perfil de MAKO va por él).");
       if (!nn.rotulo.empty()) pon(nn, "");
     }
@@ -1832,7 +1911,7 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
   pon(sec, "");
   {
     Hud::ItemPanel l;
-    l.tipo = Hud::ItemPanel::Linea, l.valorTexto = integ::linea(ef, jid.empty() ? std::string() : integ::exeDe(e, jid), jid.empty() ? std::string() : integ::gpuDe(e, jid));
+    l.tipo = Hud::ItemPanel::Linea, l.valorTexto = integ::linea(ef, jid.empty() ? std::string() : integ::exeDe(e, jid), jid.empty() ? std::string() : integ::gpuDe(e, jid), integ::makoEscalaDe(e, jid));
     l.rotulo = idioma::tr("Nada: Steam arranca el juego tal cual");
     l.valor = ahoraSeg() < g_copiadoHasta;
     l.nota = idioma::tr(l.valor ? "Copiado" : "Copiar");
@@ -1891,7 +1970,7 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     Hud::ItemPanel b;
     b.tipo = Hud::ItemPanel::Boton, b.rotulo = j.nombre;
     b.nota = it->second.propia ? std::string(idioma::tr("su línea de Steam no la sé leer: no la toco"))
-                               : integ::linea(integ::efectivo(e, j.id), integ::exeDe(e, j.id), integ::gpuDe(e, j.id));
+                               : integ::linea(integ::efectivo(e, j.id), integ::exeDe(e, j.id), integ::gpuDe(e, j.id), integ::makoEscalaDe(e, j.id));
     if (b.nota.empty()) b.nota = idioma::tr("Nada: Steam arranca el juego tal cual");
     b.valorTexto = idioma::tr("Abrir"), b.valor = true;
     pon(b, "integ:juego:" + j.id);
@@ -1929,7 +2008,7 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
   const integ::Ajustes ef = integ::efectivo(e, g_integJuego);
   if (que == "copiar") {
     const std::string l = integ::linea(ef, g_integJuego.empty() ? std::string() : integ::exeDe(e, g_integJuego),
-                                     g_integJuego.empty() ? std::string() : integ::gpuDe(e, g_integJuego));
+                                     g_integJuego.empty() ? std::string() : integ::gpuDe(e, g_integJuego), integ::makoEscalaDe(e, g_integJuego));
     std::string err;
     if (l.empty()) return false;
     if (copiarAlPortapapeles(l, &err)) {
@@ -2033,14 +2112,19 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
   }
   /* (v1.18) con que se reescala: nada, gamescope (`reescalado`, que pone gamescope) o MAKO (el perfil del juego en su
      conf.toml: mako.h). Uno u otro. Y los tres ajustes del de MAKO */
-  if (que == "reescalar" || que == "mako_metodo" || que == "mako_factor" || que == "mako_nitidez") {
-    const std::string exe = g_integJuego.empty() || !mako::instalado() ? std::string() : mako::exeDeJuego(g_integJuego, integ::exeDe(e, g_integJuego));
+  if (que == "reescalar" || que == "mako_metodo" || que == "mako_factor" || que == "mako_nitidez" || que == "mako_render") {
+    /* (v1.18) el del juego, o en «todos los juegos» los de todos (ver filasIntegraciones) */
+    const std::vector<std::string> exes = exesDeMako(e, g_integJuego, juegos);
+    const std::string exe = exes.empty() ? std::string() : exes.front();
     const mako::Perfil pe = exe.empty() ? mako::Perfil{} : mako::leer(exe);
     auto perfil = [&](const std::map<std::string, std::string> &claves) {
-      std::string err;
-      if (mako::fijar(exe, claves, &err)) return true;
-      if (aviso) *aviso = idioma::trf("MAKO no aceptó el cambio: {}", {err});
-      return false;
+      for (const std::string &x : exes) {
+        std::string err;
+        if (mako::fijar(x, claves, &err)) continue;
+        if (aviso) *aviso = idioma::trf("MAKO no aceptó el cambio: {}", {err});
+        return false;
+      }
+      return !exes.empty();
     };
     if (que == "reescalar") {
       const bool conGs = ef.count("reescalado") && ef.at("reescalado") == "1";
@@ -2049,34 +2133,60 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
           if (aviso) *aviso = idioma::tr("Con MAKO: hace falta tener MAKO instalado.");
           return false;
         }
-        if (g_integJuego.empty()) {
-          if (aviso) *aviso = idioma::tr("Con MAKO se elige en cada juego: el engranaje de su carátula, en Juegos.");
-          return false;
-        }
         if (exe.empty()) {
           if (aviso) *aviso = idioma::tr("Ábrelo una vez con el 3D para saber su ejecutable (el perfil de MAKO va por él).");
           return false;
         }
-        char fac[16], nit[16];
-        std::snprintf(fac, sizeof fac, "%.2f", std::max(1.0, std::min(2.0, pe.escalaFactor)));
-        std::snprintf(nit, sizeof nit, "%.2f", std::max(0.0, std::min(1.0, pe.escalaNitidez)));
-        std::map<std::string, std::string> claves = {{"scaling_enabled", "true"}, {"scaling_method", "'" + pe.escalaMetodo + "'"}, {"scaling_factor", fac}, {"scaling_sharpness", nit}};
-        /* un perfil nuevo solo para reescalar: la generacion de cuadros, apagada a las claras (se enciende en su menu) */
-        if (!pe.existe) claves["frame_generation_enabled"] = "false";
-        if (!perfil(claves)) return true;
+        char fac[16] = "", nit[16];
+        /* cada perfil conserva su metodo, su factor y su nitidez (los de fabrica si es nuevo) */
+        for (const std::string &x : exes) {
+          const mako::Perfil px = mako::leer(x);
+          std::snprintf(fac, sizeof fac, "%.2f", std::max(1.0, std::min(2.0, px.escalaFactor)));
+          std::snprintf(nit, sizeof nit, "%.2f", std::max(0.0, std::min(1.0, px.escalaNitidez)));
+          std::map<std::string, std::string> claves = {{"scaling_enabled", "true"}, {"scaling_method", "'" + px.escalaMetodo + "'"}, {"scaling_factor", fac}, {"scaling_sharpness", nit}};
+          /* un perfil nuevo solo para reescalar: la generacion de cuadros, apagada a las claras (se enciende en su menu) */
+          if (!px.existe) claves["frame_generation_enabled"] = "false";
+          std::string err;
+          if (!mako::fijar(x, claves, &err)) {
+            if (aviso) *aviso = idioma::trf("MAKO no aceptó el cambio: {}", {err});
+            return true;
+          }
+        }
         if (conGs) cambiarIntegracion("reescalado", "0", juegos, nullptr);
         if (!(ef.count("mako") && ef.at("mako") == "1")) cambiarIntegracion("mako", "1", juegos, nullptr);
-        if (aviso) *aviso = idioma::trf("reescalado con MAKO ×{}: el juego lo toma al abrirse", {conDecimal(std::atof(fac), 2)});
+        if (aviso)
+          *aviso = g_integJuego.empty() ? idioma::trf("reescalado con MAKO en {} juegos: cada uno lo toma al abrirse", {std::to_string(exes.size())})
+                                        : idioma::trf("reescalado con MAKO ×{}: el juego lo toma al abrirse", {conDecimal(std::atof(fac), 2)});
+        /* el factor, al que toca por las resoluciones; y la linea de Steam, que con gamescope cambia (integraciones.h) */
+        ataFactorMako(juegos, g_integJuego.empty() ? nullptr : aviso);
+        integ::aplicar(idsDe(juegos), true);
         return true;
       }
       if (sub != 0 && sub != 1) return false;
       /* nada o gamescope: el de MAKO, fuera (si lo tenia) */
-      if (!exe.empty() && pe.escala && !perfil({{"scaling_enabled", "false"}})) return true;
+      for (const std::string &x : exes) {
+        std::string err;
+        if (!mako::leer(x).escala || mako::fijar(x, {{"scaling_enabled", "false"}}, &err)) continue;
+        if (aviso) *aviso = idioma::trf("MAKO no aceptó el cambio: {}", {err});
+        return true;
+      }
       if ((sub == 1) != conGs) return cambiarIntegracion("reescalado", sub == 1 ? "1" : "0", juegos, aviso);
+      integ::aplicar(idsDe(juegos), true);   /* (v1.18) sin el de MAKO, la linea con gamescope vuelve a la de siempre */
       if (aviso) *aviso = idioma::tr(sub == 1 ? "reescalado con gamescope" : "sin reescalado");
       return true;
     }
     if (exe.empty() || !pe.escala) return false;
+    if (que == "mako_render") {   /* (v1.18) sin gamescope: la resolucion a la que dibuja MAKO, y de ahi su factor */
+      int sw = 0, sh = 0;
+      std::sscanf((ef.count("salida") ? ef.at("salida") : std::string()).c_str(), "%dx%d", &sw, &sh);
+      const std::vector<const integ::Resolucion *> rs = resolucionesDeMako((double)sh);
+      if (sub < 0 || (size_t)sub >= rs.size()) return false;
+      cambiarIntegracion("render", rs[(size_t)sub]->medida, juegos, nullptr);   /* ata el factor (ataFactorMako) */
+      const integ::Ajustes dos = {{"salida", ef.at("salida")}, {"render", rs[(size_t)sub]->medida}};
+      const std::string cuanto = conDecimal(integ::factorMako(dos), 2);
+      if (aviso) *aviso = idioma::trf("MAKO sube ×{}: el juego lo toma al abrirse", {cuanto});
+      return true;
+    }
     if (que == "mako_metodo") {
       const char *ms[3] = {"mako", "ls1", "ls1-performance"};
       if (sub < 0 || sub > 2 || pe.escalaMetodo == ms[sub]) return false;

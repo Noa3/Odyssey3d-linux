@@ -171,7 +171,9 @@ int cmdAjustes(int argc, char **argv) {
   std::vector<std::string> menuClaves;   /* (v1.17) lo de cada opcion del menu de la tesela del cuadrito */
   Hud::State &st = ov.hud().state();
   prefs::fuentesSolas(true);   /* (v1.18) la pestana de efectos mira las fuentes publicas sola cada 12 h */
-  st.pestana = enJuegos ? 1 : 0;
+  /* (v1.18) en el escritorio, la pestana del pin (de fabrica, Juegos); con una sesion abierta, como siempre: la del 3D */
+  st.pestanaInicio = pestanaInicio();
+  st.pestana = enJuegos ? 1 : (haySesion ? 0 : st.pestanaInicio);
   st.version = std::string("OdysseyVK ") + ODYSSEYVK_VERSION;
   st.desdePastilla = desdePastilla || entornoOdyssey("ODYSSEYVK_DESDE_PASTILLA");   /* (v1.16) la flecha de volver */
   /* (v1.16) al estilo de vkDaedalus, a pantalla completa; ODYSSEYVK_PANEL_VIEJO=1 deja el panel flotante de antes */
@@ -209,6 +211,11 @@ int cmdAjustes(int argc, char **argv) {
     std::string cabezaDesp;
     if (st.desplegado >= 0 && (size_t)st.desplegado < ids.size())
       cabezaDesp = ids[(size_t)st.desplegado].substr(0, ids[(size_t)st.desplegado].find('\x1f'));
+    /* (v1.18) las caratulas, siempre que se vaya a pintar Juegos y no solo al picar su pestana por un camino. Rodolfo:
+       «parece ser que no tengo imagenes en juegos». MEDIDO el 29-nov en un KWin aparte: con el clic de verdad sobre la
+       pestana (que llega por otro lado que el golpe del guion) y al volver del informe de un error, Juegos salia con las
+       cartas lisas */
+    if (st.pestana == 1) ponCaratulas();
     prefs::llenar(st, prefs::leer(), juegos, ids);
     ov.hud().animaciones(prefs::leer().animaciones && !entornoOdyssey("ODYSSEYVK_SIN_ANIMACIONES"));   /* (v1.18) el ajuste, al momento */
     st.desplegado = -1;
@@ -283,6 +290,11 @@ int cmdAjustes(int argc, char **argv) {
   }
   if (!juegoUuid.empty() || haySesion) {
     sinIntegraciones = true;   /* (v1.16) la ventana activa es un juego, o hay una sesion 3D */
+    rellenar();
+  }
+  /* (v1.18) si la pestana del pin no existe aqui (una que esta version no tiene, o escondida), la primera */
+  if (st.pestana < 0 || (size_t)st.pestana >= st.pestanas.size() || (st.pestana > 0 && st.pestanas[(size_t)st.pestana].empty())) {
+    st.pestana = 0;
     rellenar();
   }
   /* el pin (rama experimental): fijado encima, sin velo y con el teclado a pedido */
@@ -640,6 +652,16 @@ int cmdAjustes(int argc, char **argv) {
         st.pie = aviso;
         std::printf("[ajustes] informe de un error: abierto\n");
         std::fflush(stdout);
+        repintar = true;
+      } else if (g.tipo == (int)Hud::HitPanelPinPestana) {
+        /* (v1.18) el pin de una pestana: esa es la que se abre de entrada */
+        if (g.sub >= 0 && (size_t)g.sub < st.pestanas.size()) {
+          st.pestanaInicio = g.sub;
+          fijarPestanaInicio(g.sub);
+          st.pie = idioma::tr("El panel se abrirá en esta pestaña");
+          std::printf("[ajustes] la pestana %d se abre de entrada\n", g.sub);
+          std::fflush(stdout);
+        }
         repintar = true;
       } else if (g.tipo == (int)Hud::HitPanelFijar) {
         /* el pin: fijado, el velo se va y el teclado pasa a pedido (un clic en el juego se lo lleva y
