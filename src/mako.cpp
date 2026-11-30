@@ -568,6 +568,7 @@ Perfil leer(const std::string &exe) {
       if (k == "name") p.nombre = sinComillas(v);
       else if (k == "frame_generation_enabled") p.puesta = v == "true";
       else if (k == "multiplier") p.multiplicador = std::atoi(v.c_str());
+      else if (k == "adaptive") p.adaptativa = v == "true", p.adaptativaDicha = true;
       else if (k == "flow_scale") p.flujo = std::atof(v.c_str());
       else if (k == "performance_mode") p.rendimiento = v == "true";
       else if (k == "gpu") p.tarjeta = sinComillas(v);

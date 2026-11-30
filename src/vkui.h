@@ -396,6 +396,10 @@ public:
          en pantalla (Rodolfo: «enabling game frame time also implies that non dlss model counter show real, generated and on
          screen») */
       bool tiempoCuadro = false;
+      /* (v1.27) el ritmo (mako::Perfil::adaptativa), el refresco de la pantalla de la sesion y si el juego va dentro de
+         gamescope: fijo y dentro de gamescope, el menu dice en cuantos cuadros de verdad deja MAKO al juego */
+      bool adaptativa = false, enGamescope = false;
+      float hzPantalla = 0.0f;
     } fg;
     /* (v1.14) en la pestana Juegos, en medio del pie del panel: el parametro de Steam para la profundidad de DLSS y
        su boton Copiar (Rodolfo: «el parametro ahi, por el centro»). `pieParametro` vacio = no sale. Recien copiado

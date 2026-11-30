@@ -3005,8 +3005,22 @@ namespace {
 std::atomic<OdvkFgCuenta *> g_fgCuenta{nullptr};
 bool g_fgMia = false;
 
+void abrirFg();
+/* (v1.27) Los reales se cuentan SIEMPRE, con el contador debajo de MAKO o sin el (Rodolfo: «el fps no muestra los
+   generados»). El contador no va con Neural Forge (ver integraciones.cpp: traeria a MAKO encima de Neural Forge), que es
+   como corren sus juegos, y entonces no habia region: el cuadrito tenia que repartir a ojo los cuadros que llegan con el
+   multiplicador del perfil. Sin el contador, la region la abre esta capa en la primera presentacion del juego, con la
+   salida a cero: el visor sabe los cuadros de verdad y saca los generados de los que le llegan por la captura */
 void contarReal() {
-  if (OdvkFgCuenta *c = g_fgCuenta.load(std::memory_order_relaxed)) __atomic_fetch_add(&c->reales, 1, __ATOMIC_RELAXED);
+  OdvkFgCuenta *c = g_fgCuenta.load(std::memory_order_relaxed);
+  if (!c) {
+    static std::atomic<bool> intentada{false};
+    if (intentada.exchange(true)) return;
+    abrirFg();
+    c = g_fgCuenta.load();
+    if (!c) return;
+  }
+  __atomic_fetch_add(&c->reales, 1, __ATOMIC_RELAXED);
 }
 
 std::string nombreFg() { return "/odysseyvk-fg-" + std::to_string((long)getpid()); }
@@ -3048,7 +3062,7 @@ void abrirFg() {
   __atomic_store_n(&c->magia, ODVK_FG_MAGIA, __ATOMIC_RELEASE);
   g_fgMia = true;
   g_fgCuenta.store(c);
-  anota("[contador] la generacion de cuadros de MAKO se cuenta en %s (reales encima, salida debajo)", nombre.c_str());
+  anota("[contador] los cuadros del juego se cuentan en %s (reales encima de MAKO; la salida, si el contador va debajo)", nombre.c_str());
 }
 
 __attribute__((destructor)) void cerrarFg() {

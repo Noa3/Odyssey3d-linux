@@ -1188,13 +1188,20 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
      generados y en pantalla») */
   /* (v1.18) con el contador, lo medido; sin DLSS y con el tiempo por cuadro elegido, lo que llega a la pantalla repartido con
      el multiplicador del perfil de MAKO del juego (sin generacion, todos reales) */
+  /* (v1.27) Rodolfo: «cualquier modo debe mostrarlos si se activa framegen, solo debe mostrarse el del juego si se
+     desactiva». La cuenta ya no pide tener elegido el tiempo por cuadro ni el 3D: con MAKO generando en el juego sale
+     en todos los modos (con DLSS, los de verdad son los de la capa y los generados el resto de los que llegan; sin ella,
+     lo que llega repartido con el multiplicador), y sin generacion, los del juego solos */
   const bool cuentaMedida = st_.fg.reales > 0.5f;
-  const bool cuentaEstimada = !cuentaMedida && st_.fpsModo == 2 && st_.fg.tiempoCuadro && st_.fpsJuego > 0.5f;
+  const bool genera = st_.fg.enJuego && st_.fg.puesta && st_.fg.multiplicador > 1;
+  /* sin la cuenta del juego (abierto con una capa anterior a la 1.27) y en adaptativo, lo que llega no se puede repartir con
+     el multiplicador: salen los que llegan, sin mas */
+  const bool cuentaEstimada = !cuentaMedida && genera && (dlss || (st_.fpsModo == 2 && !st_.fg.adaptativa)) && st_.fpsJuego > 0.5f;
   const bool cuenta = cuentaMedida || cuentaEstimada;
   float cReales = st_.fg.reales, cGenerados = st_.fg.generados;
   if (cuentaEstimada) {
-    const int m = st_.fg.enJuego && st_.fg.puesta ? std::max(1, st_.fg.multiplicador) : 1;
-    cReales = st_.fpsJuego / (float)m, cGenerados = st_.fpsJuego - cReales;
+    if (dlss) cReales = st_.fpsJuego, cGenerados = std::max(0.0f, st_.fg.enPantalla - st_.fpsJuego);
+    else cReales = st_.fpsJuego / (float)st_.fg.multiplicador, cGenerados = st_.fpsJuego - cReales;
   }
   /* (v1.18) los estilos (State::fpsEstilo). La pastilla, el cuadrado y el compacto son solo de los FPS: una cifra principal
      (lo que llega a la pantalla) y, al lado, de donde sale (reales + generados, o los de la capa con DLSS) */
@@ -1324,7 +1331,9 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
   /* (v1.18) «Nativa»: la profundidad del propio juego (su bufer, o la que le da a DLSS). Antes decia «DLSS» */
   const std::string titulo = dlss ? std::string(idioma::tr("Nativa"))
                              : (st_.fpsModo == 0 && cuenta ? std::string("MAKO")
-                                                           : std::string(idioma::tr(st_.fpsModo == 2 ? "Modelo de serie" : "Monitor")));
+                                                           : st_.fpsModo == 2 && st_.pastilla2D
+                                                                 ? std::string("ShaderHub")   /* (v1.27) alli no hay modelo */
+                                                                 : std::string(idioma::tr(st_.fpsModo == 2 ? "Modelo de serie" : "Monitor")));
   const float tamR = 12.0f, tamN = 14.0f, tamF = 10.5f, borde = 14.0f, hueco = 10.0f;
   float wRot = 0.0f;
   size_t nCol = 0;
@@ -1476,6 +1485,11 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     filas.push_back({0, idioma::tr("Generación"), {idioma::tr("Apagada"), idioma::tr("Encendida")}, g.puesta ? 1 : 0});
     if (g.lsfg) filas.push_back({1, idioma::tr("Modelo"), {"LSFG", "MAKO FG"}, g.modelo});
     filas.push_back({2, idioma::tr("Multiplicador"), {"x2", "x3", "x4"}, g.multiplicador - 2});
+    /* (v1.27) el ritmo de MAKO, siempre adaptativo (Rodolfo, con x4 en Stray y en Raji: «estoy teniendo tirones de raton / cursor en el juego, afecta
+       a la camara», «recuerdo que framegen solia servir»). MEDIDO con vkcube dentro de gamescope y el contador: fijo x4, 19
+       reales + 56 generados a 75 Hz y 41 + 124 a 165 Hz (el juego, frenado a refresco / 4); adaptativo, 50 + 25 y 60 + 105
+       con un juego de 50 y de 60. Sin fila que elegir (Rodolfo: «haz lo que consideres para hacerlo mas simple»): lo que
+       se enciende o se elige aqui queda adaptativo, y un perfil fijo de otro sitio lo dice el pie */
   }
   auto disponible = [&](int id, size_t k) { return id != 1 || (k == 0 ? g.lsfg : g.generador); };
   /* el renglon de debajo de las filas: con un juego, lo que se ajusto solo; con un video, lo que hace su reescalado */
@@ -1502,6 +1516,13 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     else if (!g.enJuego) pie = idioma::tr("MAKO no está cargado en este juego: hay que volver a abrirlo (con gamescope solo entra con la generación encendida). Lo que elijas se guarda para cuando lo esté.");
     else if (g.modelo == 1 && !g.generadorJuego)
       pie = idioma::tr("MAKO FG está instalado, pero este juego se abrió sin él: vale al volver a abrirlo (Integraciones se lo da con Steam cerrado).");
+    else if (g.puesta && !g.adaptativa && g.enGamescope && g.hzPantalla > 1.0f)
+      pie = idioma::trf("Ritmo fijo x{}: MAKO deja al juego en {} cuadros de verdad ({} Hz entre {}) y a ese ritmo van la cámara y el ratón. Elige el multiplicador aquí y pasa a adaptativo: el juego da los suyos y MAKO genera solo los que faltan.",
+                        {std::to_string(g.multiplicador), std::to_string((int)std::lround(g.hzPantalla / (float)g.multiplicador)),
+                         std::to_string((int)std::lround(g.hzPantalla)), std::to_string(g.multiplicador)});
+    else if (g.puesta && g.adaptativa)
+      pie = idioma::trf("Adaptativo: el juego da los cuadros que puede y MAKO genera los que faltan hasta el refresco de la pantalla, como mucho x{}. El flujo y el modo rendimiento los prueba el visor solo.",
+                        {std::to_string(g.multiplicador)});
     else pie = idioma::tr("Elige el multiplicador: el flujo y el modo rendimiento los prueba el visor solo, buscando la mayor calidad que no cueste cuadros, y quedan en el perfil de MAKO de este juego. Un clic en el multiplicador ya elegido los vuelve a probar.");
     if (botonInstalar && !g.instalando)
       pie += std::string(" ") + idioma::tr("MAKO FG V1.24 es de uso no comercial (licencia CC BY-NC 4.0).");

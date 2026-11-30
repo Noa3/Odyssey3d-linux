@@ -25,7 +25,18 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.26
+## New in 1.27
+
+- **Frame generation no longer holds the game back.** Inside gamescope, MAKO with a fixed multiplier kept the game at
+  refresh ÷ multiplier (41 real frames with x4 at 165 Hz, 19 at 75 Hz), and the camera and the mouse moved at that rate.
+  It is now adaptive: the game renders its own frames and MAKO generates the missing ones up to the refresh rate, at
+  most the chosen multiplier. Nothing to configure.
+- **Where to change it**: click the FPS box (Generation and Multiplier), the "FG" button on the ShaderHub pill, or the
+  keys End (on/off), Page Up and Page Down (multiplier).
+- **The FPS box shows real, generated and on-screen frames in every mode**, including ShaderHub and with Neural Forge;
+  without generation, only the game's.
+
+### New in 1.26
 
 - **Games inside gamescope no longer crash it**, however they are launched: our layer turns gamescope's WSI layer off
   inside the game itself (1.25 failed to do it, and Steam only gets the new launch lines when it is closed).

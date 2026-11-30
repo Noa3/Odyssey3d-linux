@@ -125,6 +125,10 @@ struct Perfil {
   bool rendimiento = false;   /* performance_mode */
   std::string tarjeta;        /* gpu: el nombre de Vulkan de la tarjeta, o vacio (la del juego) */
   std::string modelo;         /* frame_generation_model: «mako-fg» (de fabrica, si no lo dice) o «lossless-scaling» */
+  /* (v1.27) el ritmo: `adaptive`. Fijo (de fabrica en MAKO), dentro de gamescope MAKO reparte el refresco entre el
+     multiplicador y deja al juego en refresco / multiplicador cuadros de verdad; adaptativo, el juego da los suyos y MAKO
+     genera los que faltan hasta el refresco. `adaptativaDicha`: el perfil lo dice (si no, nadie lo eligio) */
+  bool adaptativa = false, adaptativaDicha = false;
   /* (v1.18) el reescalado de MAKO (Rodolfo: «opcionalmente puedas añadir escalado con Maco»): el juego dibuja a
      pantalla / factor y MAKO lo sube. COMPROBADO con `mako-cli validate`: el metodo es «mako» (el suyo, sin nada mas),
      «ls1» o «ls1-performance» (los de Lossless Scaling: hace falta su Lossless.dll); el factor, de 1 a 2; la nitidez, de

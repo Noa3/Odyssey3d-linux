@@ -293,6 +293,8 @@ void mirarJuego(pid_t ventana, Lento &l) {
 
 }  // namespace
 
+pid_t juegoDeLaVentana(pid_t ventana) { return ventana > 0 ? juegoDe(ventana) : ventana; }
+
 Estado mirar(pid_t pid) {
   static Lento l;
   const double t = ahora();

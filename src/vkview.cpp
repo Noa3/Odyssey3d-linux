@@ -1100,12 +1100,39 @@ static bool ponerFgAuto(const std::string &exe, const fgauto::Candidato &c, std:
   return mako::fijar(exe, {{"flow_scale", b}, {"performance_mode", c.rendimiento ? "true" : "false"}}, err);
 }
 
+/* (v1.27) las claves del ritmo adaptativo de MAKO: el objetivo es el refresco de la pantalla (el que le da gamescope; sin
+   el, `target_fps`, que aqui es el de la pantalla de la sesion) y el multiplicador elegido pasa a ser el tope. COMPROBADO
+   con `mako-cli validate` y MEDIDO con vkcube dentro de gamescope (ver la fila del menu en vkui.cpp) */
+static std::map<std::string, std::string> clavesAdaptativa(int mult, float hz) {
+  std::map<std::string, std::string> c{{"adaptive", "true"},
+                                       {"adaptive_target_refresh_rate", "true"},
+                                       {"adaptive_max_multiplier", std::to_string(std::max(2, std::min(5, mult)))}};
+  if (hz > 10.0f) c["target_fps"] = std::to_string((int)std::lround(std::min(1000.0f, hz)));
+  return c;
+}
+
 /* (v1.18) lo que dice el perfil de MAKO del juego, en el estado del menu (ver mako.h) */
 static void leerFg(Hud::State::Fg &g) {
   if (!g.mako || g.exe.empty()) return;
   const mako::Perfil p = mako::leer(g.exe);
   g.puesta = p.existe && p.puesta;
   g.multiplicador = std::max(2, std::min(4, p.multiplicador));
+  /* (v1.27) el ritmo. Un perfil de los que escribe OdysseyVK que no lo dice (los de antes de la 1.27: nadie eligio «fijo»,
+     era lo unico que habia) pasa a adaptativo, una vez; los de otro sitio (los de vkDaedalus, los escritos a mano) se
+     quedan como estan hasta que se toque la fila del menu */
+  if (p.existe && !p.adaptativaDicha && p.nombre.rfind("OdysseyVK", 0) == 0) {
+    std::string err;
+    if (mako::fijar(g.exe, clavesAdaptativa(std::max(2, std::min(4, p.multiplicador)), g.hzPantalla), &err))
+      std::printf("[fg] %s · su perfil pasa a adaptativo (el juego da sus cuadros y MAKO genera hasta el refresco, como mucho x%d): "
+                  "fijo, dentro de gamescope, MAKO lo dejaba en refresco / multiplicador cuadros de verdad\n",
+                  g.exe.c_str(), std::max(2, std::min(4, p.multiplicador)));
+    else
+      std::printf("[fg] %s · no se pudo pasar su perfil a adaptativo: %s\n", g.exe.c_str(), err.c_str());
+    std::fflush(stdout);
+    g.adaptativa = err.empty();
+  } else {
+    g.adaptativa = p.existe ? p.adaptativa : true;   /* sin perfil: el que se cree sera adaptativo */
+  }
   g.flujo = (int)std::lround(p.flujo * 100.0);
   g.rendimiento = p.rendimiento;
   /* sin perfil, el modelo que hay: el suyo si esta, si no el de Lossless Scaling */
@@ -1233,15 +1260,16 @@ static Reescalado g_reescala;
 
 /* (v1.18) lo que cuenta el contador de la capa, debajo de MAKO (capa/protocolo.h, OdvkFgCuenta): la region del juego que
    corre, y sus cuadros reales y generados por segundo, sacados de las dos cuentas cada segundo. Falso si no hay */
-static bool leerCuentaFg(long pid, double t, float *reales, float *generados) {
+static bool leerCuentaFg(long pid, double t, float *reales, float *generados, bool *conSalida) {
   static long pidVisto = -1;
+  static bool salidaViva = false;
   static const OdvkFgCuenta *c = nullptr;
   static double t0 = 0.0, tMirada = -10.0;
   static uint64_t r0 = 0, s0 = 0;
   static float r = 0.0f, g = 0.0f;
   if (pid != pidVisto || (!c && t - tMirada >= 2.0)) {
     if (c) munmap((void *)c, ODVK_FG_TAM), c = nullptr;
-    pidVisto = pid, tMirada = t, r = g = 0.0f;
+    pidVisto = pid, tMirada = t, r = g = 0.0f, salidaViva = false;
     if (pid > 0) {
       const std::string nombre = "/odysseyvk-fg-" + std::to_string(pid);
       const int fd = shm_open(nombre.c_str(), O_RDONLY, 0);
@@ -1266,9 +1294,11 @@ static bool leerCuentaFg(long pid, double t, float *reales, float *generados) {
     r = (float)((double)(r1 - r0) / dt);
     /* la salida son los reales y los generados juntos */
     g = std::max(0.0f, (float)((double)(s1 - s0) / dt) - r);
+    /* (v1.27) sin el contador debajo de MAKO (con Neural Forge no va) la salida no se mueve: solo hay reales */
+    salidaViva = s1 != s0;
     t0 = t, r0 = r1, s0 = s1;
   }
-  *reales = r, *generados = g;
+  *reales = r, *generados = g, *conSalida = salidaViva;
   return true;
 }
 
@@ -1337,6 +1367,10 @@ static void aplicarFg(VkUi &ui, int fila, int k) {
   const bool alReabrir = fila == 1;
   if (fila == 0) {
     c["frame_generation_enabled"] = k == 1 ? "true" : "false";
+    /* (v1.27) lo que se enciende aqui queda adaptativo, sin preguntar (Rodolfo: «haz lo que consideres para hacerlo mas
+       simple»): el juego da sus cuadros y MAKO genera los que faltan hasta el refresco, como mucho el multiplicador */
+    if (k == 1)
+      for (const auto &kv : clavesAdaptativa(g.multiplicador, g.hzPantalla)) c[kv.first] = kv.second;
     que = k == 1 ? "encendida" : "apagada";
     dicho = idioma::tr(k == 1 ? "Generación encendida" : "Generación apagada");
   } else if (fila == 1 && k <= 1) {
@@ -1345,6 +1379,7 @@ static void aplicarFg(VkUi &ui, int fila, int k) {
     que = dicho = k == 0 ? "LSFG" : "MAKO FG";
   } else if (fila == 2 && k <= 2) {
     c["multiplier"] = std::to_string(k + 2);
+    for (const auto &kv : clavesAdaptativa(k + 2, g.hzPantalla)) c[kv.first] = kv.second;   /* (v1.27) y es el tope del adaptativo */
     que = dicho = "x" + std::to_string(k + 2);
   } else if (fila == 3 && k <= 3) {
     char b[16];
@@ -1368,6 +1403,7 @@ static void aplicarFg(VkUi &ui, int fila, int k) {
     c.emplace("flow_scale", b);
     c.emplace("performance_mode", g.rendimiento ? "true" : "false");
     c.emplace("frame_generation_model", g.modelo == 0 ? "'lossless-scaling'" : "'mako-fg'");
+    for (const auto &kv : clavesAdaptativa(fila == 2 ? k + 2 : g.multiplicador, g.hzPantalla)) c.emplace(kv.first, kv.second);   /* (v1.27) nace adaptativo */
   }
   std::string err;
   if (mako::fijar(g.exe, c, &err)) {
@@ -6254,6 +6290,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       if (ahoraA - tAjenas >= 0.25) {
         tAjenas = ahoraA;
         ajenas::Estado e;
+        pid_t pidVentana = 0;   /* (v1.27) el de la ventana del juego, tambien para lo de mas abajo */
         if (sobreJuego(ui)) {
           pid_t pid = 0;
 #ifdef HAVE_WAYLAND_WM
@@ -6262,10 +6299,23 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             pid = (pid_t)w.pid;
 #endif
           e = ajenas::mirar(pid);
+          pidVentana = pid;
           /* (v1.18) los cuadros reales y generados de MAKO, del contador de la capa */
           Hud::State::Fg &fgC = ui.hud.state().fg;
           const long antes = std::lround(fgC.reales) * 100000 + std::lround(fgC.generados);
-          if (!leerCuentaFg((long)pid, ahoraA, &fgC.reales, &fgC.generados)) fgC.reales = fgC.generados = 0.0f;
+          /* (v1.27) por el pid del juego (dentro de gamescope la ventana es de gamescope y el contador es del juego: por
+             eso Raji y Stray no repartian nada). Y sin la salida (el contador no va con Neural Forge), los generados son los
+             que llegan al visor menos los de verdad; sin generacion en el juego no hay nada que repartir y sale «Juego» */
+          {
+            float r = 0.0f, g = 0.0f;
+            bool conSalida = false;
+            const bool hay = leerCuentaFg((long)ajenas::juegoDeLaVentana(pid), ahoraA, &r, &g, &conSalida);
+            if (hay && !conSalida) {
+              if (fgC.enJuego && fgC.puesta && fgC.enPantalla > 0.5f && r > 0.5f) g = std::max(0.0f, fgC.enPantalla - r);
+              else r = g = 0.0f;
+            }
+            fgC.reales = hay ? r : 0.0f, fgC.generados = hay ? g : 0.0f;
+          }
           if (antes != std::lround(fgC.reales) * 100000 + std::lround(fgC.generados)) ui.inputChanged = true;
         } else if (ui.hud.state().fg.reales > 0.0f) {
           ui.hud.state().fg.reales = ui.hud.state().fg.generados = 0.0f, ui.inputChanged = true;
@@ -6326,6 +6376,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           if (fg.instalando && hsA.menuFg) ui.inputChanged = true;   /* la barra del boton */
           fg.exe = e.exe;
           fg.enJuego = e.mako;
+          fg.hzPantalla = (float)g_hzPanel, fg.enGamescope = pidVentana > 0 && ajenas::juegoDeLaVentana(pidVentana) != pidVentana;   /* (v1.27) */
           /* (v1.18) sobre un video, el menu del cuadrito es el de la generacion de los videos */
           {
             const bool video = fg.exe.empty() && ui.esJuego == 0;
@@ -6436,7 +6487,12 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
          corriendose el depth de ahi»): la marca de la red se pone en cada mapa, asi que con el conversor parado o el 3D
          apagado se quedaba con lo ultimo */
       const bool dlss = red.usandoJuego() && wv.converterOn() && ui.hud.state().weaveOn;
-      const int modoJ = g_ajenas.hayFpsAjeno() || g_ajenas.menuVkd ? 0 : (dlss ? 1 : (sobreJuego(ui) && wv.converterOn() ? 2 : 0));
+      /* (v1.27) y en ShaderHub (la pastilla sin 3D), aunque no haya conversor: alli el cuadrito salia sin los FPS, solo con
+         lo vigilado (Rodolfo: «el fps no muestra los generados en el modo reducido, y el modo reducido debe elegirse, los
+         cuadros mas grandes deben mostrarse si se eligen») */
+      const int modoJ = g_ajenas.hayFpsAjeno() || g_ajenas.menuVkd
+                            ? 0
+                            : (dlss ? 1 : (sobreJuego(ui) && (wv.converterOn() || ui.hud.state().pastilla2D) ? 2 : 0));
       /* (v1.18) sobre un video, el basico de los videos (modo 3), con su propio interruptor: los cuadros del video y, con
          la generacion puesta, los generados que se ensenan */
       const bool deVideo = modoJ == 0 && g_fpsVideo && ui.esJuego == 0 && !g_ajenas.hayFpsAjeno();
@@ -7353,10 +7409,14 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         {
           const Hud::State &hsF = ui.hud.state();
           if (hsF.fpsModo == 1)
-            std::printf("[cuadrito] DLSS · juego %.0f fps · capa %.0f fps%s\n", hsF.fpsJuego, hsF.fpsCapa,
+            std::printf("[cuadrito] DLSS · juego %.0f fps · capa %.0f fps · llegan %.0f%s\n", hsF.fpsJuego, hsF.fpsCapa, hsF.fg.enPantalla,
                         hsF.fpsCuadro ? "" : " (oculto en los ajustes)");
           else if (hsF.fpsModo == 2)
-            std::printf("[cuadrito] modelo de serie · juego %.0f fps%s\n", hsF.fpsJuego,
+            std::printf("[cuadrito] %s · llegan %.0f fps%s%s\n", hsF.pastilla2D ? "ShaderHub" : "modelo de serie", hsF.fpsJuego,
+                        hsF.fg.reales > 0.5f
+                            ? (" · " + std::to_string((int)std::lround(hsF.fg.reales)) + " reales + " +
+                               std::to_string((int)std::lround(hsF.fg.generados)) + " generados (contados en el juego)").c_str()
+                            : (hsF.fg.enJuego && hsF.fg.puesta ? " · generando, sin la cuenta del juego (se reparte con el multiplicador)" : ""),
                         hsF.fpsCuadro ? "" : " (oculto en los ajustes)");
         }
         const VkWeave::TiemposCuadro tc = wv.tomaTiempos();

@@ -51,6 +51,10 @@ struct Estado {
    pocos ficheros de $XDG_RUNTIME_DIR); las bibliotecas del juego y los ajustes, cada 3 s o si cambia el pid */
 Estado mirar(pid_t pid);
 
+/* (v1.27) el proceso del juego de esa ventana: el mismo, o el de dentro si la ventana es de gamescope (el que `mirar`
+   mira). El contador de cuadros de la capa lleva el pid del juego, no el de gamescope */
+pid_t juegoDeLaVentana(pid_t ventana);
+
 }  // namespace ajenas
 
 #endif

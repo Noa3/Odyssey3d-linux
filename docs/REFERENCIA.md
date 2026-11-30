@@ -26,7 +26,18 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.26
+## Lo nuevo de la 1.27
+
+- **La generación de cuadros ya no frena al juego.** Dentro de gamescope, MAKO con el multiplicador fijo dejaba al juego
+  en refresco ÷ multiplicador (41 cuadros de verdad con x4 a 165 Hz, 19 a 75 Hz) y a ese ritmo iban la cámara y el
+  ratón. Ahora es adaptativa: el juego da los suyos y MAKO genera los que faltan hasta el refresco, como mucho el
+  multiplicador elegido. No hay nada que configurar.
+- **Dónde se toca**: clic en el cuadrito de FPS (Generación y Multiplicador), el botón «FG» de la pastilla de ShaderHub,
+  o las teclas Fin (encender/apagar), RePág y AvPág (multiplicador).
+- **El cuadrito de FPS enseña reales, generados y en pantalla en todos los modos**, también en ShaderHub y con Neural
+  Forge; sin generación, solo los del juego.
+
+### Lo nuevo de la 1.26
 
 - **Los juegos dentro de gamescope ya no lo tumban**, se lancen como se lancen: nuestra capa apaga la capa WSI de
   gamescope dentro del propio juego (la 1.25 no llegaba a hacerlo y Steam solo recibe las líneas nuevas al cerrarse).

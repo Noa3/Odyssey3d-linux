@@ -29,6 +29,51 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## Versión 1.27: la generación de cuadros sin frenar al juego, y el cuadrito de FPS con sus generados en todos los modos (v1.27)
+
+Rodolfo, con la 1.26: «en stray y en raji, al correrlo en modo shaderhub en el segundo monitor estoy teniendo tirones de
+raton / cursor en el juego, afecta a la camara», «note que en 3d esta pasando en modo framegen, en 2d tal vez igual»,
+«recuerdo que framegen solia servir», «tambien el fps no muestra los generados en el modo reducido, y el modo reducido
+debe elegirse, los cuadros mas grandes deben mostrarse si se eligen» y, sobre el arreglo, «haz lo que consideres para
+hacerlo mas simple, y dime donde se debe activar o configurar, y si se puede hacer con tecla».
+
+- **Los tirones del ratón y de la cámara eran el juego frenado por MAKO.** Su registro, con Stray en 3D y x4: la capa
+  veía 41 cuadros de verdad por segundo y al visor llegaban 150 a 160. Dentro de gamescope MAKO sabe el refresco de la
+  pantalla, presenta en orden y, con el multiplicador fijo, reparte el refresco: deja al juego en refresco ÷
+  multiplicador. A 165 Hz y x4 son 41; en el segundo monitor (75 Hz) y x4, 19, y a ese ritmo van la cámara y el ratón.
+  Fuera de gamescope no lo hacía (por eso «solía servir»). MEDIDO con vkcube dentro de gamescope sin salida y el
+  contador de la capa (reales + generados por segundo): fijo x4 a 75 Hz, 19 + 56; fijo x2, 37 + 37; fijo x4 a 165 Hz,
+  41 + 124.
+- **Ahora la generación es adaptativa** (`adaptive`, `adaptive_target_refresh_rate`, `adaptive_max_multiplier` y
+  `target_fps` en el perfil de MAKO del juego): el juego da los cuadros que puede y MAKO genera solo los que faltan hasta
+  el refresco, como mucho el multiplicador elegido. MEDIDO igual: un juego de 50 a 75 Hz, 50 + 25; uno de 60 a 165 Hz,
+  60 + 105; uno que ya llega al refresco, 75 + 0. Y MAKO lo toma en marcha: de fijo a adaptativo, de 19 + 56 a 76 + 0 en
+  un segundo, sin reabrir el juego. Sin nada que elegir: lo que se enciende o se cambia desde el menú del cuadrito, la
+  pastilla de ShaderHub o las teclas queda adaptativo, y los perfiles que escribió OdysseyVK (los de antes eran fijos
+  porque no había otra cosa) pasan solos la primera vez que el visor ve el juego. Un perfil fijo de otro sitio no se
+  toca: el pie del menú dice en cuántos cuadros de verdad deja al juego.
+- **Dónde y con qué tecla.** Clic en el cuadrito de FPS (o en su flechita): Generación apagada/encendida y el
+  multiplicador. En ShaderHub, también el botón «FG» de la pastilla, con sus flechas. Con el teclado, sobre el juego:
+  Fin la enciende o la apaga, RePág sube el multiplicador y AvPág lo baja (las teclas ya estaban).
+- **El cuadrito de FPS, con reales y generados en todos los modos.** Tres cosas lo impedían. En ShaderHub no ponía los
+  FPS del juego (solo lo vigilado) porque los pedía con el conversor del 3D: ahora salen igual, con el estilo elegido.
+  El contador de MAKO se buscaba con el pid de la ventana, que dentro de gamescope es el de gamescope: ahora con el del
+  juego. Y sus juegos van con Neural Forge, donde el contador de debajo de MAKO no puede ir: la capa cuenta ahora los
+  cuadros de verdad siempre (abre ella la región en la primera presentación) y el visor saca los generados de los que
+  le llegan. Sin la generación, «Juego» y sus FPS, como pidió. Ya no hace falta tener elegido el tiempo por cuadro.
+  Probado con vkcube y la capa de esta compilación sin el contador (50 reales contados con el juego a 50) y con el
+  volcado del cuadrito en ShaderHub con y sin generación.
+- **Los cantos dobles del 3D: las vistas intermedias, medidas y descartadas.** Rodolfo: «algun arreglo como mas angulos
+  de vista?», «creo que tambien ver eso puede beneficiar el 3d normal», «recuerda ver si puede beneficiar al sbs mode».
+  Se escribió (en el paso de un ojo al otro, la vista de una cámara intermedia en vez de la mezcla) y se midió lo que
+  ve cada ojo a través de la trama en tres escenas, en rendimiento y con la red: el fantasma del otro ojo pasa del 2,3
+  al 2,1 % con el filtro de fábrica (del 10,2 al 9,7 % con el paso más ancho), el error en los cantos queda igual o
+  sube (0,98 → 1,10; 0,96 → 1,35) y cuesta hasta tres búsquedas de vista más por píxel. No entra: ni en el 3D normal ni
+  en SBS. El paso entre ojos no es de donde salen los cantos dobles; con su preajuste «intenso» la separación es de
+  unos 50 px y lo que queda es la diafonía de la lente, que es lo que corrigen `crosstalk_base` y un paralaje menor.
+- **Sin probar**: Stray y Raji de verdad con el perfil ya adaptativo (lo medido es con vkcube), y la cuenta de reales en
+  un juego con Neural Forge (vale al volver a abrir el juego, que es cuando carga la capa nueva).
+
 ## Versión 1.26: lo que falló de la 1.25, y el visor sin sus dos esperas a la tarjeta (v1.26)
 
 Rodolfo, con la 1.25 recién instalada, en media hora: «la cercania al borde ya no me mostro el pill, se queda en el fps
