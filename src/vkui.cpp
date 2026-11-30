@@ -3451,18 +3451,22 @@ void Hud::dibujaPanel(int vw, int vh) {
         const float tenue = it.gris ? 0.40f : 1.0f;
         /* (v1.18) la carta se inclina hacia el raton (Rodolfo: «una inclinacion de las tarjetas de juego hacia la posicion
            del mouse»): el lado que tiene el raton se aleja, como si se apretara ahi, hasta 7 grados a los lados y 5 arriba y
-           abajo; crece un 2 %, le sale el marco del acento y un reflejo suave donde esta el raton. Todo va y vuelve poco a
+           abajo; crece (un 2 %; desde la v1.19, un 5 %), le sale el marco del acento y un reflejo suave donde esta el raton. Todo va y vuelve poco a
            poco (y la inclinacion sigue al raton con un poco de retraso). Sin animaciones, lo de antes: solo el marco */
         const float rc = realce(clv(20, kf), hov);
         const float haciaX = hov ? std::max(-1.0f, std::min(1.0f, (mx_ - (cara.x + cara.w * 0.5f)) / (cara.w * 0.5f))) : 0.0f;
         const float haciaY = hov ? std::max(-1.0f, std::min(1.0f, (my_ - (cara.y + cara.h * 0.5f)) / (cara.h * 0.5f))) : 0.0f;
-        const float incl = animar_ ? 1.0f : 0.0f;
+        /* (v1.19) solo las de los juegos puestos en 3D (Rodolfo: «que solo esten animados los juegos marcados 3d, que los
+           2d no»): la de uno en 2D se queda quieta, con su marco al pasar el raton y nada mas. Si se cambia su interruptor
+           con el raton encima, va y viene poco a poco, como lo demas */
+        const float incl = anima(clv(25, kf), animar_ && it.valor ? 1.0f : 0.0f, 0.090f);
         const float tx = anima(clv(21, kf), haciaX * incl, 0.090f, 2.0f), ty = anima(clv(22, kf), haciaY * incl, 0.090f, 2.0f);
         ImagenCpu carta{Rect{cara.x, cara.y + desplazY_, cara.w, cara.h},
                         Rect{panelCuerpo_.x, panelCuerpo_.y + desplazAntes, panelCuerpo_.w, panelCuerpo_.h}, nullptr, 0, 0, R(10.0f),
                         v_.size(), alfaGlobal_, it.gris};
         carta.incY = tx * 0.122f, carta.incX = -ty * 0.087f;
-        carta.escala = 1.0f + 0.02f * rc * incl;
+        /* (v1.19) crece un 5 % (Rodolfo: «haz un poco mas grandes las portadas de juego en la animacion»; antes un 2 %) */
+        carta.escala = 1.0f + 0.05f * rc * incl;
         carta.filo = 3.0f, carta.filoAlfa = rc;
         for (int k = 0; k < 3; k++) carta.filoColor[k] = accent[k];
         carta.brilloX = 0.5f + 0.5f * tx, carta.brilloY = 0.5f + 0.5f * ty, carta.brillo = 0.13f * rc * incl;

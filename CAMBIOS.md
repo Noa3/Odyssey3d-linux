@@ -18,6 +18,14 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   - **Efectos**: en los vídeos (con los suyos), perfiles, quitar una fuente bajada, vista de profundidad;
   - **«Movie Mode»** a paso fijo y a 119,88 Hz; el monitor de FPS de los vídeos; la red FP32 de fábrica.
 
+## Las carátulas de Juegos: crecen más al pasar el ratón, y solo se animan las de los juegos en 3D (v1.19)
+
+- Rodolfo: «haz un poco mas grandes las portadas de juego en la animacion, y que solo esten animados los juegos marcados
+  3d, que los 2d no». La carta de un juego puesto en 3D crece un 5 % con el ratón encima (antes un 2 %), con su
+  inclinación y su reflejo de siempre; la de uno puesto en 2D se queda quieta y de su tamaño, solo con el marco. Al
+  cambiar su interruptor con el ratón encima, va y viene poco a poco. PROBADO en el KWin aparte con dos cartas, una en
+  cada estado.
+
 ## Versión 1.17: la red que quieras con la vista de depuración en vivo, una red solo para vídeos, AMD y la ventanita de 3D o 2D (v1.17)
 
 - Rodolfo: «haz el anuncio», «brinda mediciones», «usa las medidas fáciles y en tablita». `VERSION` seguía en 1.16
