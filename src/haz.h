@@ -35,9 +35,10 @@ struct Ajustes {
   float ganancia = 0.5f;    /* «Gain vs Blur» de ShaderBeam: 1 = el brillo de siempre (los claros sin menos estela) */
   float gamma = 2.2f;       /* la del panel: si no cuadra, salen franjas horizontales que se mueven */
   int barrido = 1;          /* de arriba abajo */
+  bool depura = false;      /* la vista de depuracion (abajo): `shaderbeam.depura = si` */
   bool operator==(const Ajustes &o) const {
     return puesto == o.puesto && modo == o.modo && hz == o.hz && ganancia == o.ganancia && gamma == o.gamma &&
-           barrido == o.barrido;
+           barrido == o.barrido && depura == o.depura;
   }
   bool operator!=(const Ajustes &o) const { return !(*this == o); }
 };
@@ -75,6 +76,29 @@ inline Fase fase(uint64_t k, float n) {
   f.ciclo = std::floor(x / N);
   f.cicloNuevo = k == 0 || std::floor((x - 1.0) / N) != f.ciclo;
   return f;
+}
+
+/* La vista de depuracion (Rodolfo: «crea un modo de vista de depuracion de shaderbeam en su seccion, que haga mas claro si
+   funciona o no, en todos los modos»). Con ella puesta el sombreador parte la pantalla: la mitad izquierda sin el haz y
+   la derecha con el, y por las dos pasa una banda de barras blancas que avanzan un paso por refresco del CRT (lo mismo
+   que un juego a esos cuadros): seguidas con la vista, a la izquierda se ven corridas y a la derecha finas. Y la interfaz
+   pone un cuadro con las cuentas y un veredicto, que es esto */
+constexpr double kPasoBarras = 0.004;   /* lo que avanzan las barras por refresco del CRT, en anchos de pantalla (15 px en 3840) */
+inline float corrimientoBarras(double ciclo) { return (float)(ciclo * kPasoBarras - std::floor(ciclo * kPasoBarras)); }
+
+enum Veredicto {
+  Bien = 0,
+  PocosRefrescos = 1,    /* el panel no da dos refrescos por cada uno del CRT: no hay refresco que dejar a oscuras */
+  VisorLento = 2,        /* el visor no pinta todos los refrescos del panel: el haz se salta franjas y parpadea */
+  FuenteDistinta = 3,    /* funciona, pero los cuadros que llegan no son los Hz del CRT: cada cuadro se enciende mas de una vez */
+};
+/* `n`: refrescos del panel por refresco del CRT · `pintados`: los que el visor presento por segundo (0 = aun no se sabe) ·
+   `fuente`: los cuadros nuevos por segundo que tomo (0 = no se sabe) */
+inline Veredicto veredicto(float n, double hzPanel, double pintados, double hzCrt, double fuente) {
+  if (n < 1.9f) return PocosRefrescos;
+  if (hzPanel > 0.0 && pintados > 0.0 && pintados < 0.93 * hzPanel) return VisorLento;
+  if (hzCrt > 0.0 && fuente > 5.0 && fuente < 0.88 * hzCrt) return FuenteDistinta;
+  return Bien;
 }
 
 }  // namespace haz

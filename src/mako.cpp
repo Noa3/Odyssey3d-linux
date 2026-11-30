@@ -453,6 +453,101 @@ std::string dllLossless() {
   return {};
 }
 
+std::string dllLsfgVk() {
+  const char *h = std::getenv("HOME");
+  const std::string home = h ? h : "";
+  std::vector<std::string> bibliotecas;
+  for (const char *raiz : {"/.local/share/Steam", "/.steam/steam", "/.steam/debian-installation",
+                           "/.var/app/com.valvesoftware.Steam/.local/share/Steam"}) {
+    const std::string r = home + raiz;
+    bibliotecas.push_back(r);
+    std::string vdf;
+    if (!readSmallFile(r + "/steamapps/libraryfolders.vdf", vdf)) continue;
+    for (size_t p = vdf.find("\"path\""); p != std::string::npos; p = vdf.find("\"path\"", p + 6)) {
+      const size_t a = vdf.find('"', p + 6), b = a == std::string::npos ? a : vdf.find('"', a + 1);
+      if (a != std::string::npos && b != std::string::npos) bibliotecas.push_back(vdf.substr(a + 1, b - a - 1));
+    }
+  }
+  for (const std::string &b : bibliotecas) {
+    const std::string r = b + "/steamapps/common/Lossless Scaling/lsfg-vk.dll";
+    if (fileExists(r)) return r;
+  }
+  return {};
+}
+
+bool lsfgVkInstalado() {
+  if (const char *e = std::getenv("ODYSSEYVK_LSFGVK"); e && *e) return e[0] == '1';
+  const char *h = std::getenv("HOME");
+  const char *xd = std::getenv("XDG_DATA_HOME");
+  const std::string datos = xd && *xd ? std::string(xd) : std::string(h ? h : "") + "/.local/share";
+  for (const std::string &dir : {datos + "/vulkan/implicit_layer.d/", std::string("/usr/share/vulkan/implicit_layer.d/"),
+                                 std::string("/usr/local/share/vulkan/implicit_layer.d/"), std::string("/etc/vulkan/implicit_layer.d/")})
+    for (const char *m : {"VkLayer_LSFGVK_frame_generation.json", "VkLayer_LS_frame_generation.json", "VkLayer_LSFGVK.json"})
+      if (fileExists(dir + m)) return true;
+  return false;
+}
+
+std::string asegurarDll(bool *escrita, std::string *err) {
+  if (escrita) *escrita = false;
+  const std::string dll = dllLossless();
+  if (dll.empty()) return {};
+  const std::string ruta = rutaConf();
+  std::vector<std::string> lineas;
+  const bool habia = leerLineas(lineas);
+  if (!habia) lineas = {"version = 2", ""};
+  /* [global]: su cabecera y, si la tiene, su `dll` (la que no esta comentada) */
+  long cab = -1, linDll = -1, primera = -1;
+  bool enGlobal = false;
+  for (size_t i = 0; i < lineas.size(); i++) {
+    const std::string s = sinComentario(lineas[i]);
+    if (!s.empty() && s[0] == '[') {
+      if (primera < 0) primera = (long)i;
+      enGlobal = s == "[global]";
+      if (enGlobal && cab < 0) cab = (long)i;
+    }
+    std::string k, v;
+    if (enGlobal && linDll < 0 && parClave(lineas[i], k, v) && k == "dll") {
+      if (sinComillas(v) == dll) return dll;   /* ya esta apuntada */
+      linDll = (long)i;
+    }
+  }
+  const std::string nueva = "dll = " + citar(dll);
+  if (linDll >= 0) lineas[(size_t)linDll] = nueva;
+  else if (cab >= 0) lineas.insert(lineas.begin() + cab + 1, nueva);
+  else {
+    const long en = primera >= 0 ? primera : (long)lineas.size();
+    lineas.insert(lineas.begin() + en, {"[global]", nueva, ""});
+  }
+  std::string texto;
+  for (const std::string &l : lineas) texto += l + "\n";
+  std::error_code ec;
+  std::filesystem::create_directories(std::filesystem::path(ruta).parent_path(), ec);
+  const std::string tmp = ruta + ".odysseyvk-nuevo";
+  {
+    std::ofstream o(tmp, std::ios::trunc);
+    if (!o) {
+      if (err) *err = "no se puede escribir " + tmp + ": " + std::strerror(errno);
+      return dll;
+    }
+    o << texto;
+  }
+  if (!valida(tmp, err)) {
+    std::remove(tmp.c_str());
+    return dll;
+  }
+  struct stat sb {};
+  if (habia && ::stat(ruta.c_str(), &sb) == 0) ::chmod(tmp.c_str(), sb.st_mode & 07777);
+  else ::chmod(tmp.c_str(), 0600);
+  respaldar(ruta);
+  if (std::rename(tmp.c_str(), ruta.c_str()) != 0) {
+    if (err) *err = std::string("no se pudo cambiar el fichero: ") + std::strerror(errno);
+    std::remove(tmp.c_str());
+    return dll;
+  }
+  if (escrita) *escrita = true;
+  return dll;
+}
+
 std::string rutaConf() {
   if (const char *c = std::getenv("MAKO_CONFIG"); c && *c) return c;
   const char *xc = std::getenv("XDG_CONFIG_HOME");

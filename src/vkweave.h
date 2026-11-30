@@ -132,6 +132,12 @@ public:
      imagen izquierda); `entera` = el cuadro entero pase lo que pase, que es lo que necesita el
      detector de la barra del reproductor para comparar las dos mitades. */
   bool readSmall(std::vector<uint8_t> &rgba, std::string *err, bool entera = false, float anchoEntero = 0.0f);
+  /* (v1.18) unos recortes de la fuente tal cual, pixel a pixel (sin escalar ni pasar por la trama), para medirla en la CPU
+     (reescala.h): `n` recortes de `lado` x `lado` con su esquina en x0[k], y0[k]; salen uno tras otro en `rgba` (RGBA8).
+     Y lo que mide la fuente de ahora (0 si no hay) */
+  bool leerRecortes(std::vector<uint8_t> &rgba, const int *x0, const int *y0, int n, int lado, std::string *err);
+  int fuenteAncho() const;
+  int fuenteAlto() const;
   /* (v1.18) `anchoEntero` > 0: la copia sale SIN deformar, como si el cuadro entero midiera eso de ancho (el alto es
      el de la copia): solo cabe su parte izquierda. Para medir formas (apretado.h); sin proporcion ni recuadro */
   bool setDepthMap(const uint8_t *g, int w, int h, std::string *err);
@@ -182,6 +188,9 @@ public:
   void ponerHaz(const haz::Ajustes &a, double hzPanel);
   bool hazPuesto() const { return haz_.puesto && haz_.modo != haz::Apagado; }
   float hazRefrescos() const { return hazN_; }   /* refrescos del panel por cada refresco del CRT (2,75 a 165/60) */
+  const haz::Ajustes &hazAjustes() const { return haz_; }
+  double hazHzPanel() const { return hazHzPanel_; }   /* los Hz del panel con que se hicieron las cuentas */
+  bool hazDepura() const { return hazPuesto() && haz_.depura; }   /* la vista de depuracion (haz.h) */
   /* el proximo `frame` empieza un refresco del CRT: es cuando el visor toma el cuadro nuevo del juego (asi el haz no
      pinta medio cuadro de uno y medio de otro; el NewInputRequired de ShaderBeam). Sin el haz, siempre */
   bool hazTomaCuadro() const { return !hazPuesto() || haz::fase(hazCuenta_, hazN_).cicloNuevo; }
@@ -299,6 +308,7 @@ private:
   float vista_[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   haz::Ajustes haz_;                               /* (v1.18) ShaderBeam */
   float hazN_ = 1.0f;                              /* refrescos del panel por refresco del CRT, con el desliz del LCD */
+  double hazHzPanel_ = 0.0;
   uint64_t hazCuenta_ = 0;                         /* refrescos presentados con el haz desde que se encendio */
   long long hazFijo_ = -1;                         /* (la medida) el refresco que se pinta, -1 = hazCuenta_ */
   void hazAlUbo(uint8_t *dst) const;
@@ -311,6 +321,9 @@ private:
   VkImg atlas_{};
   VkImg small_{};          /* copia pequena de la fuente, para el modelo de profundidad */
   VkBuffer smallStage_ = VK_NULL_HANDLE;   /* por donde baja la copia a la CPU */
+  VkImg recorte_{};                        /* (v1.18) los recortes de la fuente, en fila (leerRecortes) */
+  VkBuffer recorteStage_ = VK_NULL_HANDLE;
+  VkDeviceMemory recorteStageMem_ = VK_NULL_HANDLE;
   VkDeviceMemory smallStageMem_ = VK_NULL_HANDLE;
   VkBuffer smallUbo_ = VK_NULL_HANDLE;     /* parametros fijos del pase pequeno */
   VkDeviceMemory smallUboMem_ = VK_NULL_HANDLE;

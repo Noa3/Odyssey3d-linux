@@ -1341,6 +1341,63 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
   }
 }
 
+/* (v1.18) la vista de depuracion de ShaderBeam: abajo a la izquierda, el cuadro con las cuentas y el veredicto (en verde,
+   ambar o rojo); y debajo de la banda de barras, a cada lado de la raya, que mitad es cual. La interfaz se pinta despues
+   del haz: esto no parpadea */
+void Hud::dibujaDepuraHaz(int vw, int vh, const float ink[4], const float dim[4]) {
+  const State::HazDepura &d = st_.hazDepura;
+  const float fr = Hud::canal(pal_.barra, 0), fg = Hud::canal(pal_.barra, 1), fb = Hud::canal(pal_.barra, 2);
+  const float tamT = 10.0f, tamR = 12.0f, tamN = 13.0f, tamV = 12.5f, borde = 14.0f, paso = 19.0f;
+  const std::string titulo = idioma::tr("SHADERBEAM · DEPURACIÓN");
+  float wRot = 0.0f, wVal = 0.0f;
+  for (const auto &f : d.filas) wRot = std::max(wRot, textWidth(f.first, tamR)), wVal = std::max(wVal, textWidth(f.second, tamN));
+  /* el veredicto, partido en renglones que quepan en un cuadro de ancho razonable */
+  const float anchoTexto = std::max(std::max(wRot + 18.0f + wVal, textWidth(titulo, tamT)), 300.0f);
+  std::vector<std::string> ver;
+  {
+    std::string renglon, palabra;
+    auto cierra = [&] {
+      if (palabra.empty()) return;
+      const std::string prueba = renglon.empty() ? palabra : renglon + " " + palabra;
+      if (!renglon.empty() && textWidth(prueba, tamV) > anchoTexto) ver.push_back(renglon), renglon = palabra;
+      else renglon = prueba;
+      palabra.clear();
+    };
+    for (char c : d.veredicto) {
+      if (c == ' ') cierra();
+      else palabra.push_back(c);
+    }
+    cierra();
+    if (!renglon.empty()) ver.push_back(renglon);
+  }
+  const float bw = borde + anchoTexto + borde;
+  const float alto = 26.0f + paso * (float)d.filas.size() + 8.0f + 17.0f * (float)ver.size() + 10.0f;
+  const float bx = 16.0f, by = (float)vh - alto - 16.0f;
+  mask9({bx, by, bw, alto}, 1, 8.0f, fr, fg, fb, 0.94f);
+  text(titulo, bx + borde, by + 9.0f, tamT, 1.0f, 0.62f, 0.20f, 1.0f);
+  float y = by + 26.0f;
+  for (const auto &f : d.filas) {
+    text(f.first, bx + borde, y + 1.0f, tamR, dim[0], dim[1], dim[2], dim[3]);
+    text(f.second, bx + bw - borde - textWidth(f.second, tamN), y, tamN, ink[0], ink[1], ink[2], ink[3]);
+    y += paso;
+  }
+  y += 6.0f;
+  const float cv[3][3] = {{0.45f, 0.86f, 0.52f}, {0.98f, 0.76f, 0.30f}, {1.0f, 0.42f, 0.38f}};
+  const float *c = cv[std::clamp(d.nivel, 0, 2)];
+  for (const std::string &r : ver) {
+    text(r, bx + borde, y, tamV, c[0], c[1], c[2], 1.0f);
+    y += 17.0f;
+  }
+  /* los letreros de las mitades, bajo la banda de barras (que va del 60 al 68 % del alto) */
+  const std::string sin = idioma::tr("sin ShaderBeam"), con = idioma::tr("con ShaderBeam");
+  const float tamL = 13.0f, ly = (float)vh * 0.69f, cx = (float)vw * 0.5f, hl = 26.0f;
+  const float ws = textWidth(sin, tamL) + 20.0f, wc = textWidth(con, tamL) + 20.0f;
+  mask9({cx - 10.0f - ws, ly, ws, hl}, 1, 8.0f, fr, fg, fb, 0.94f);
+  text(sin, cx - 10.0f - ws + 10.0f, ly + 6.0f, tamL, dim[0], dim[1], dim[2], 1.0f);
+  mask9({cx + 10.0f, ly, wc, hl}, 1, 8.0f, fr, fg, fb, 0.94f);
+  text(con, cx + 20.0f, ly + 6.0f, tamL, 1.0f, 0.62f, 0.20f, 1.0f);
+}
+
 /* (v1.18) el menu de la generacion de cuadros, debajo del cuadrito de los FPS y con su orilla derecha: como el de vkDaedalus,
    el perfil de MAKO de este juego (ver mako.h). Cinco filas de botones; con algo que no deja (sin MAKO, sin juego), en gris
    y el pie dice por que */
@@ -1350,31 +1407,43 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
   menuFg_ = {-10.0f, -10.0f, 0.0f, 0.0f};
   if (!st_.menuFg || cuadroFps_.w <= 0.0f) return;
   const State::Fg &g = st_.fg;
-  const bool vale = g.mako && !g.exe.empty();
+  /* (v1.18) sobre un video: la generacion de los videos, que es del visor y no de MAKO */
+  const bool deVideo = g.video;
+  const bool vale = deVideo || (g.mako && !g.exe.empty());
   struct Fila {
+    int id;                    /* su fila en fgOpc_ (la de aplicarFg): 0 generacion, 1 modelo, 2 multiplicador */
     std::string rot;
     std::vector<std::string> opc;
     int elegida;
   };
-  static const int kFlujo[4] = {50, 75, 85, 100};
-  int flujo = 0;
-  for (int k = 1; k < 4; k++)
-    if (std::abs(g.flujo - kFlujo[k]) < std::abs(g.flujo - kFlujo[flujo])) flujo = k;
   /* (v1.18) sin fila de tarjeta: MAKO no genera en otra que la del juego («Cross-GPU Frame Generation is unsupported», sus
-     documentos). La del modelo: LSFG (el de Lossless Scaling) o MAKO FG (el suyo), cada uno solo si esta */
-  const std::vector<Fila> filas = {
-      {idioma::tr("Generación"), {idioma::tr("Apagada"), idioma::tr("Encendida")}, g.puesta ? 1 : 0},
-      {idioma::tr("Modelo"), {"LSFG", "MAKO FG"}, g.modelo},
-      {idioma::tr("Multiplicador"), {"x2", "x3", "x4"}, g.multiplicador - 2},
-      {idioma::tr("Flujo"), {"50 %", "75 %", "85 %", "100 %"}, flujo},
-      {idioma::tr("Modo rendimiento"), {idioma::tr("No"), idioma::tr("Sí")}, g.rendimiento ? 1 : 0}};
-  auto disponible = [&](size_t f, size_t k) { return f != 1 || (k == 0 ? g.lsfg : g.generador); };
+     documentos). La del modelo solo sale si hay donde elegir: con Lossless Scaling en Steam (Rodolfo: «que no se muestre lsfg
+     salvo que este instalado»); sin el, el modelo es MAKO FG. Y sin las filas del flujo y del modo rendimiento: se elige el
+     multiplicador y esos dos los prueba el visor solo (fgauto.h); lo que quedo va en un renglon debajo */
+  std::vector<Fila> filas;
+  if (deVideo) {
+    filas.push_back({0, idioma::tr("Generación"), {idioma::tr("Apagada"), idioma::tr("Encendida")}, g.videoPuesta ? 1 : 0});
+    filas.push_back({2, idioma::tr("Multiplicador"), {"x2", "x3", "x4"}, g.videoMult - 2});
+    /* (v1.18) y su reescalado (reescala.h; Rodolfo: «si se puede que tambien se puedan reescalar los videos desde aqui») */
+    filas.push_back({3, idioma::tr("Reescalado"), {idioma::tr("Apagado"), idioma::tr("Encendido")}, g.reescala ? 1 : 0});
+  } else {
+    filas.push_back({0, idioma::tr("Generación"), {idioma::tr("Apagada"), idioma::tr("Encendida")}, g.puesta ? 1 : 0});
+    if (g.lsfg) filas.push_back({1, idioma::tr("Modelo"), {"LSFG", "MAKO FG"}, g.modelo});
+    filas.push_back({2, idioma::tr("Multiplicador"), {"x2", "x3", "x4"}, g.multiplicador - 2});
+  }
+  auto disponible = [&](int id, size_t k) { return id != 1 || (k == 0 ? g.lsfg : g.generador); };
+  /* el renglon de debajo de las filas: con un juego, lo que se ajusto solo; con un video, lo que hace su reescalado */
+  const std::string renglon = deVideo ? (g.reescala ? g.reescalaDicho : std::string()) : g.automatico;
+  const bool renglonAuto = vale && !renglon.empty();
   const float mw = 440.0f, pad = 16.0f, filaAlto = 38.0f, rotW = 150.0f, tam = 12.0f;
   /* (v1.18) sin MAKO FG, su boton debajo de las opciones (Rodolfo: «offer an install button»): lo baja y lo instala sin root
      (ver mako.h); mientras baja, el mismo boton es la barra de lo que lleva */
-  const bool botonInstalar = g.mako && (!g.generador || g.instalando);
+  const bool botonInstalar = !deVideo && g.mako && (!g.generador || g.instalando);
   const size_t nFilas = filas.size() + (botonInstalar ? 1 : 0);
+  const float altoAuto = renglonAuto ? 22.0f : 0.0f;
   std::string pie = g.aviso;
+  if (pie.empty() && deVideo)
+    pie = idioma::tr("Los cuadros los genera el visor entre cuadro y cuadro del vídeo (con Movie Mode, ninguno). El reescalado es por shader (FSR 1): sus ajustes, en la pestaña Reescalado del panel.");
   if (pie.empty()) {
     if (!g.mako) pie = idioma::tr("MAKO no está instalado: la generación de cuadros es su capa de Vulkan (mako-render).");
     else if (g.instalando)
@@ -1386,19 +1455,19 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     else if (!g.enJuego) pie = idioma::tr("MAKO no está cargado en este juego: pon ENABLE_MAKO=1 en Integraciones. Lo que elijas se guarda para cuando lo esté.");
     else if (g.modelo == 1 && !g.generadorJuego)
       pie = idioma::tr("MAKO FG está instalado, pero este juego se abrió sin él: vale al volver a abrirlo (Integraciones se lo da con Steam cerrado).");
-    else pie = idioma::tr("Se guarda en el perfil de MAKO de este juego y vale en marcha; cambiar de modelo, al volver a abrir el juego.");
+    else pie = idioma::tr("Elige el multiplicador: el flujo y el modo rendimiento los prueba el visor solo, buscando la mayor calidad que no cueste cuadros, y quedan en el perfil de MAKO de este juego. Un clic en el multiplicador ya elegido los vuelve a probar.");
     if (botonInstalar && !g.instalando)
       pie += std::string(" ") + idioma::tr("MAKO FG V1.24 es de uso no comercial (licencia CC BY-NC 4.0).");
   }
   const std::vector<std::string> lineasPie = renglones(pie, 11.5f, mw - 2.0f * pad);
-  const float alto = 40.0f + filaAlto * (float)nFilas + 6.0f + 16.0f * (float)lineasPie.size() + 12.0f;
+  const float alto = 40.0f + filaAlto * (float)nFilas + altoAuto + 6.0f + 16.0f * (float)lineasPie.size() + 12.0f;
   /* con el cuadrito pegado a la orilla (la pastilla oculta), el menu se queda a 8 de ella: se ven sus esquinas */
   const float der = std::min(cuadroFps_.x + cuadroFps_.w, (float)W_ / sc_ - 8.0f);
   const float mx0 = std::max(8.0f, der - mw), my0 = cuadroFps_.y + cuadroFps_.h + 6.0f;
   menuFg_ = {mx0, my0, mw, alto};
   mask9(menuFg_, 1, 8.0f, Hud::canal(pal_.tarjeta, 0), Hud::canal(pal_.tarjeta, 1), Hud::canal(pal_.tarjeta, 2), 0.97f);
   solid(mx0, my0, mw, 2.0f, accent[0], accent[1], accent[2], 0.9f);
-  text(idioma::tr("GENERACIÓN DE CUADROS · MAKO"), mx0 + pad, my0 + 13.0f, 11.0f, accent[0], accent[1], accent[2], 1.0f);
+  text(idioma::tr(deVideo ? "VÍDEO · GENERACIÓN DE CUADROS Y REESCALADO" : "GENERACIÓN DE CUADROS · MAKO"), mx0 + pad, my0 + 13.0f, 11.0f, accent[0], accent[1], accent[2], 1.0f);
   if (!g.exe.empty()) {
     const float we = std::min(mw * 0.42f, textWidth(g.exe, 10.5f));
     textoCabe(g.exe, mx0 + mw - pad - we, my0 + 14.0f, 10.5f, we, dim[0], dim[1], dim[2], dim[3]);
@@ -1410,8 +1479,8 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     const float x0b = mx0 + pad + rotW, wTot = mw - pad - (x0b - mx0), bw = (wTot - 6.0f * (float)(n - 1)) / (float)n;
     for (size_t k = 0; k < n; k++) {
       Rect r{x0b + (float)k * (bw + 6.0f), y + 2.0f, bw, 28.0f};
-      const bool puede = vale && disponible(f, k);
-      fgOpc_[f][k] = puede ? r : Rect{-10.0f, -10.0f, 0.0f, 0.0f};
+      const bool puede = vale && disponible(filas[f].id, k);
+      fgOpc_[filas[f].id][k] = puede ? r : Rect{-10.0f, -10.0f, 0.0f, 0.0f};
       const bool elegida = (int)k == filas[f].elegida, hov = puede && r.inside(mx_, my_);
       if (elegida && puede) mask9(r, 0, 4.0f, accent[0], accent[1], accent[2], 0.95f);
       else mask9(r, 0, 4.0f, 1.0f, 1.0f, 1.0f, !puede ? 0.04f : (hov ? 0.16f : 0.07f));
@@ -1438,7 +1507,12 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
       textoCabe(rotulo, r.x + r.w * 0.5f, r.y + 7.0f, 12.0f, r.w - 10.0f, 0.06f, 0.10f, 0.16f, 1.0f, true);
     }
   }
-  float yp = my0 + 38.0f + filaAlto * (float)nFilas + 6.0f;
+  if (renglonAuto) {   /* (v1.18) lo que se ajusto solo, o como va la prueba */
+    const float y = my0 + 38.0f + filaAlto * (float)nFilas + 3.0f;
+    textoCabe(idioma::tr(deVideo ? "Resolución" : "Automático"), mx0 + pad, y, tam, rotW - 8.0f, dim[0], dim[1], dim[2], dim[3]);
+    textoCabe(renglon, mx0 + pad + rotW, y, tam, mw - 2.0f * pad - rotW, accent[0], accent[1], accent[2], 1.0f);
+  }
+  float yp = my0 + 38.0f + filaAlto * (float)nFilas + altoAuto + 6.0f;
   for (const std::string &l : lineasPie) {
     text(l, mx0 + pad, yp, 11.5f, dim[0], dim[1], dim[2], dim[3]);
     yp += 16.0f;
@@ -1611,7 +1685,7 @@ void Hud::begin(int w, int h, float altoLogico) {
         : relacion > 0.25f ? std::max(1.0f, std::min(2.0f, relacion))
                            : std::max(1.0f, std::min(2.0f, (float)h / 1080.0f));
   const int vw = (int)std::lround((float)w / sc_), vh = (int)std::lround((float)h / sc_);
-  if (!st_.overlayOn && !st_.ask && !st_.panel && !cuadroFps()) return;
+  if (!st_.overlayOn && !st_.ask && !st_.panel && !cuadroFps() && st_.hazDepura.filas.empty()) return;
   pal_ = paleta();   /* (v1.16) la del modo, para todo lo de este cuadro */
 
   /* v0.79: el acento es el morado del paisaje de la tarjeta (antes verde) y el fondo de la pastilla
@@ -1627,6 +1701,10 @@ void Hud::begin(int w, int h, float altoLogico) {
   if (st_.pastilla2D) accent[0] = marca::rojo()[0], accent[1] = marca::rojo()[1], accent[2] = marca::rojo()[2];   /* (v1.18) ShaderHub, en rojo */
   float ink[4] = {0.93f, 0.94f, 0.96f, 1.0f};
   float dim[4] = {0.68f, 0.70f, 0.74f, 0.90f};
+  if (!st_.hazDepura.filas.empty() && !st_.panel) {   /* (v1.18) lo de la vista de depuracion de ShaderBeam, con o sin pastilla */
+    fuente_ = hayBarlow_ ? 1 : 0;
+    dibujaDepuraHaz(vw, vh, ink, dim);
+  }
 
   /* ---- pastilla superior derecha (v0.78: una sola fila) ----
      Lo que se toca de verdad mientras se ve un video: el interruptor del 3D, los dos deslizadores y,

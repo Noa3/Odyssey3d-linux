@@ -17,6 +17,7 @@
 #include "ajuste.h"
 #include "barra.h"
 #include "preferencias.h"
+#include "shaderhub.h"   /* (v1.18) el modo rendimiento: sin profundidad que ensenar */
 #include "efectos.h"   /* (v1.18) la vista de los efectos */
 #include "integraciones.h"
 #include "bandeja.h"
@@ -205,6 +206,7 @@ int cmdAjustes(int argc, char **argv) {
      con el engranaje que lleva a Integraciones. `juegoActual` es su appid («» = ninguno: un video) */
   bool sinIntegraciones = haySesion;
   std::string juegoActual;
+  bool sobreVideoPanel = false;   /* (v1.18) una sesion sin juego debajo: un video (la pestana 2 es su reescalado) */
   auto rellenar = [&] {
     /* (v1.16) el desplegable abierto se vuelve a buscar por la cabeza de su id («lista:red»): al rehacerse, las filas
        pueden cambiar de sitio (y sus opciones, de orden: una red bajada) */
@@ -224,8 +226,9 @@ int cmdAjustes(int argc, char **argv) {
         if (ids[k].substr(0, ids[k].find('\x1f')) == cabezaDesp) st.desplegado = (int)k;
     st.pestanaGris.assign(st.pestanas.size(), false);
     if (sinIntegraciones) {
-      if (st.pestanaGris.size() > 2) st.pestanaGris[2] = true;
-      if (st.pestana == 2) st.pestana = 0;
+      /* (v1.18) sobre un video esa pestana es la del reescalado de los videos, que si vale ahi */
+      if (st.pestanaGris.size() > 2) st.pestanaGris[2] = !sobreVideoPanel;
+      if (st.pestana == 2 && !sobreVideoPanel) st.pestana = 0;
       /* (v1.16) sin juego a la vista (un video en 3D) tampoco Juegos (Rodolfo: «si no se esta viendo un juego que la
          pestaña juegos tambien sea gris, por ejemplo en un video») */
       if (juegoActual.empty() && st.pestanaGris.size() > 1) st.pestanaGris[1] = true;
@@ -290,6 +293,8 @@ int cmdAjustes(int argc, char **argv) {
        suyos: la pestana Efectos se abre entonces en los de los videos) */
     st.vistaEnVivo = haySesion;
     if (haySesion && juegoActual.empty()) prefs::efectosDe(efectos::kVideos);
+    sobreVideoPanel = haySesion && juegoActual.empty();
+    prefs::sobreVideo(sobreVideoPanel);
   }
   if (!juegoUuid.empty() || haySesion) {
     sinIntegraciones = true;   /* (v1.16) la ventana activa es un juego, o hay una sesion 3D */
@@ -754,7 +759,11 @@ int cmdAjustes(int argc, char **argv) {
       } else if (g.tipo == (int)Hud::HitPanelItem && g.item >= 0 && (size_t)g.item < ids.size() && ids[(size_t)g.item] == "vista_profundidad") {
         /* (v1.18) la vista de profundidad de Efectos (ShaderHub): el panel en su columna, como con la vista previa, y el
            visor ensena su mapa de profundidad (la orden `ver_profundidad`) en vez del juego con sus efectos */
-        if (st.vistaEfectos || st.vistaEnVivo) {
+        if (!st.vistaProfundidad && shaderhub::rendimiento()) {
+          /* (v1.18) en el modo rendimiento no hay profundidad: no se pone, y se dice */
+          st.pie = idioma::tr("En el modo rendimiento no hay profundidad: quítalo para verla");
+          repintar = true;
+        } else if (st.vistaEfectos || st.vistaEnVivo) {
           const bool poner = !st.vistaProfundidad;
           const bool habiaColumna = st.vistaEfectos;
           st.vistaProfundidad = poner, st.vistaEfectos = poner;
@@ -824,7 +833,7 @@ int cmdAjustes(int argc, char **argv) {
         if (seguir) {
         const bool cambio = prefs::aplicar(id, subA, g.frac, g.soltado, juegos, &aviso, &cerrar);
         /* (v1.15) el engranaje de una caratula o un juego de la lista de Integraciones: a esa pestana, arriba */
-        if (const int p = prefs::tomarPestana(); p >= 0 && !(p == 2 && sinIntegraciones)) {
+        if (const int p = prefs::tomarPestana(); p >= 0 && !(p == 2 && sinIntegraciones && !sobreVideoPanel)) {
           st.pestana = p;
           st.corrida = 0.0f;
           /* (v1.18) fuera de Efectos (el Atras de los de un juego que se abrio desde Juegos) no hay vista previa */

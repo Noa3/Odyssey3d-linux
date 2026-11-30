@@ -329,7 +329,9 @@ bool CadenaEfectos::preparar(int w, int h, VkImageView *salida) {
       if (e.activo) p->lista.push_back(e);
     pedido_ = p;
     std::thread([p] {
-      const auto disp = efectos::disponibles();
+      auto disp = efectos::disponibles();
+      /* (v1.18) el reescalado de los videos no esta en la carpeta: su .fx es del programa */
+      if (const std::string r = efectos::rutaReescalado(); !r.empty()) disp[efectos::kReescalado] = r;
       for (const efectos::Efecto &e : p->lista) {
         const auto it = disp.find(e.nombre);
         if (it == disp.end()) {

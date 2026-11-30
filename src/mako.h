@@ -94,6 +94,25 @@ bool quitarGenerador(std::string *err);
    de fabrica) o «lossless-scaling»; `dll` en «Automatic» lo busca. Aqui: la `dll` de [global] si la hay, si no la carpeta
    de Lossless Scaling en cada biblioteca de Steam (libraryfolders.vdf). Vacio si no esta */
 std::string dllLossless();
+/* (v1.18) y la deja apuntada (Rodolfo: «que no se muestre lsfg salvo que este instalado, que si esta instalado se asigne
+   el dll automaticamente»): si [global] no tiene una `dll` que exista y Lossless Scaling esta en Steam, la escribe ahi
+   (comprobada con `mako-cli validate`, con su copia de antes). Devuelve la ruta, o vacio si no esta instalado; `escrita`
+   = se acaba de apuntar */
+std::string asegurarDll(bool *escrita = nullptr, std::string *err = nullptr);
+/* (v1.18) lsfg-vk, el «Lossless Scaling de Linux» (su propia capa de Vulkan, con su conf.toml y su aplicacion lsfg-vk-ui),
+   esta en el equipo: su manifiesto de capa implicita (lsfg-vk.dev: VkLayer_LSFGVK_frame_generation.json; antes,
+   VkLayer_LS_frame_generation.json). Rodolfo: «si la persona instala lossless scaling de linux se llamara lsfg, y en caso de
+   que tomes control tu de esa configuracion debes remover el control que tiene lossless scaling [su aplicacion dedicada],
+   justo como lo hace el proyecto goverlay». Donde manda MAKO (ENABLE_MAKO=1 en la linea del juego), la capa de lsfg-vk se
+   apaga con DISABLE_LSFGVK=1 (su variable: «If set, lsfg-vk will be completely disabled»), como hace GOverlay en su linea
+   de MAKO: si no, con un perfil de su aplicacion que nombre al juego generarian las dos a la vez. ODYSSEYVK_LSFGVK=1|0 lo
+   fija para las pruebas */
+bool lsfgVkInstalado();
+/* (v1.18) Rodolfo: «en steam si en versiones del programa se instala lsfg tambien cambia el dll». La version «lsfg-vk» de
+   Lossless Scaling en Steam (Propiedades → Betas) trae lsfg-vk.dll, la que usa lsfg-vk 2. MEDIDO en la biblioteca de MAKO
+   5.0.0 (sus textos): MAKO solo busca Lossless.dll («unable to locate Lossless.dll»), asi que con esa version su modelo
+   LSFG no tiene con que: dllLossless() sale vacio, el menu no ofrece LSFG, y la pestana FG lo dice. Su ruta, o vacio */
+std::string dllLsfgVk();
 /* el fichero de configuracion: $MAKO_CONFIG o $XDG_CONFIG_HOME/mako-render/conf.toml */
 std::string rutaConf();
 

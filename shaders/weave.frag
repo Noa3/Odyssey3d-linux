@@ -64,7 +64,7 @@ layout(set = 0, binding = 3) uniform WeaveParams {
                       desenfoque (0,5 = mitad de brillo y menos estela) */
     vec4 tun13;    /* x gamma del panel (2,2) · y direccion del barrido (0 ninguna, 1 de arriba abajo, 2 de abajo
                       arriba, 3 de izquierda a derecha, 4 de derecha a izquierda) · z = 1 en BFI simple: este
-                      refresco va encendido */
+                      refresco va encendido · w la vista de depuracion: 0 no, 1 + por donde van las barras (de 0 a 1) */
     vec4 tun14;    /* (v1.18) el recuadro que el reproductor pinto sobre el video dividido (la miniatura al pasar por
                       la barra de tiempos; src/recuadro.h): x0, y0, x1, y1 en la ventana, de 0 a 1 y con la y desde
                       arriba. Sin recuadro, x1 <= x0 */
@@ -1195,6 +1195,21 @@ vec3 haz(vec3 c)
 void main()
 {
     tramar();
-    if (P.tun12.x == 1.0) o.rgb = haz(o.rgb);
-    else if (P.tun12.x == 2.0 && P.tun13.z == 0.0) o.rgb = vec3(0.0);   /* BFI simple: un refresco encendido y el resto negro */
+    /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): la mitad izquierda sin el haz y la derecha con el, y por las
+       dos una banda de barras blancas que avanzan un paso por refresco del CRT. Seguidas con la vista, a la izquierda
+       salen corridas (muestra y retencion) y a la derecha finas: si se ven igual, no esta funcionando */
+    bool conHaz = true;
+    const bool depura = P.tun13.w >= 1.0;
+    if (depura) {
+        if (fuv.y > 0.60 && fuv.y < 0.68) {
+            const float u = fract((fuv.x - (P.tun13.w - 1.0)) * 8.0);
+            o.rgb = vec3(u < 0.10 ? 1.0 : 0.0);
+        }
+        conHaz = fuv.x >= 0.5;
+    }
+    if (conHaz) {
+        if (P.tun12.x == 1.0) o.rgb = haz(o.rgb);
+        else if (P.tun12.x == 2.0 && P.tun13.z == 0.0) o.rgb = vec3(0.0);   /* BFI simple: un refresco encendido y el resto negro */
+    }
+    if (depura && abs(fuv.x - 0.5) < 0.0009) o.rgb = vec3(1.0, 0.55, 0.0);   /* la raya entre las dos mitades */
 }

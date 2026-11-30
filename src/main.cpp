@@ -3334,11 +3334,19 @@ static int cmdPruebaEfectos(int argc, char **argv) {
     aj = efectos::cargar("");
   } else {
     const efectos::Ajustes fab = efectos::deFabrica();
-    for (const std::string &n : nombres) {
+    for (const std::string &escrito : nombres) {
+      /* (v1.18) con valores: NOMBRE:Clave=valor,Clave=valor (el reescalado: OdysseyVK_Reescalado:Paso=2,Nitidez=0.5) */
+      const size_t dp = escrito.find(':');
+      const std::string n = escrito.substr(0, dp);
       efectos::Efecto e;
       e.nombre = n;
       for (const efectos::Efecto &f : fab.lista)
         if (f.nombre == n) e = f;
+      for (size_t i = dp == std::string::npos ? escrito.size() : dp + 1; i < escrito.size();) {
+        const size_t fin = std::min(escrito.find(',', i), escrito.size()), ig = escrito.find('=', i);
+        if (ig != std::string::npos && ig < fin) e.fijar(escrito.substr(i, ig - i), escrito.substr(ig + 1, fin - ig - 1));
+        i = fin + 1;
+      }
       e.activo = true;
       aj.lista.push_back(e);
     }
@@ -3457,6 +3465,17 @@ static int cmdPruebaEfectos(int argc, char **argv) {
 
 static int cmdMako(int argc, char **argv) {
   const std::string que = argc > 0 ? argv[0] : "estado";
+  /* (v1.18) `odysseyvk mako dll`: la DLL de Lossless Scaling apuntada en [global] del conf.toml de MAKO, si esta en Steam */
+  if (que == "dll") {
+    bool escrita = false;
+    std::string err;
+    const std::string dll = mako::asegurarDll(&escrita, &err);
+    if (dll.empty()) std::printf("Lossless Scaling no esta en Steam: no hay DLL que apuntar\n");
+    else if (!err.empty()) std::printf("%s\n  no se pudo apuntar en %s: %s\n", dll.c_str(), mako::rutaConf().c_str(), err.c_str());
+    else std::printf("%s\n  %s en %s\n", dll.c_str(), escrita ? "apuntada" : "ya estaba apuntada", mako::rutaConf().c_str());
+    std::printf("lsfg-vk (el Lossless Scaling de Linux): %s\n", mako::lsfgVkInstalado() ? "instalado; donde manda MAKO se apaga con DISABLE_LSFGVK=1" : "no esta instalado");
+    return dll.empty() || !err.empty() ? 1 : 0;
+  }
   if (que == "instalar") {
     std::printf("MAKO FG %s: %ld bytes de %s\n  a %s\n", mako::kVersionGenerador, mako::bytesGenerador(),
                 mako::origenGenerador().c_str(), mako::carpetaGenerador().c_str());
@@ -3728,6 +3747,12 @@ static int cmdHudSelfTest(int argc, char **argv) {
     g.puesta = caso == 1, g.multiplicador = 3, g.flujo = 85, g.rendimiento = true, g.modelo = caso == 4 || caso == 5 ? 0 : 1;
     g.generadorJuego = caso != 6, g.instalando = caso == 5, g.avance = 0.4f;
     g.enPantalla = 180.0f;
+    /* (v1.18) 8 = sin Lossless Scaling (sin fila de modelo) y lo automatico ya probado; 9 = la prueba en marcha; 10 = sobre
+       un video (la generacion de los videos, x3 encendida) */
+    if (caso == 1 || caso == 8) g.automatico = "Flujo 85 % · sin modo rendimiento · probado solo";
+    if (caso == 8 || caso == 9) g.lsfg = false, g.enJuego = true, g.puesta = true;
+    if (caso == 9) g.automatico = "probando Flujo 75 % · sin modo rendimiento (3 de 4)…";
+    if (caso == 10) g.video = true, g.videoPuesta = true, g.videoMult = 3, g.exe.clear(), g.lsfg = false, g.reescala = true, g.reescalaDicho = "1080p → 3840×2160 · FSR 1";
   }
   /* (v1.18) ODYSSEYVK_HUD_FG_CUENTA=reales,generados: lo del contador de MAKO en el cuadrito de los FPS */
   if (const char *fc = std::getenv("ODYSSEYVK_HUD_FG_CUENTA")) {
@@ -6027,6 +6052,10 @@ static int cmdServe(int argc, char **argv) {
         forzado = false;
         const bool porElUsuario = salioDePantallaCompleta;
         salioDePantallaCompleta = false;
+        /* (v1.18) la de ShaderHub que se fue por su pie (el aspa de la pastilla, su atajo, o nosotros al salir la ventana de
+           pantalla completa): no es una caida. Contaba como tal: dos aspas seguidas y un minuto sin pastilla (el registro
+           de Rodolfo, 19:30:50 y 19:31:03: «la sesion se cerro apenas empezo: esperamos un minuto») */
+        const bool shaderHubLimpia = g_sesionSin3D && WIFEXITED(st) && WEXITSTATUS(st) == 0;
         focoJuegoDicho = false;
         /* (v1.18) el freno del juego que pierde la pantalla completa cada vez que entra el 3D (frenojuego.h): con dos
            cierres cortos seguidos a esa ventana no se le lanza solo por un rato, y se dice por que */
@@ -6118,6 +6147,11 @@ static int cmdServe(int argc, char **argv) {
              por que enfriar nada y el boton puede volver a montarlo al momento. */
           muertesSeguidas = 0;
           enfriadoHasta = now;
+        } else if (shaderHubLimpia) {
+          /* (v1.18) ShaderHub no cambia el monitor: no hay cambalache que esperar. La ventana sigue apuntada mientras
+             siga a pantalla completa (no se le vuelve a abrir sola); al salir y volver a entrar, la pastilla sale ya */
+          muertesSeguidas = 0;
+          enfriadoHasta = now + 1.0;
         } else if (porElUsuario) {
           /* (v1.12) El video salio de pantalla completa con la sesion ya asentada (fuera del cambio de
              modo del panel): lo hizo el usuario o la aplicacion, no se cayo el visor. Antes contaba como
@@ -6644,8 +6678,13 @@ static int cmdServe(int argc, char **argv) {
           firmaVideo = firma;
           const bool sinEstado = !video.fullscreen();
           /* el 3D cambio el tamano logico del panel: solo entonces KWin puede haber movido la ventana.
-             Sin ese cambio (v0.76), perder la pantalla completa es siempre el usuario saliendo. */
-          const bool cambioPanel = reposoW > 0 && salidaVista && (sw != reposoW || sh != reposoH);
+             Sin ese cambio (v0.76), perder la pantalla completa es siempre el usuario saliendo.
+             (v1.18) Tampoco en una sesion de ShaderHub: no toca el monitor, y ademas la cuenta salia siempre que si en
+             el segundo monitor (se comparaba su tamano con el de reposo del monitor 3D). Rodolfo: «shaderhub da problemas
+             entrando y saliendo de su modo en el segundo monitor»; su registro del 29-nov a las 19:30:40: sale del video,
+             «queda a pantalla completa un instante», la ventana se queda a pantalla completa y la pastilla vuelve a los
+             3 s */
+          const bool cambioPanel = !g_sesionSin3D && reposoW > 0 && salidaVista && (sw != reposoW || sh != reposoH);
           /* "chica" = la ventana conserva el tamano que tenia la salida en 2D. Es el caso que mas se ve
              tras nuestro cambio de modo: el flujo llegaba a 2560x1440 con el panel en 3840x2160. */
           const bool chica = salidaVista && ((int)video.w < sw || (int)video.h < sh);
@@ -6760,8 +6799,11 @@ static int cmdServe(int argc, char **argv) {
             /* (v1.12) si la cierra la salida de pantalla completa, al recogerla no hay espera */
             salioDePantallaCompleta = std::strcmp(motivo, "la ventana del video salio de pantalla completa") == 0;
             if (salioDePantallaCompleta) videoSeFue = true;
-            std::printf("[ventana] %s (%s): cerramos la sesion 3D y devolvemos el panel a 2D\n",
-                        motivo, hijoUuid.c_str());
+            if (g_sesionSin3D)
+              std::printf("[ventana] %s (%s): cerramos la sesion de ShaderHub (la ventana se queda como esta)\n", motivo, hijoUuid.c_str());
+            else
+              std::printf("[ventana] %s (%s): cerramos la sesion 3D y devolvemos el panel a 2D\n",
+                          motivo, hijoUuid.c_str());
             std::fflush(stdout);
             /* un juego cuya ventana desaparece a los pocos segundos de entrar en 3D: lo mas probable es
                que se haya caido (v1.00). Se avisa con lo que suele arreglarlo. (v1.17) Antes valia hasta los 5 minutos
@@ -6794,7 +6836,7 @@ static int cmdServe(int argc, char **argv) {
                quita (la vigilia de abajo). Solo si el 3D cambio de verdad el tamano logico del
                panel: con el escritorio ya a escala 1 no hay cambio de configuracion ni nada que
                recordar. */
-            if (videoSeFue && cfg.devolverFull && reposoW > 0 && salidaVista && (sw != reposoW || sh != reposoH)) {
+            if (videoSeFue && !g_sesionSin3D && cfg.devolverFull && reposoW > 0 && salidaVista && (sw != reposoW || sh != reposoH)) {
               std::string e7;
               if (wm.setState(hijoUuid, WindowInfo::Fullscreen, true, &e7)) {
                 wm.flush();

@@ -2,6 +2,7 @@
 #include "efectos.h"
 
 #include "ajuste.h"
+#include "reescala_fx.h"   /* (v1.18) el .fx del reescalado de los videos */
 #include "util.h"
 
 #include "effect_codegen.hpp"
@@ -23,6 +24,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -232,6 +234,7 @@ static bool leerArchivo(const std::string &ruta, Ajustes &a) {
     else if (k == "shaderbeam.ganancia") a.haz.ganancia = haz::topar(numeroDe(v, a.haz.ganancia), haz::kGananciaMin, haz::kGananciaMax);
     else if (k == "shaderbeam.gamma") a.haz.gamma = haz::topar(numeroDe(v, a.haz.gamma), haz::kGammaMin, haz::kGammaMax);
     else if (k == "shaderbeam.barrido") a.haz.barrido = (int)haz::topar(numeroDe(v, (float)a.haz.barrido), 0.0f, 4.0f);
+    else if (k == "shaderbeam.depura") a.haz.depura = v == "si" || v == "1" || v == "true";
     else if (k == "effects") orden = partir(v, ':');
     else if (k == "disabledEffects") apagados = partir(v, ':');
     else if (const size_t at = k.find('@'); at != std::string::npos && at > 0) porNombre[k.substr(0, at)].defs.push_back({k.substr(at + 1), v});
@@ -274,12 +277,13 @@ static bool guardarEn(const std::string &ruta, const std::string &deQuien, const
   o << "puestos = " << (a.puestos ? "si" : "no") << "\n";
   /* (v1.18) ShaderBeam (haz.h) */
   {
-    char t[200];
+    char t[240];
     std::snprintf(t, sizeof t, "shaderbeam = %s\nshaderbeam.modo = %s\nshaderbeam.hz = %.1f\nshaderbeam.ganancia = %.2f\n"
                                "shaderbeam.gamma = %.2f\nshaderbeam.barrido = %d\n",
                   a.haz.puesto ? "si" : "no", a.haz.modo == haz::BfiSimple ? "bfi" : "crt", (double)a.haz.hz,
                   (double)a.haz.ganancia, (double)a.haz.gamma, a.haz.barrido);
     o << t;
+    if (a.haz.depura) o << "shaderbeam.depura = si\n";   /* la vista de depuracion: solo se escribe puesta */
   }
   std::string orden, apagados;
   for (const Efecto &e : a.lista) {
@@ -667,6 +671,32 @@ std::string rutaRun(const char *nombre) {
   const char *r = std::getenv("XDG_RUNTIME_DIR");
   return std::string(r && *r ? r : "/tmp") + "/" + nombre;
 }
+}  // namespace
+
+/* (v1.18) el .fx del reescalado, escrito donde la cadena lo pueda compilar como a los demas (solo si no esta ya igual) */
+std::string rutaReescalado() {
+  const std::string ruta = rutaRun("odysseyvk-reescalado.fx"), texto = reescala::kTextoFx;
+  std::string hay;
+  {
+    std::ifstream f(ruta, std::ios::binary);
+    if (f) hay.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+  }
+  if (hay == texto) return ruta;
+  const std::string tmp = ruta + "." + std::to_string((long)::getpid());
+  {
+    std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+    if (!o) return {};
+    o << texto;
+    if (!o) return {};
+  }
+  if (std::rename(tmp.c_str(), ruta.c_str()) != 0) {
+    std::remove(tmp.c_str());
+    return {};
+  }
+  return ruta;
+}
+
+namespace {
 long long horaNs(const std::string &ruta) {
   struct stat st{};
   if (::stat(ruta.c_str(), &st) != 0) return 0;

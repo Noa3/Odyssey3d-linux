@@ -93,6 +93,28 @@ int main() {
     for (int k = 0; k < 11; k++) encendidos += haz1(1.0, 0.5, N, haz::fase((uint64_t)k, N).raster, ganancia, g) > 0.0 ? 1 : 0;
     std::printf("un blanco a media altura, a 60 Hz: encendido en %d de 11 refrescos (4 ciclos)\n", encendidos);
   }
+  /* (v1.18) el veredicto de la vista de depuracion y las barras de prueba */
+  {
+    struct Caso { const char *que; double hzPanel, hzCrt, pintados, fuente; int espera; };
+    const Caso casos[] = {
+        {"165 Hz, CRT 60, el visor pinta 164 y llegan 60: bien", 165, 60, 164, 60, haz::Bien},
+        {"75 Hz (el segundo monitor), CRT 60: no hay refrescos de sobra", 75, 60, 75, 60, haz::PocosRefrescos},
+        {"75 Hz, CRT 37: 2,03 refrescos, bien", 75, 37, 75, 37, haz::Bien},
+        {"165 Hz, CRT 60, el visor solo pinta 97: no va fino", 165, 60, 97, 60, haz::VisorLento},
+        {"165 Hz, CRT 60, llegan 30 cuadros (un video): funciona, pero doble", 165, 60, 165, 30, haz::FuenteDistinta},
+        {"recien puesta (aun sin medidas): bien", 165, 60, 0, 0, haz::Bien},
+    };
+    for (const Caso &c : casos) {
+      const int v = haz::veredicto(haz::refrescosPorCrt(c.hzPanel, c.hzCrt), c.hzPanel, c.pintados, c.hzCrt, c.fuente);
+      std::printf("%s veredicto: %s\n", v == c.espera ? "bien " : "FALLA", c.que);
+      if (v != c.espera) fallos++;
+    }
+    /* las barras avanzan un paso por ciclo y dan la vuelta sin salto (8 barras a lo ancho: 1/8 de pantalla es una vuelta) */
+    const float a = haz::corrimientoBarras(249.0), b2 = haz::corrimientoBarras(250.0);
+    const bool bien = a > 0.99f && b2 < 0.001f && std::fabs(haz::corrimientoBarras(10.0) - 0.04f) < 1e-5f;
+    std::printf("%s las barras: %.4f en el ciclo 249 y %.4f en el 250 (una vuelta entera)\n", bien ? "bien " : "FALLA", (double)a, (double)b2);
+    if (!bien) fallos++;
+  }
   std::printf("%s\n", fallos ? "HAY FALLOS" : "todo bien");
   return fallos ? 1 : 0;
 }

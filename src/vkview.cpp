@@ -15,6 +15,8 @@
 #endif
 #include "plataforma.h"
 #include "shaderhub.h"   /* (v1.18) el modo rendimiento de ShaderHub */
+#include "fgauto.h"      /* (v1.18) el flujo y el modo rendimiento de la generacion de cuadros, probados solos */
+#include "reescala.h"    /* (v1.18) el reescalado de los videos */
 #include "glutil.h"
 #ifdef HAVE_OPENCV
 #include "trackfeed.h"
@@ -1067,6 +1069,25 @@ static void cambio3D(VkUi &ui, bool puesto, const char *fuente) {
   printTuning(ui, fuente);
 }
 
+/* (v1.18) el flujo y el modo rendimiento de la generacion de cuadros los prueba el visor solo (fgauto.h): la prueba en
+   marcha, de que juego, y lo que se dice de una combinacion */
+struct FgAuto {
+  fgauto::Prueba prueba;
+  std::string exe;
+  int mult = 2, modelo = 1;
+  fgauto::Candidato antes;   /* lo que habia en el perfil, por si se interrumpe */
+};
+static FgAuto g_fgAuto;
+static std::string rutaFgAuto() { return rutaAjusteOdyssey("fg-auto.conf"); }
+static std::string textoFgAuto(const fgauto::Candidato &c) {
+  return idioma::trf("Flujo {} % · {}", {std::to_string(c.flujo), idioma::tr(c.rendimiento ? "con modo rendimiento" : "sin modo rendimiento")});
+}
+static bool ponerFgAuto(const std::string &exe, const fgauto::Candidato &c, std::string *err) {
+  char b[16];
+  std::snprintf(b, sizeof b, "%.2f", c.flujo / 100.0);
+  return mako::fijar(exe, {{"flow_scale", b}, {"performance_mode", c.rendimiento ? "true" : "false"}}, err);
+}
+
 /* (v1.18) lo que dice el perfil de MAKO del juego, en el estado del menu (ver mako.h) */
 static void leerFg(Hud::State::Fg &g) {
   if (!g.mako || g.exe.empty()) return;
@@ -1077,7 +1098,121 @@ static void leerFg(Hud::State::Fg &g) {
   g.rendimiento = p.rendimiento;
   /* sin perfil, el modelo que hay: el suyo si esta, si no el de Lossless Scaling */
   g.modelo = p.existe ? (p.modelo == "lossless-scaling" ? 0 : 1) : (g.generador || !g.lsfg ? 1 : 0);
+  /* el renglon «Automático» del menu: lo que hay en el perfil y, si salio de una prueba, que es probado (mientras dura
+     una, lo va diciendo ella) */
+  if (!g_fgAuto.prueba.activa) {
+    fgauto::Candidato c;
+    const bool probado = fgauto::leer(rutaFgAuto(), fgauto::clave(g.exe, g.modelo, g.multiplicador), &c) && c.flujo == g.flujo &&
+                         c.rendimiento == g.rendimiento;
+    g.automatico = textoFgAuto({g.flujo, g.rendimiento}) + (probado ? std::string(" · ") + idioma::tr("probado solo") : std::string());
+  }
 }
+
+/* (v1.18) tras elegir el multiplicador (o encender la generacion): si esa combinacion de juego, modelo y multiplicador ya
+   se probo, se pone lo que salio; si no (o si se pico el multiplicador que ya estaba: `otraVez`), empieza la prueba. Solo
+   se puede probar con la generacion encendida y MAKO cargado en el juego: si no, se deja para cuando lo este */
+static void fgAutoTrasElegir(VkUi &ui, bool otraVez) {
+  Hud::State::Fg &g = ui.hud.state().fg;
+  if (!g.mako || g.exe.empty()) return;
+  if (g_fgAuto.prueba.activa) {   /* habia una a medias (de otro multiplicador): lo de antes vuelve y se empieza de nuevo */
+    g_fgAuto.prueba.activa = false;
+    if (g_fgAuto.exe == g.exe) ponerFgAuto(g.exe, g_fgAuto.antes, nullptr), leerFg(g);
+  }
+  const std::string k = fgauto::clave(g.exe, g.modelo, g.multiplicador);
+  fgauto::Candidato c;
+  if (!otraVez && fgauto::leer(rutaFgAuto(), k, &c)) {
+    std::string err;
+    if ((c.flujo != g.flujo || c.rendimiento != g.rendimiento) && ponerFgAuto(g.exe, c, &err)) {
+      std::printf("[fg-auto] %s x%d: lo ya probado, flujo %d %% %s modo rendimiento\n", g.exe.c_str(), g.multiplicador, c.flujo,
+                  c.rendimiento ? "con" : "sin");
+      std::fflush(stdout);
+    }
+    leerFg(g);
+    return;
+  }
+  if (!g.puesta || !g.enJuego) {
+    g.automatico = idioma::tr("se probará solo al encender la generación con el juego abierto");
+    return;
+  }
+  g_fgAuto.exe = g.exe, g_fgAuto.mult = g.multiplicador, g_fgAuto.modelo = g.modelo;
+  g_fgAuto.antes = {g.flujo, g.rendimiento};
+  const fgauto::Candidato primero = g_fgAuto.prueba.empezar(glfwGetTime());
+  std::string err;
+  if (!ponerFgAuto(g.exe, primero, &err)) {
+    g_fgAuto.prueba.activa = false;
+    g.automatico = idioma::trf("MAKO no lo aceptó: {}", {err});
+    return;
+  }
+  g.automatico = idioma::trf("probando {} ({} de {})…", {textoFgAuto(primero), "1", std::to_string(g_fgAuto.prueba.cola.size())});
+  std::printf("[fg-auto] %s x%d (%s): empieza la prueba del flujo y del modo rendimiento (habia flujo %d %% %s modo rendimiento)\n",
+              g.exe.c_str(), g.multiplicador, g.modelo == 0 ? "LSFG" : "MAKO FG", g.flujo, g.rendimiento ? "con" : "sin");
+  std::fflush(stdout);
+}
+
+/* (v1.18) una vuelta de la prueba (cada cuarto de segundo, con lo ultimo del contador): lo que sale de MAKO es lo que cuenta
+   la capa (reales + generados) o, sin contador, los cuadros que llegan al visor */
+static void fgAutoPaso(VkUi &ui, double now, double hz) {
+  FgAuto &a = g_fgAuto;
+  if (!a.prueba.activa) return;
+  Hud::State::Fg &g = ui.hud.state().fg;
+  if (g.exe != a.exe || !g.puesta || !g.enJuego || g.multiplicador != a.mult) {
+    a.prueba.activa = false;
+    std::string err;
+    if (!a.exe.empty() && mako::leer(a.exe).existe) ponerFgAuto(a.exe, a.antes, &err);
+    std::printf("[fg-auto] %s: la prueba se interrumpe (%s) y vuelve lo que habia\n", a.exe.c_str(),
+                g.exe != a.exe ? "ya no es ese juego" : !g.puesta ? "se apago la generacion" : !g.enJuego ? "MAKO ya no esta en el juego" : "otro multiplicador");
+    std::fflush(stdout);
+    leerFg(g);
+    ui.inputChanged = true;
+    return;
+  }
+  const double salida = g.reales > 0.5f ? (double)g.reales + (double)g.generados : (double)g.enPantalla;
+  fgauto::Candidato c;
+  const size_t antes = a.prueba.hechas.size();
+  const fgauto::Prueba::Que q = a.prueba.paso(now, salida, hz, &c);
+  if (a.prueba.hechas.size() != antes) {
+    const fgauto::Medida &m = a.prueba.hechas.back();
+    std::printf("[fg-auto]   flujo %3d %% %s modo rendimiento: %.1f cuadros por segundo%s\n", m.c.flujo, m.c.rendimiento ? "con" : "sin", m.salida,
+                g.reales > 0.5f ? "" : " (sin el contador de la capa: los que llegan al visor)");
+    std::fflush(stdout);
+  }
+  if (q == fgauto::Prueba::Esperar) return;
+  std::string err;
+  if (q == fgauto::Prueba::Poner) {
+    if (!ponerFgAuto(a.exe, c, &err)) std::printf("[fg-auto] MAKO no acepto flujo %d %%: %s\n", c.flujo, err.c_str());
+    g.automatico = idioma::trf("probando {} ({} de {})…", {textoFgAuto(c), std::to_string(a.prueba.i + 1), std::to_string(a.prueba.cola.size())});
+  } else if (q == fgauto::Prueba::Acabada) {
+    ponerFgAuto(a.exe, c, &err);
+    fgauto::guardar(rutaFgAuto(), fgauto::clave(a.exe, a.modelo, a.mult), c);
+    leerFg(g);
+    ui.extraInfo = idioma::trf("Generación x{} ajustada sola: {}", {std::to_string(a.mult), textoFgAuto(c)});
+    ui.extraHasta = glfwGetTime() + 6.0;
+    std::printf("[fg-auto] %s x%d: se queda flujo %d %% %s modo rendimiento (de %zu probadas, monitor a %.0f Hz); apuntado en %s\n", a.exe.c_str(),
+                a.mult, c.flujo, c.rendimiento ? "con" : "sin", a.prueba.hechas.size(), hz, rutaFgAuto().c_str());
+  } else {
+    ponerFgAuto(a.exe, a.antes, &err);
+    leerFg(g);
+    g.automatico = idioma::tr("no se pudo medir: se queda lo que había");
+    std::printf("[fg-auto] %s: no llego ninguna medida (ni el contador de la capa ni cuadros al visor): vuelve lo que habia\n", a.exe.c_str());
+  }
+  std::fflush(stdout);
+  ui.inputChanged = true;
+}
+
+/* (v1.18) el menu sobre un video pidio otra cosa: el bucle vuelve a leer serve.conf ya, sin esperar sus 2 s */
+static bool g_fgVideoMirarYa = false;
+
+/* (v1.18) el reescalado de los videos (reescala.h): sus ajustes (de serve.conf, cada segundo), la medida del paso (los
+   recortes de la fuente, cada segundo hasta tener nueve medidas y luego cada tres) y lo que lleva la cadena de efectos */
+struct Reescalado {
+  reescala::Ajustes aj;
+  reescala::Historia historia;
+  double paso = 0.0;                      /* el que vale ahora (0 = no se reescala: solo la nitidez) */
+  double tAjustes = -10.0, tMedida = -10.0;
+  int vuelta = 0, w = 0, h = 0;
+  std::string firma, dicho;               /* lo que hay que darle a la cadena · lo ultimo que se apunto en el registro */
+};
+static Reescalado g_reescala;
 
 /* (v1.18) lo que cuenta el contador de la capa, debajo de MAKO (capa/protocolo.h, OdvkFgCuenta): la region del juego que
    corre, y sus cuadros reales y generados por segundo, sacados de las dos cuentas cada segundo. Falso si no hay */
@@ -1143,8 +1278,34 @@ static void aplicarFg(VkUi &ui, int fila, int k) {
     ui.inputChanged = true;
     return;
   }
+  /* (v1.18) sobre un video: la generacion de los videos, en serve.conf (como «Activar en vídeos» de la pestana FG) */
+  if (g.video) {
+    std::string err;
+    bool bien = false;
+    if (fila == 0 && k <= 1) {
+      bien = ajuste::fijarEnServeConf("fg_video_activo", k == 1 ? "si" : "no", &err);
+      if (bien) g.videoPuesta = k == 1, g.aviso = idioma::tr(k == 1 ? "Generación encendida" : "Generación apagada");
+    } else if (fila == 2 && k <= 2) {
+      bien = ajuste::fijarEnServeConf("fg_video", std::to_string(k + 2), &err);
+      if (bien) g.videoMult = k + 2, g.aviso = idioma::trf("Generación x{}", {std::to_string(k + 2)});
+    } else if (fila == 3 && k <= 1) {   /* (v1.18) el reescalado de los videos */
+      bien = ajuste::fijarEnServeConf("reescalado", k == 1 ? "si" : "no", &err);
+      if (bien) g.reescala = k == 1, g.aviso = idioma::tr(k == 1 ? "Reescalado encendido" : "Reescalado apagado"), g_reescala.tAjustes = -10.0;
+    } else {
+      return;
+    }
+    if (!bien) g.aviso = idioma::trf("no se pudo guardar: {}", {err});
+    std::printf("[fg-video] menu del cuadrito: %s%s\n",
+                fila == 3 ? (k == 1 ? "reescalado encendido" : "reescalado apagado") : fila == 0 ? (k == 1 ? "encendida" : "apagada") : ("x" + std::to_string(k + 2)).c_str(),
+                bien ? "" : (" · no se pudo guardar: " + err).c_str());
+    std::fflush(stdout);
+    g_fgVideoMirarYa = true;
+    ui.inputChanged = true;
+    return;
+  }
   if (!g.mako || g.exe.empty()) return;
   static const int kFlujo[4] = {50, 75, 85, 100};
+  const int multAntes = g.multiplicador;
   std::map<std::string, std::string> c;
   std::string que, dicho;   /* lo de registro (en español) y lo del pie del menu (en el idioma de la interfaz) */
   /* cambiar de modelo vale al volver a abrir el juego (los documentos de MAKO lo marcan «restart»); lo demas, en marcha.
@@ -1196,7 +1357,20 @@ static void aplicarFg(VkUi &ui, int fila, int k) {
     std::printf("[fg] %s · %s: MAKO no lo acepto: %s\n", g.exe.c_str(), que.c_str(), err.c_str());
   }
   std::fflush(stdout);
+  /* (v1.18) con LSFG, su DLL queda apuntada en el conf.toml de MAKO (Rodolfo: «que si esta instalado se asigne el dll
+     automaticamente») */
+  if (fila == 1 && k == 0 && err.empty()) {
+    bool escrita = false;
+    std::string errDll;
+    const std::string dll = mako::asegurarDll(&escrita, &errDll);
+    if (escrita) std::printf("[fg] la DLL de Lossless Scaling queda apuntada en [global] de MAKO: %s\n", dll.c_str());
+    else if (!errDll.empty()) std::printf("[fg] no se pudo apuntar la DLL de Lossless Scaling: %s\n", errDll.c_str());
+    std::fflush(stdout);
+  }
   leerFg(g);
+  /* (v1.18) y el flujo y el modo rendimiento, solos (fgauto.h): al elegir multiplicador o encender la generacion */
+  /* (cambiar de modelo vale al volver a abrir el juego: ahi no hay nada que medir ahora) */
+  if (err.empty() && ((fila == 0 && k == 1) || fila == 2)) fgAutoTrasElegir(ui, fila == 2 && multAntes == k + 2);
   ui.inputChanged = true;
 }
 
@@ -2126,7 +2300,9 @@ static std::string estadoVentana(const std::string &uuid, bool *viva) {
    Lo que tiene que salir (la cuenta del original): cada refresco enciende sobre todo la franja por donde va el haz, y la
    media de los refrescos es la ganancia por la luz de siempre, PAREJA de arriba abajo (sin franjas: «seamless»). Guarda
    los tres primeros refrescos como -shaderbeam-K.png */
-static void medirHaz(VkWeave &wv, const std::string &base, int fbW, int fbH, const haz::Ajustes &aj) {
+static void medirHaz(VkWeave &wv, const std::string &base, int fbW, int fbH, const haz::Ajustes &ajLeido) {
+  haz::Ajustes aj = ajLeido;
+  aj.depura = false;   /* la medida es del haz entero: con la vista de depuracion media pantalla va sin el */
   const float N = wv.hazRefrescos();
   int ciclos = 1;
   double mejor = 1e9;
@@ -3576,11 +3752,81 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado))
                                         : (esVideoEf ? std::string(efectos::kVideos) : ui.appJuego);
         const long long f = esJuego ? efectos::firma(app) : 0;
+        /* (v1.18) el reescalado de los videos (reescala.h): sus ajustes, la medida de a cuantos pixeles va cada texel del
+           video y, si cambia algo, la cadena otra vez. Solo sobre un video */
+        {
+          Reescalado &R = g_reescala;
+          Hud::State::Fg &fgR = ui.hud.state().fg;
+          if (esVideoEf && tAhora - R.tAjustes >= 1.0) {
+            R.tAjustes = tAhora;
+            const reescala::Ajustes nuevo = reescala::deServeConf(ajuste::leerServeConf());
+            if (!(nuevo == R.aj)) {
+              if (nuevo.puesto != R.aj.puesto || nuevo.origen != R.aj.origen) R.historia.nueva(), R.tMedida = -10.0;
+              R.aj = nuevo;
+            }
+          }
+          const bool puesto = esVideoEf && R.aj.puesto;
+          const int fw = wv.fuenteAncho(), fh = wv.fuenteAlto();
+          std::string firma, dicho;
+          if (puesto && fw >= 640 && fh >= 360) {
+            if (fw != R.w || fh != R.h) R.w = fw, R.h = fh, R.historia.nueva(), R.tMedida = -10.0;
+            /* cada segundo hasta que las medidas coinciden (cinco o mas, y la ultima con lo que vale), y otra vez en cuanto una no (el video cambio de resolucion) */
+            if (R.aj.origen == 0 && tAhora - R.tMedida >= (R.historia.estable() ? 3.0 : 1.0)) {
+              R.tMedida = tAhora;
+              int x0[reescala::kRecortes], y0[reescala::kRecortes];
+              reescala::sitios(fw, fh, R.vuelta++, x0, y0);
+              std::vector<uint8_t> rec;
+              std::string eR;
+              const double tM = glfwGetTime();
+              if (wv.leerRecortes(rec, x0, y0, reescala::kRecortes, reescala::kLado, &eR)) {
+                const double tL = glfwGetTime();
+                std::string cuenta;
+                R.historia.apunta(reescala::medir(rec.data(), x0, y0, fw, fh, &cuenta));
+                /* la primera y las que tarden: lo que cuesta medir (parar la tarjeta, traer los recortes y las cuentas) */
+                static int dichas = 0;
+                const double msL = (tL - tM) * 1000.0, msC = (glfwGetTime() - tL) * 1000.0;
+                if (dichas < 3 || msL + msC > 12.0)
+                  dichas++, std::printf("[reescalado] medida %d: %s · leer %.1f ms, cuentas %.1f ms\n", R.vuelta, cuenta.c_str(), msL, msC), std::fflush(stdout);
+              } else if (R.vuelta == 1) {
+                std::printf("[reescalado] no se pudo leer la fuente para medirla: %s\n", eR.c_str()), std::fflush(stdout);
+              }
+            }
+            const double medido = R.aj.origen > 0 ? reescala::pasoDeAlto(fw, fh, R.aj.origen) : R.historia.paso();
+            double paso = medido >= reescala::kPasoMinimo ? medido : 0.0;
+            /* la resolucion final: la de la pantalla o, si se eligio una menor, esa. Un video que ya llega a ella no se sube */
+            const int final = R.aj.final > 0 ? std::min(R.aj.final, fh) : fh;
+            const int altoVideo = paso > 0.0 ? reescala::altoDePaso(fw, fh, paso) : 0;
+            if (paso > 0.0 && altoVideo >= final) paso = 0.0;
+            R.paso = paso;
+            /* lo que no se reescala no pasa por nada: sin firma no se pone el efecto (va encendido de fabrica: un video que
+               ya llega a la pantalla tiene que quedar tal cual, y sin gastar) */
+            if (paso > 0.0) {
+              char t[96];
+              std::snprintf(t, sizeof t, "%.4f|%.2f", paso, (double)R.aj.nitidez);
+              firma = t;
+              dicho = std::to_string(altoVideo) + "p → " + std::to_string(fw) + "×" + std::to_string(fh) + " · FSR 1";
+            } else if (R.aj.origen == 0 && medido < 0.0) dicho = idioma::tr("midiendo el vídeo…");
+            else if (medido >= reescala::kPasoMinimo) dicho = idioma::trf("el vídeo ya llega a {}p: se deja como llega", {std::to_string(final)});
+            else dicho = idioma::tr("el vídeo ya va casi a la resolución de la pantalla: se deja como llega");
+          } else if (puesto) {
+            dicho = idioma::tr("midiendo el vídeo…");
+          }
+          if (fgR.reescala != puesto || fgR.reescalaDicho != dicho) fgR.reescala = puesto, fgR.reescalaDicho = dicho, ui.inputChanged = true;
+          if (dicho != R.dicho) {
+            R.dicho = dicho;
+            if (puesto) std::printf("[reescalado] %s (fuente de %dx%d, nitidez %.2f%s)\n", dicho.c_str(), fw, fh, (double)R.aj.nitidez,
+                                    R.aj.origen > 0 ? ", el alto del video puesto a mano" : "");
+            else std::printf("[reescalado] apagado\n");
+            std::fflush(stdout);
+          }
+          R.firma = firma;
+        }
+        static std::string firmaRsEf;
         /* (v1.18) el modo rendimiento de ShaderHub, que se puede cambiar en marcha (su boton, o Ajustes) */
         static int rendEf = -1;
         const bool rendAhora = esShaderHub && shaderhub::rendimiento();
-        if ((esJuego ? 1 : ui.esJuego) != juegoEf || f != firmaEf || app != appEf || (rendAhora ? 1 : 0) != rendEf) {
-          juegoEf = esJuego ? 1 : ui.esJuego, firmaEf = f, appEf = app, rendEf = rendAhora ? 1 : 0;
+        if ((esJuego ? 1 : ui.esJuego) != juegoEf || f != firmaEf || app != appEf || (rendAhora ? 1 : 0) != rendEf || g_reescala.firma != firmaRsEf) {
+          juegoEf = esJuego ? 1 : ui.esJuego, firmaEf = f, appEf = app, rendEf = rendAhora ? 1 : 0, firmaRsEf = g_reescala.firma;
           shRend = rendAhora;
           ui.hud.state().p2dRendimiento = rendAhora;
           efectos::Ajustes aj = esJuego ? efectos::cargar(app) : efectos::Ajustes{};
@@ -3590,6 +3836,20 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             std::fflush(stdout);
           }
           ui.hud.state().efectosPuestos = esJuego && aj.puestos;   /* (v1.18) lo dice el interruptor de la pastilla sin 3D */
+          /* (v1.18) el reescalado de los videos (si hay que reescalar: con firma), el primero de la cadena y aparte del
+             interruptor de los efectos: con ellos apagados corre el solo */
+          if (!g_reescala.firma.empty() && esVideoEf) {
+            efectos::Efecto r;
+            r.nombre = efectos::kReescalado, r.activo = true;
+            char t[32];
+            std::snprintf(t, sizeof t, "%.5f", g_reescala.paso);
+            r.fijar("Paso", t);
+            std::snprintf(t, sizeof t, "%.3f", (double)g_reescala.aj.nitidez);
+            r.fijar("Nitidez", t);
+            if (!aj.puestos) aj.lista.clear();
+            aj.lista.insert(aj.lista.begin(), r);
+            aj.puestos = true;
+          }
           /* (v1.18) la vista previa ya no los enciende: con el interruptor general apagado, a los dos lados de la raya sale
              el juego sin efectos (Rodolfo: «el boton de encendido general no hace nada»: con la vista puesta la cadena
              corria igual y el lado de «con efectos» no cambiaba) */
@@ -4913,6 +5173,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     /* (v1.18) la generacion de cuadros de los videos: el ajuste (cada 2 s) y el cuadro que toca ahora (la fuente de prueba
        vale para el taller) */
     if (kind == SourceKind::Capture || kind == SourceKind::Test) {
+      if (g_fgVideoMirarYa) g_fgVideoMirarYa = false, fgVideoMirado = -10.0;
       if (now - fgVideoMirado >= 2.0) {
         fgVideoMirado = now;
         const auto sc = ajuste::leerServeConf();
@@ -4927,6 +5188,10 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         const int m0 = it == sc.end() ? 0 : std::atoi(it->second.c_str());
         const int m = m0 >= 2 && m0 <= 4 ? m0 : 2;
         const bool activa = ia != sc.end() ? ia->second == "si" : (m0 >= 2 && m0 <= 4);
+        {   /* (v1.18) lo que ensena el menu del cuadrito sobre un video */
+          Hud::State::Fg &fgV = ui.hud.state().fg;
+          if (fgV.videoPuesta != activa || fgV.videoMult != m) fgV.videoPuesta = activa, fgV.videoMult = m, ui.inputChanged = true;
+        }
         /* (v1.18) con «Movie Mode» no se genera ningun cuadro: el video, a sus 24, como la pelicula */
         /* (v1.18) con ShaderBeam puesto en los videos la generacion sigue (Rodolfo: «si funciona la generacion en el video
            con shaderbeam que siga ahi, pero solo si funciona»): lo que hace falta es que el cuadro generado, como el de
@@ -5950,7 +6215,34 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           if (fg.instalando && hsA.menuFg) ui.inputChanged = true;   /* la barra del boton */
           fg.exe = e.exe;
           fg.enJuego = e.mako;
-          if (otro || ahoraA - tPerfil >= 2.0) tPerfil = ahoraA, leerFg(fg);
+          /* (v1.18) sobre un video, el menu del cuadrito es el de la generacion de los videos */
+          {
+            const bool video = fg.exe.empty() && ui.esJuego == 0;
+            if (video != fg.video) fg.video = video, fg.aviso.clear(), ui.inputChanged = true;
+          }
+          if (otro || ahoraA - tPerfil >= 2.0) {
+            tPerfil = ahoraA, leerFg(fg);
+            /* con LSFG en el perfil del juego, su DLL apuntada (una vez por sesion) */
+            static bool dllMirada = false;
+            if (!dllMirada && fg.mako && fg.lsfg && fg.modelo == 0 && !fg.exe.empty() && mako::leer(fg.exe).existe) {
+              dllMirada = true;
+              bool escrita = false;
+              const std::string dll = mako::asegurarDll(&escrita);
+              if (escrita) std::printf("[fg] la DLL de Lossless Scaling queda apuntada en [global] de MAKO: %s\n", dll.c_str()), std::fflush(stdout);
+            }
+          }
+          /* (v1.18) y si el multiplicador cambio fuera del menu (el panel, Integraciones) o la generacion se acaba de
+             encender, lo mismo que al elegirlo aqui: lo ya probado, o la prueba */
+          {
+            static std::string exeVisto;
+            static int multVisto = 0;
+            static bool puestaVista = false;
+            if (fg.exe != exeVisto) exeVisto = fg.exe;   /* otro juego: nada que comparar todavia */
+            else if (!fg.exe.empty() && !g_fgAuto.prueba.activa && fg.enJuego && fg.puesta && (fg.multiplicador != multVisto || !puestaVista))
+              fgAutoTrasElegir(ui, false), ui.inputChanged = true;
+            multVisto = fg.multiplicador, puestaVista = fg.puesta;
+          }
+          fgAutoPaso(ui, ahoraA, (double)hz);
           /* (v1.18) ShaderBeam y la generacion de cuadros del juego no van a la vez. Rodolfo: «si shaderbeam no sirve con
              generacion de cuadros, que se desactive la generacion al encenderlo y se reactive al apagarlo, y que salga una
              notificacion que mencione que no se pueden usar a la vez». El haz toma un cuadro del juego por cada refresco
@@ -6048,6 +6340,60 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       hs.fg.enPantalla = fuenteFps;   /* (v1.18) con la generacion de cuadros, los que llegan (los generados tambien) */
       g_fpsJuego = fj, g_fpsCapa = fc, g_hudJuego = red.hudFrac();
       g_profJuego = red.descJuego();
+      /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): las cuentas del haz y si esta funcionando, dos veces por
+         segundo. Los refrescos pintados son los que el visor presento de verdad con el haz (su cuenta) */
+      {
+        static double tDep = 0.0, pintados = 0.0;
+        static uint64_t cuentaDep = 0;
+        static bool habia = false;
+        Hud::State::HazDepura d;
+        if (wv.hazDepura()) {
+          if (!habia) tDep = ahoraT, cuentaDep = wv.hazCuenta(), pintados = 0.0;
+          else if (ahoraT - tDep >= 1.0) {
+            pintados = wv.hazCuenta() >= cuentaDep ? (double)(wv.hazCuenta() - cuentaDep) / (ahoraT - tDep) : 0.0;
+            tDep = ahoraT, cuentaDep = wv.hazCuenta();
+          }
+          const haz::Ajustes &ha = wv.hazAjustes();
+          const double hzP = wv.hazHzPanel(), llegan = (double)fuenteFps + (double)g_genVideoPorSeg;
+          auto num = [](double v, int dec) {
+            char t[32];
+            std::snprintf(t, sizeof t, "%.*f", dec, v);
+            return std::string(t);
+          };
+          d.filas.push_back({idioma::tr("Modo"), idioma::tr(ha.modo == haz::BfiSimple ? "BFI simple" : "Haz del CRT")});
+          d.filas.push_back({idioma::tr("Hz del CRT"), num(ha.hz, 0)});
+          d.filas.push_back({idioma::tr("Hz del monitor"), num(hzP, 0)});
+          d.filas.push_back({idioma::tr("Refrescos por cuadro"), num(wv.hazRefrescos(), 2)});
+          d.filas.push_back({idioma::tr("Refrescos pintados por segundo"), pintados > 0.0 ? num(pintados, 0) : std::string("…")});
+          d.filas.push_back({idioma::tr("Cuadros tomados por segundo"), llegan > 0.5 ? num(llegan, 0) : std::string("…")});
+          switch (haz::veredicto(wv.hazRefrescos(), hzP, pintados, ha.hz, llegan)) {
+          case haz::PocosRefrescos:
+            d.nivel = 2;
+            d.veredicto = idioma::trf("No funciona: el monitor a {} Hz solo da {} refrescos por cada cuadro del CRT, y hacen falta 2 o más. Baja los Hz del CRT a {} o menos.",
+                                      {num(hzP, 0), num(wv.hazRefrescos(), 2), num(std::floor(hzP / 2.0), 0)});
+            break;
+          case haz::VisorLento:
+            d.nivel = 2;
+            d.veredicto = idioma::trf("No va fino: el visor pinta {} de los {} refrescos del monitor por segundo, y el haz se salta franjas (parpadea a destiempo).",
+                                      {num(pintados, 0), num(hzP, 0)});
+            break;
+          case haz::FuenteDistinta:
+            d.nivel = 1;
+            d.veredicto = idioma::trf("Funciona, pero llegan {} cuadros por segundo y el CRT va a {} Hz: cada cuadro se enciende más de una vez y lo que se mueve se ve doble. Iguala los Hz del CRT.",
+                                      {num(llegan, 0), num(ha.hz, 0)});
+            break;
+          default:
+            d.nivel = 0;
+            d.veredicto = idioma::tr("Funciona: el haz pinta todos los refrescos del monitor. Las barras de la derecha se tienen que ver más finas que las de la izquierda al seguirlas con la vista.");
+          }
+        }
+        habia = !d.filas.empty();
+        if (!(d == hs.hazDepura)) {
+          if (d.veredicto != hs.hazDepura.veredicto && !d.veredicto.empty())
+            std::printf("[shaderbeam] depuracion: %s\n", d.veredicto.c_str()), std::fflush(stdout);
+          hs.hazDepura = d, ui.inputChanged = true;
+        }
+      }
     }
 #endif
     /* (v1.17) lo vigilado: el muestreo lee en su hilo una vez por segundo (NVML, sysfs, /proc: nada de procesos) y aqui
@@ -6075,12 +6421,19 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     /* la vista de depuracion de la profundidad (v1.12): el atajo la cambia en `ui` y aqui pasa a la
        trama; bajo la pastilla, que es cada color (o que hace falta el conversor para verla) */
     wv.setVerMezcla(ui.verMezcla);   /* (v1.18) */
-    if (wv.verProfundidad() != ui.verProfundidad) {
+    /* (v1.18) en el modo rendimiento de ShaderHub no hay profundidad (la red ni se carga): se dice, en vez de dejar una
+       vista gris sin explicar (Rodolfo: «el preview de profundidad debe ser gris en el modo rendimiento de shaderhub, debe
+       comentar que no existe profundidad ahi») */
+    static bool profSinRed = false;
+    const bool profSinRedAhora = ui.verProfundidad && shRend;
+    if (wv.verProfundidad() != ui.verProfundidad || profSinRedAhora != profSinRed) {
+      profSinRed = profSinRedAhora;
       wv.setVerProfundidad(ui.verProfundidad);
       ui.extraInfo = !ui.verProfundidad ? idioma::tr("vista de profundidad quitada")
+                     : shRend ? idioma::tr("el modo rendimiento de ShaderHub no calcula la profundidad: quítalo para ver el mapa")
                      : wv.converterOn() ? idioma::tr("profundidad: blanco = cerca · naranja = saliencia · cian = plano de la pantalla")
                                         : idioma::tr("la vista de profundidad necesita el conversor (vídeo normal o dividido suavizado)");
-      ui.extraHasta = glfwGetTime() + (ui.verProfundidad ? 12.0 : 3.0);
+      ui.extraHasta = glfwGetTime() + (profSinRedAhora ? 3600.0 : ui.verProfundidad ? 12.0 : 3.0);
       ui.inputChanged = true;
       std::printf("[depuracion] la trama %s la profundidad%s\n", ui.verProfundidad ? "ensena" : "deja de ensenar",
                   ui.verProfundidad && !wv.converterOn() ? " (sin conversor ahora: no se vera hasta que lo haya)" : "");
@@ -6782,7 +7135,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           glPngSave(opts.dumpPath + "-origen.png", fbW, fbH, testPx.data());
         if (wv.hazPuesto()) {   /* (v1.18) ShaderBeam: la medida de sus refrescos */
           static const char *forzadoHaz = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO");
-          const std::string appHaz = forzadoHaz ? (std::string(forzadoHaz) == "todos" ? std::string() : std::string(forzadoHaz)) : ui.appJuego;
+          /* (v1.18) sobre un video, los ajustes de los videos: la medida se hacia con los del juego (ninguno: el haz apagado) */
+          const std::string appHaz = forzadoHaz ? (std::string(forzadoHaz) == "todos" ? std::string() : std::string(forzadoHaz))
+                                                : (ui.esJuego == 0 ? std::string(efectos::kVideos) : ui.appJuego);
           medirHaz(wv, opts.dumpPath, fbW, fbH, efectos::cargar(appHaz).haz);
         }
 #ifdef HAVE_CAPTURE

@@ -528,6 +528,10 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
        meta-capa (la 01) trae a MAKO encima de Neural Forge, que entonces pasaria su modelo por cada cuadro generado, el
        doble o el triple de trabajo en la misma tarjeta. Sin el contador, el cuadrito reparte los FPS con el multiplicador */
     if (std::strcmp(v.clave, "mako") == 0 && si("odysseyvk") && !si("neural_forge")) vars.push_back("ODYSSEYVK_CONTAR_MAKO=1");
+    /* (v1.18) donde manda MAKO, la capa de lsfg-vk (el Lossless Scaling de Linux) apagada, como hace GOverlay: ver
+       mako::lsfgVkInstalado. Solo si esta instalada, y salvo que el juego ya lo diga en las demas variables */
+    if (std::strcmp(v.clave, "mako") == 0 && val("otros").find("DISABLE_LSFGVK=") == std::string::npos && mako::lsfgVkInstalado())
+      vars.push_back("DISABLE_LSFGVK=1");
     /* (v1.18) el modelo de Neural Forge en la segunda tarjeta: la que trajo su linea o la de secundariaNf */
     if (std::strcmp(v.clave, "neural_forge") == 0 && si("nf_offload")) {
       Secundaria s;
@@ -690,7 +694,7 @@ bool leerLinea(const std::string &lin, Leida &l) {
   }
   std::vector<std::string> otrosVars;
   std::string exe, gpu, host;
-  bool contar = false, sinWsi = false;
+  bool contar = false, sinWsi = false, sinLsfgVk = false;
   bool hdrVar = false, dxvkHdr = false, wayland = false;   /* (v1.18) las del HDR del juego: se reparten al acabar */
   bool sinSync = false;                                    /* (v1.18) __NV_DISABLE_EXPLICIT_SYNC=1: con el HDR de gamescope */
   for (; r < c && esAsignacion(t[r].texto); r++) {
@@ -718,6 +722,10 @@ bool leerLinea(const std::string &lin, Leida &l) {
     }
     if (!nuestra && nombre == "DISABLE_GAMESCOPE_WSI" && valor == "1" && !sinWsi) {   /* (v1.18) */
       sinWsi = true;
+      nuestra = true;
+    }
+    if (!nuestra && nombre == "DISABLE_LSFGVK" && valor == "1" && !sinLsfgVk) {   /* (v1.18) */
+      sinLsfgVk = true;
       nuestra = true;
     }
     if (!nuestra && valor == "1" && nombre == "PROTON_ENABLE_HDR" && !hdrVar) hdrVar = nuestra = true;   /* (v1.18) */
@@ -766,6 +774,9 @@ bool leerLinea(const std::string &lin, Leida &l) {
   /* ODYSSEYVK_CONTAR_MAKO=1 sale de ODYSSEYVK=1 con ENABLE_MAKO=1 (y sin Neural Forge): sin los dos, se queda con las demas.
      Con los dos y Neural Forge se quita: lo puso OdysseyVK antes de la regla de Neural Forge */
   if (contar && (a["mako"] != "1" || a["odysseyvk"] != "1")) otrosVars.push_back("ODYSSEYVK_CONTAR_MAKO=1");
+  /* (v1.18) DISABLE_LSFGVK=1 sale de ENABLE_MAKO=1 con lsfg-vk instalado: sin MAKO (o sin lsfg-vk: la puso el usuario), se
+     queda con las demas */
+  if (sinLsfgVk && (a["mako"] != "1" || !mako::lsfgVkInstalado())) otrosVars.push_back("DISABLE_LSFGVK=1");
   /* (v1.18) DISABLE_GAMESCOPE_WSI=1 sale de gamescope (linea() la pone; antes del 29-nov, solo con ENABLE_MAKO=1): sin
      gamescope, se queda con las demas. Y la linea que lleva gamescope sin ella es la que se puede caer: `faltaWsi`, para
      que se reescriba */

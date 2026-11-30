@@ -195,6 +195,16 @@ public:
     bool vistaProfundidad = false;
     /* (v1.18) el interruptor general de los efectos que se ven: apagado, la vista previa lo dice */
     bool efectosPuestos = true;
+    /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): el cuadro de abajo a la izquierda con sus cuentas y el
+       veredicto (`nivel`: 0 funciona, 1 funciona pero, 2 no), y los dos letreros de las mitades de la pantalla. Lo
+       rellena el visor; sin filas, no sale */
+    struct HazDepura {
+      std::vector<std::pair<std::string, std::string>> filas;
+      std::string veredicto;
+      int nivel = 0;
+      bool operator==(const HazDepura &o) const { return filas == o.filas && veredicto == o.veredicto && nivel == o.nivel; }
+    };
+    HazDepura hazDepura;
     /* (v1.18) la pastilla de una pantalla sin 3D (Rodolfo: «ya sin el modo 3d tambien escrube un pill hub para operar
        todo lo de los shaders y el framegen»): en vez de lo del 3D lleva el aspa (cerrarla), el interruptor de los Efectos,
        la generacion de cuadros (menos, encender o apagar, mas) y el engranaje. El visor corre sin trama, lente ni rastreo */
@@ -346,6 +356,17 @@ public:
       int flujo = 85;             /* % */
       bool rendimiento = false;
       std::string aviso;          /* el pie: lo que paso al tocar, o por que no se puede */
+      /* (v1.18) lo que el visor ajusta solo (fgauto.h): el flujo y el modo rendimiento que quedaron, o como va la prueba.
+         El menu ya no los pregunta (Rodolfo: «en el de mako solo pregunte la cifra de multiplicacion») */
+      std::string automatico;
+      /* (v1.18) sobre un video, el menu es el de la generacion de cuadros de los videos (fgvideo.h): encendida o no y su
+         multiplicador, en serve.conf. Antes salia el de MAKO entero en gris con «Sin un juego debajo» */
+      bool video = false, videoPuesta = false;
+      int videoMult = 2;
+      /* (v1.18) y el reescalado de los videos (reescala.h; Rodolfo, con el menu sobre un video: «si se puede que tambien
+         se puedan reescalar los videos desde aqui»): encendido o no, y lo que esta haciendo («1080p → 2160p») */
+      bool reescala = false;
+      std::string reescalaDicho;
       float enPantalla = 0.0f;    /* los cuadros que llegan al visor por segundo, generados incluidos */
       /* (v1.18) lo que cuenta el contador, debajo de MAKO (Rodolfo: «you can see what are the generating frames»): por
          segundo, los cuadros del juego y los generados; 0 = sin contador */
@@ -748,6 +769,7 @@ public:
   float panelAnchoVisto() const { return panelCaja_.w; }
   float panelAltoVisto() const { return panelCaja_.h; }
 private:
+  void dibujaDepuraHaz(int vw, int vh, const float ink[4], const float dim[4]);   /* (v1.18) */
   void dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, const float accent[3], const float ink[4],
                        const float dim[4]);
   std::vector<Rect> panelIdiomaOpc_;   /* las filas de la lista de idiomas, si esta abierta */

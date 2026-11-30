@@ -579,6 +579,10 @@ void VkWeave::destroy() {
   salStageMem_ = VK_NULL_HANDLE;
   if (smallStage_) vkDestroyBuffer(dev_->device(), smallStage_, nullptr);
   if (smallStageMem_) vkFreeMemory(dev_->device(), smallStageMem_, nullptr);
+  if (recorte_.valid()) dev_->destroyImg(recorte_);   /* (v1.18) */
+  if (recorteStage_) vkDestroyBuffer(dev_->device(), recorteStage_, nullptr);
+  if (recorteStageMem_) vkFreeMemory(dev_->device(), recorteStageMem_, nullptr);
+  recorteStage_ = VK_NULL_HANDLE, recorteStageMem_ = VK_NULL_HANDLE;
   if (mapStage_) vkDestroyBuffer(dev_->device(), mapStage_, nullptr);
   if (mapStageMem_) vkFreeMemory(dev_->device(), mapStageMem_, nullptr);
   mapStage_ = VK_NULL_HANDLE;
@@ -1480,6 +1484,7 @@ void VkWeave::ponerHaz(const haz::Ajustes &a, double hzPanel) {
   if (a == haz_ && n == hazN_) return;
   haz_ = a;
   hazN_ = n;
+  hazHzPanel_ = hzPanel;
   if (hazPuesto() && !antes) hazCuenta_ = 0;   /* se empieza por arriba */
   if (hazPuesto())
     std::printf("[shaderbeam] %s: CRT a %.1f Hz sobre el panel a %.0f Hz = %.3f refrescos por cuadro%s · ganancia %.2f · "
@@ -1506,6 +1511,8 @@ void VkWeave::hazAlUbo(uint8_t *dst) const {
   t13[0] = haz_.gamma;
   t13[1] = (float)haz_.barrido;
   t13[2] = f.cicloNuevo ? 1.0f : 0.0f;   /* BFI simple: el primer refresco de cada cuadro, encendido */
+  /* la vista de depuracion: 1 + por donde van las barras de prueba (un paso por refresco del CRT) */
+  t13[3] = haz_.depura ? 1.0f + haz::corrimientoBarras(f.ciclo) : 0.0f;
 }
 
 void VkWeave::pasoFino(VkCommandBuffer cb, VkDescriptorSet set) {
@@ -1764,6 +1771,68 @@ bool VkWeave::prepareConverter(int sz, std::string *err) {
   }
   writeWeaveSet(smallSet_, black_.view, smallUbo_);   /* dejarlos escritos desde el principio */
   smallW_ = sz, smallH_ = sz;
+  return true;
+}
+
+int VkWeave::fuenteAncho() const {
+  const VkImg *f = next_.valid() ? &next_ : (!keep_.empty() ? &keep_.back().img : nullptr);
+  return f && f->valid() ? f->w : 0;
+}
+int VkWeave::fuenteAlto() const {
+  const VkImg *f = next_.valid() ? &next_ : (!keep_.empty() ? &keep_.back().img : nullptr);
+  return f && f->valid() ? f->h : 0;
+}
+
+/* (v1.18) cada recorte se copia de la fuente (que esta en GENERAL) a su sitio de una imagen RGBA8 propia, sin filtro y a su
+   tamano (la copia convierte el formato: de BGRA o de 10 bits sale RGBA8), y de ahi baja a la CPU */
+bool VkWeave::leerRecortes(std::vector<uint8_t> &rgba, const int *x0, const int *y0, int n, int lado, std::string *err) {
+  const VkImg *fuente = next_.valid() ? &next_ : (!keep_.empty() ? &keep_.back().img : nullptr);
+  if (!dev_ || n <= 0 || lado <= 0 || !fuente || !fuente->valid() || fuente->w < lado || fuente->h < lado) {
+    if (err) *err = "no hay fuente de la que recortar";
+    return false;
+  }
+  const int aw = lado * n, ah = lado;
+  const VkDeviceSize bytes = (VkDeviceSize)aw * (VkDeviceSize)ah * 4u;
+  waitIdle();
+  if (!recorte_.valid() || recorte_.w != aw || recorte_.h != ah) {
+    if (recorte_.valid()) dev_->destroyImg(recorte_);
+    if (recorteStage_) vkDestroyBuffer(dev_->device(), recorteStage_, nullptr);
+    if (recorteStageMem_) vkFreeMemory(dev_->device(), recorteStageMem_, nullptr);
+    recorteStage_ = VK_NULL_HANDLE, recorteStageMem_ = VK_NULL_HANDLE;
+    if (!dev_->createImage(aw, ah, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT, recorte_, err)) return false;
+    if (!crearBufferDeLectura(dev_, bytes, recorteStage_, recorteStageMem_, err)) return false;
+  }
+  VkCommandBuffer cb = dev_->beginOneTime(err);
+  if (!cb) return false;
+  barrier(cb, recorte_.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
+  for (int k = 0; k < n; k++) {
+    const int x = std::max(0, std::min(fuente->w - lado, x0[k])), y = std::max(0, std::min(fuente->h - lado, y0[k]));
+    VkImageBlit bl{};
+    bl.srcSubresource = bl.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    bl.srcOffsets[0] = {x, y, 0}, bl.srcOffsets[1] = {x + lado, y + lado, 1};
+    bl.dstOffsets[0] = {k * lado, 0, 0}, bl.dstOffsets[1] = {(k + 1) * lado, lado, 1};
+    vkCmdBlitImage(cb, fuente->img, VK_IMAGE_LAYOUT_GENERAL, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_NEAREST);
+  }
+  barrier(cb, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+          VK_ACCESS_TRANSFER_READ_BIT);
+  VkBufferImageCopy cp{};
+  cp.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  cp.imageExtent = {(uint32_t)aw, (uint32_t)ah, 1};
+  vkCmdCopyImageToBuffer(cb, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, recorteStage_, 1, &cp);
+  if (!dev_->endOneTime(cb, err)) return false;
+  void *p = nullptr;
+  if (vkMapMemory(dev_->device(), recorteStageMem_, 0, bytes, 0, &p) != VK_SUCCESS) {
+    if (err) *err = "no se pudieron leer los recortes";
+    return false;
+  }
+  /* de la fila de recortes a uno tras otro */
+  rgba.resize((size_t)bytes);
+  const uint8_t *src = (const uint8_t *)p;
+  const size_t fila = (size_t)lado * 4;
+  for (int k = 0; k < n; k++)
+    for (int y = 0; y < lado; y++)
+      memcpy(&rgba[((size_t)k * (size_t)lado + (size_t)y) * fila], src + ((size_t)y * (size_t)aw + (size_t)k * (size_t)lado) * 4, fila);
+  vkUnmapMemory(dev_->device(), recorteStageMem_);
   return true;
 }
 

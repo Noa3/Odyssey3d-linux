@@ -37,6 +37,7 @@ extern char **environ;
 #include "puerto3d.h"    /* (v1.18) el pedido de portar el 3D de un monitor */
 #include "plataforma.h"  /* (v1.18) lo que se le pide al sistema, por su interfaz */
 #include "shaderhub.h"    /* (v1.18) el modo rendimiento de ShaderHub */
+#include "reescala.h"     /* (v1.18) el reescalado de los videos */
 #include "integraciones.h"
 #include "paramspropios.h"   /* (v1.18) los parametros que añade el usuario en Integraciones */
 #include "mako.h"   /* (v1.18) MAKO FG: su boton de instalar, junto a ENABLE_MAKO */
@@ -2526,14 +2527,99 @@ void filasPerfilMako(Hud::State &st, std::vector<std::string> &ids, const std::s
   opciones(idioma::tr("Generación"), {idioma::tr("Apagada"), idioma::tr("Encendida")}, p.existe && p.puesta ? 1 : 0, "puesta");
   /* (v1.18) lo demas es de la generacion: apagada, no se ve (el perfil lo conserva y vuelve al encenderla) */
   if (!(p.existe && p.puesta)) return;
-  opciones(idioma::tr("Modelo"), {"LSFG", "MAKO FG"}, modelo, "modelo");
+  /* (v1.18) el modelo solo si hay donde elegir: con Lossless Scaling en Steam (Rodolfo: «que no se muestre lsfg salvo que
+     este instalado»); sin el, MAKO FG */
+  if (lsfg) opciones(idioma::tr("Modelo"), {"LSFG", "MAKO FG"}, modelo, "modelo");
   opciones(idioma::tr("Multiplicador"), {"x2", "x3", "x4"}, std::max(0, std::min(2, p.multiplicador - 2)), "multiplicador");
-  opciones(idioma::tr("Flujo"), {"50 %", "75 %", "85 %", "100 %"}, flujo, "flujo");
-  opciones(idioma::tr("Modo rendimiento"), {idioma::tr("No"), idioma::tr("Sí")}, p.rendimiento ? 1 : 0, "rendimiento");
+  /* (v1.18) el flujo y el modo rendimiento ya no se preguntan (Rodolfo: «solo pregunte la cifra de multiplicacion, el resto
+     de los valores se prueban solos»): el visor los prueba con el juego abierto (fgauto.h) y aqui se dice lo que hay */
+  (void)flujo;
+  Hud::ItemPanel n;
+  n.tipo = Hud::ItemPanel::Nota;
+  n.rotulo = idioma::trf("Flujo {} % · {}", {std::to_string((int)std::lround(p.flujo * 100.0)), idioma::tr(p.rendimiento ? "con modo rendimiento" : "sin modo rendimiento")}) +
+             " · " + idioma::tr("los prueba el visor solo, con el juego abierto, al elegir el multiplicador");
+  pon(n, "");
 }
 
 /* (v1.18) una fila del perfil de MAKO de `exe`: la de la pestana FG o la de las Integraciones de un juego */
 static bool aplicarPerfilMako(const std::string &exe, const std::string &que, int sub, std::string *aviso);
+
+/* ---- (v1.18) el reescalado de los videos (reescala.h), la pestana que sale en el sitio de Integraciones con el panel
+   sobre un video. Rodolfo: «en videos se puede mostrar una seccion de upscaling en lugar de integraciones?», «recordar la
+   resolucion final de preferencia y ajustar cualquier video a ella», «or might not want the function at all turned on»,
+   «name it as shader method if that is the way it works». Va en serve.conf (vale para cualquier video) y el visor lo
+   recoge en un segundo ---- */
+static const int kFinalesReesc[4] = {0, 1080, 1440, 2160}, kOrigenesReesc[5] = {0, 360, 480, 720, 1080};
+static void filasReescalado(Hud::State &st, std::vector<std::string> &ids) {
+  auto pon = [&](Hud::ItemPanel it, const std::string &id) {
+    st.items.push_back(std::move(it));
+    ids.push_back(id);
+  };
+  const reescala::Ajustes a = reescala::deServeConf(ajuste::leerServeConf());
+  Hud::ItemPanel s;
+  s.tipo = Hud::ItemPanel::Seccion, s.rotulo = idioma::tr("REESCALADO DE LOS VÍDEOS · POR SHADER"), s.talCual = true;
+  pon(s, "");
+  Hud::ItemPanel p;
+  p.tipo = Hud::ItemPanel::Interruptor, p.rotulo = idioma::tr("Reescalado por shader"), p.valor = a.puesto, p.pildora = true;
+  p.nota = idioma::tr("FSR 1 en el visor: rehace el estirado del reproductor y enfoca. Vale para cualquier vídeo");
+  p.ayuda = idioma::tr("El reproductor ya estira el vídeo hasta la pantalla (un 1080p en 4K, cada punto del vídeo en 2x2 de la pantalla). Encendido, el visor recupera los puntos del vídeo, los vuelve a subir con FSR 1 (que sigue los cantos) y enfoca. Corre en la tarjeta, como un efecto, y vale en 3D y en ShaderHub.");
+  pon(p, "reesc:puesto");
+  if (!a.puesto) return;
+  Hud::ItemPanel f;
+  f.tipo = Hud::ItemPanel::Opciones, f.rotulo = idioma::tr("Resolución final");
+  f.opciones = {idioma::tr("Pantalla"), "1080p", "1440p", "4K"};
+  f.elegido = a.final == 1080 ? 1 : a.final == 1440 ? 2 : a.final == 2160 ? 3 : 0;
+  f.ayuda = idioma::tr("A la que se lleva cualquier vídeo, y se recuerda. La de la pantalla es el tope: más no se vería. Un vídeo que ya llega a la elegida no se toca.");
+  pon(f, "reesc:final");
+  Hud::ItemPanel o;
+  o.tipo = Hud::ItemPanel::Opciones, o.rotulo = idioma::tr("Resolución del vídeo");
+  o.opciones = {idioma::tr("Auto"), "360p", "480p", "720p", "1080p"};
+  o.elegido = a.origen == 360 ? 1 : a.origen == 480 ? 2 : a.origen == 720 ? 3 : a.origen == 1080 ? 4 : 0;
+  o.ayuda = idioma::tr("En Auto el visor la mide sola en la imagen, cada segundo. Si no acierta (lo dice el menú del cuadrito de los FPS), ponla a mano.");
+  pon(o, "reesc:origen");
+  Hud::ItemPanel n;
+  n.tipo = Hud::ItemPanel::Deslizador, n.rotulo = idioma::tr("Nitidez");
+  n.frac = a.nitidez, n.fracDefecto = 0.5f;
+  char t[16];
+  std::snprintf(t, sizeof t, "%d %%", (int)std::lround(a.nitidez * 100.0f));
+  n.valorTexto = t;
+  n.ayuda = idioma::tr("El enfoque de FSR 1 (RCAS) sobre lo reescalado, con su freno de ruido. En 0 no enfoca.");
+  pon(n, "reesc:nitidez");
+  Hud::ItemPanel nt;
+  nt.tipo = Hud::ItemPanel::Nota;
+  nt.rotulo = idioma::tr("Encendido de fábrica. Solo se sube lo que el reproductor estiró al doble o más (un 1080p o menos en 4K). Lo demás, y lo que no venga estirado en bilineal, se deja tal como llega.");
+  pon(nt, "");
+}
+static bool aplicarReescalado(const std::string &que, int sub, float frac, std::string *aviso) {
+  const reescala::Ajustes a = reescala::deServeConf(ajuste::leerServeConf());
+  std::string clave, valor, dicho, e;
+  if (que == "puesto") {
+    clave = "reescalado", valor = a.puesto ? "no" : "si";
+    dicho = idioma::tr(a.puesto ? "Reescalado apagado" : "Reescalado encendido");
+  } else if (que == "final") {
+    if (sub < 0 || sub > 3) return false;
+    clave = "reescalado_final", valor = kFinalesReesc[sub] ? std::to_string(kFinalesReesc[sub]) : std::string("pantalla");
+    dicho = idioma::trf("Resolución final: {}", {sub == 0 ? std::string(idioma::tr("Pantalla")) : sub == 3 ? std::string("4K") : valor + "p"});
+  } else if (que == "origen") {
+    if (sub < 0 || sub > 4) return false;
+    clave = "reescalado_origen", valor = kOrigenesReesc[sub] ? std::to_string(kOrigenesReesc[sub]) : std::string("auto");
+    dicho = idioma::trf("Resolución del vídeo: {}", {sub == 0 ? std::string(idioma::tr("Auto")) : valor + "p"});
+  } else if (que == "nitidez") {
+    char t[16];
+    const float v = std::round(std::clamp(frac, 0.0f, 1.0f) * 20.0f) / 20.0f;
+    std::snprintf(t, sizeof t, "%.2f", (double)v);
+    clave = "reescalado_nitidez", valor = t;
+    dicho = idioma::trf("Nitidez {} %", {std::to_string((int)std::lround(v * 100.0f))});
+  } else {
+    return false;
+  }
+  if (!ajuste::fijarEnServeConf(clave, valor, &e)) {
+    if (aviso) *aviso = idioma::trf("no se pudo guardar: {}", {e});
+    return true;
+  }
+  if (aviso) *aviso = dicho;
+  return true;
+}
 
 static void filasFgCuerpo(Hud::State &st, std::vector<std::string> &ids);
 /* (v1.18) la pestana FG: lo suyo y, AL FONDO y plegados, sus desinstaladores. Rodolfo: «que los desinstaladores en FG vayan
@@ -2613,6 +2699,35 @@ static void filasFgCuerpo(Hud::State &st, std::vector<std::string> &ids) {
                                  : idioma::trf("El modelo propio de MAKO ({} MB, no pide root; uso no comercial, CC BY-NC 4.0)", {std::to_string(megas)});
       b.valorTexto = idioma::tr(in.error.empty() ? "Instalar" : "Reintentar"), b.valor = true;
       pon(b, "fg:instalar");
+    }
+  }
+  /* (v1.18) Lossless Scaling, solo si esta: su DLL (el modelo LSFG de MAKO) y lsfg-vk, su capa de Linux (mako.h) */
+  {
+    const std::string dll = mako::dllLossless();
+    const bool capa = mako::lsfgVkInstalado();
+    const bool soloLsfgVk = dll.empty() && !mako::dllLsfgVk().empty();   /* la version «lsfg-vk» de Steam: otra DLL */
+    if (!dll.empty() || capa || soloLsfgVk) {
+      Hud::ItemPanel sl;
+      sl.tipo = Hud::ItemPanel::Seccion, sl.rotulo = "LOSSLESS SCALING · LSFG", sl.talCual = true;
+      pon(sl, "");
+      if (!dll.empty()) {
+        Hud::ItemPanel n;
+        n.tipo = Hud::ItemPanel::Nota;
+        n.rotulo = idioma::tr("Instalado en Steam: LSFG sale como modelo en la generación de cada juego, y su DLL se apunta sola en MAKO.");
+        pon(n, "");
+      }
+      if (soloLsfgVk) {
+        Hud::ItemPanel n;
+        n.tipo = Hud::ItemPanel::Nota;
+        n.rotulo = idioma::tr("Lossless Scaling está en su versión «lsfg-vk» de Steam (trae lsfg-vk.dll): el modelo LSFG de MAKO necesita Lossless.dll, la de la versión normal. Con MAKO FG no hace falta.");
+        pon(n, "");
+      }
+      if (capa) {
+        Hud::ItemPanel n;
+        n.tipo = Hud::ItemPanel::Nota;
+        n.rotulo = idioma::tr("lsfg-vk (su capa de Linux) está instalada: en los juegos con MAKO se apaga (DISABLE_LSFGVK=1) para que no generen las dos a la vez.");
+        pon(n, "");
+      }
     }
   }
   /* (v1.18) los videos: MAKO FG dentro del visor, aparte de los juegos (fgvideo.h) */
@@ -2753,6 +2868,7 @@ static bool aplicarPerfilMako(const std::string &exe, const std::string &que, in
       return true;
     }
     c["frame_generation_model"] = sub == 0 ? "'lossless-scaling'" : "'mako-fg'";
+    if (sub == 0) mako::asegurarDll();   /* (v1.18) su DLL, apuntada en [global] de MAKO */
   } else if (que == "multiplicador") c["multiplier"] = std::to_string(std::max(2, std::min(4, sub + 2)));
   else if (que == "flujo") {
     char b[16];
@@ -2812,6 +2928,7 @@ bool hayQuitado(const std::string &app) {
   return !g_efxQuitado.nombre.empty() && g_efxQuitado.app == app && relojEfx() - g_efxQuitado.cuando < 20.0;
 }
 std::string g_juegoDelPanel;           /* el juego sobre el que se abrio el panel (un boton a sus efectos) */
+bool g_sobreVideo = false;             /* (v1.18) el panel esta sobre un video: la pestana 2 es la del reescalado */
 std::string g_perfilBorrar;            /* (v1.18) el perfil de efectos con el aspa de borrar armada, y hasta cuando */
 long g_perfilBorrarHasta = 0;
 std::string g_fuenteQuitar;            /* (v1.18) la fuente publica con el aspa de quitar armada, y hasta cuando */
@@ -2885,6 +3002,13 @@ template <class Pon> static void filasHaz(const haz::Ajustes &h, Pon &&pon) {
   z.valorTexto = numeroHaz(h.hz, 0) + " Hz";
   z.ayuda = idioma::tr("Los cuadros por segundo del juego: pon el juego fijo a esos cuadros. A 165 Hz, 60 son 2,75 refrescos por cuadro y 55 son 3.");
   pon(z, "haz:hz");
+  /* (v1.18) la vista de depuracion (haz.h; Rodolfo: «crea un modo de vista de depuracion de shaderbeam en su seccion, que
+     haga mas claro si funciona o no, en todos los modos») */
+  Hud::ItemPanel dv;
+  dv.tipo = Hud::ItemPanel::Interruptor, dv.rotulo = idioma::tr("Vista de depuración"), dv.valor = h.depura;
+  dv.nota = idioma::tr("Media pantalla sin ShaderBeam y media con él, barras en movimiento y un cuadro que dice si funciona");
+  dv.ayuda = idioma::tr("Sigue las barras con la vista: a la izquierda (sin ShaderBeam) se ven corridas y a la derecha finas. Abajo a la izquierda, las cuentas del haz y si está funcionando con este monitor. Vale en 3D, en ShaderHub, con juegos y con vídeos; se queda puesta hasta que la quites.");
+  pon(dv, "haz:depura");
   if (h.modo == haz::BfiSimple) return;
   Hud::ItemPanel g;
   g.tipo = Hud::ItemPanel::Deslizador, g.rotulo = idioma::tr("Brillo contra estela");
@@ -2923,6 +3047,9 @@ static bool aplicarHaz(const std::string &que, int sub, float frac, std::string 
   if (que == "puesto") {
     h.puesto = !h.puesto;
     dicho = idioma::tr(h.puesto ? "ShaderBeam encendido" : "ShaderBeam apagado");
+  } else if (que == "depura") {
+    h.depura = !h.depura;
+    dicho = idioma::tr(h.depura ? "ShaderBeam: vista de depuración puesta (mira el juego o el vídeo)" : "ShaderBeam: vista de depuración quitada");
   } else if (que == "modo") {
     if (sub < 0 || sub > 1) return false;
     h.modo = sub == 1 ? haz::BfiSimple : haz::Crt;
@@ -2993,10 +3120,15 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
       dp.rotulo = idioma::tr("Vista de profundidad");
       dp.valor = previa && st.vistaProfundidad;
       dp.centrado = !previa;
-      dp.apagado = !st.vistaEnVivo && !previa;
-      if (dp.valor) dp.nota = idioma::tr("El mapa de profundidad que leen los efectos (blanco = cerca)");
-      dp.ayuda = idioma::tr(st.vistaEnVivo ? "El mapa de profundidad que leen los efectos, a pantalla completa, con la lista a un lado. La red de profundidad corre mientras esté puesta."
-                                           : "Hace falta un juego o un vídeo abierto con ShaderHub: enseña su mapa de profundidad.");
+      /* en el modo rendimiento no hay profundidad que ensenar: en gris, y lo dice (Rodolfo: «el preview de profundidad debe
+         ser gris en el modo rendimiento de shaderhub, debe comentar que no existe profundidad ahi») */
+      const bool sinRed = shaderhub::rendimiento();
+      dp.apagado = (!st.vistaEnVivo && !previa) || (sinRed && !dp.valor);
+      if (sinRed) dp.nota = idioma::tr("En el modo rendimiento no hay profundidad: quítalo para verla");
+      else if (dp.valor) dp.nota = idioma::tr("El mapa de profundidad que leen los efectos (blanco = cerca)");
+      dp.ayuda = sinRed ? idioma::tr("El modo rendimiento de ShaderHub no carga la red de profundidad: no hay mapa que enseñar, y los efectos que lo leen tampoco corren. Quita el modo rendimiento para verlo.")
+                 : idioma::tr(st.vistaEnVivo ? "El mapa de profundidad que leen los efectos, a pantalla completa, con la lista a un lado. La red de profundidad corre mientras esté puesta."
+                                             : "Hace falta un juego o un vídeo abierto con ShaderHub: enseña su mapa de profundidad.");
       pon(dp, "vista_profundidad");
     }
   }
@@ -3580,6 +3712,7 @@ static bool aplicarEfectos(const std::string &que, int sub, float frac, std::str
 }
 
 void juegoDelPanel(const std::string &appid) { g_juegoDelPanel = appid; }
+void sobreVideo(bool si) { g_sobreVideo = si; }
 
 /* (v1.18) Las pantallas, al panel (ver pantallas.h). La elegida es la de 3D si la hay (va la primera) hasta que se pica
    otra; con una que no hace 3D, `sin3D`: la pestana del 3D y sus teselas van en gris y el panel se queda de gestor de
@@ -3838,6 +3971,12 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
         notaFg(),   /* (v1.18) la de FG: el multiplicador del juego que corre (X2, X3, X4) o Apagada */
         std::string(idioma::tr(efectosTodos ? "Encendidos" : "Apagados"))};
     auto onOff = [](bool b) { return std::string(idioma::tr(b ? "Encendido" : "Apagado")); };
+    /* (v1.18) sobre un video, en el sitio de Integraciones (la linea de Steam de los juegos: ahi no sirve) va el
+       reescalado de los videos. Rodolfo: «en videos se puede mostrar una seccion de upscaling en lugar de integraciones?» */
+    if (g_sobreVideo && st.pestanas.size() > 2 && st.pestanasNota.size() > 2) {
+      st.pestanas[2] = idioma::tr("Reescalado");
+      st.pestanasNota[2] = onOff(reescala::deServeConf(ajuste::leerServeConf()).puesto);
+    }
     st.teselas = {
         {"profundidad_dlss", idioma::tr("Profundidad nativa"), onOff(v.profDlss), v.profDlss, 1},
         {"hud_plano", idioma::tr("HUD del juego"), idioma::tr(v.hudPlano ? "En el plano" : "Con relieve"), v.hudPlano, 2},
@@ -4135,6 +4274,8 @@ static void llenarFilas(Hud::State &st, const Valores &v, const std::vector<Jueg
       pon(fila, "auto:" + par.first);
     }
     }
+  } else if (st.pestana == 2 && g_sobreVideo) {
+    filasReescalado(st, ids);   /* (v1.18) sobre un video: su reescalado */
   } else if (st.pestana == 2) {
     filasIntegraciones(st, juegos, ids);   /* (v1.15) las opciones de lanzamiento de Steam */
   } else if (st.pestana == 4) {
@@ -4321,6 +4462,7 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
     return true;
   }
   if (id.rfind("haz:", 0) == 0) return aplicarHaz(id.substr(4), sub, frac, aviso);   /* (v1.18) ShaderBeam */
+  if (id.rfind("reesc:", 0) == 0) return aplicarReescalado(id.substr(6), sub, frac, aviso);   /* (v1.18) el reescalado de los videos */
   if (id.rfind("efx:", 0) == 0) return aplicarEfectos(id.substr(4), sub, frac, aviso);
   if (id.rfind("juego:", 0) == 0 && sub == 2) {
     g_integJuego = id.substr(6);

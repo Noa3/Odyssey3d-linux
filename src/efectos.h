@@ -73,6 +73,11 @@ Ajustes cargar(const std::string &appid);
    efectos no sirven en videos», «que los efectos para videos sean recordados de forma independiente». Sin su archivo no
    toman los de todos los juegos: empiezan con los de fabrica, apagados */
 inline const char *const kVideos = "video";
+/* (v1.18) el reescalado de los videos (reescala.h): un efecto propio, que no esta en la carpeta. El visor lo pone el
+   primero de la cadena con ese nombre; su .fx (reescala_fx.h) se deja en la carpeta de ejecucion y esta es su ruta
+   (vacia si no se pudo escribir) */
+inline const char *const kReescalado = "OdysseyVK_Reescalado";
+std::string rutaReescalado();
 bool guardar(const std::string &appid, const Ajustes &a, std::string *err = nullptr);
 /* el juego vuelve a los de todos */
 bool quitarPropios(const std::string &appid);

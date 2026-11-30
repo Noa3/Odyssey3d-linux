@@ -50,6 +50,124 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## El reescalado de los vídeos, por shader (v1.18)
+
+- Rodolfo: «en videos se puede mostrar una seccion de upscaling en lugar de integraciones?», «recordar la resolucion
+  final de preferencia y ajustar cualquier video a ella», «the user might actually want to render the video on a larger
+  one, as if it was a game», «name it as shader method if that is the way it works», «que autodetecte dinamicamente la
+  resolucion del video», y al final: «el por defecto, que los videos se reescalen automaticamente a la resolucion del
+  monitor, con upscaler encendido, que haya boton de apagado pero que no sea por defecto asi».
+- **Qué es.** Un vídeo no se dibuja a la resolución que uno quiera, como un juego: el reproductor ya lo estiró hasta la
+  ventana, y lo que el visor captura mide lo que la pantalla (un 1080p en el 4K llega de 3840x2160, cada punto del vídeo
+  hecho 2x2 píxeles por el filtro bilineal del navegador). Reescalarlo aquí es deshacer ese estirado y rehacerlo mejor
+  (`src/reescala.h`, `src/reescala_fx.h`): un efecto propio, el primero de la cadena de efectos, con tres pases:
+  recuperar los puntos del vídeo (exacto: lo que pintó el navegador es bilineal entre los centros de sus puntos, y con
+  2x2 píxeles dentro de cada celda la esquina sale extrapolando), subirlos a la pantalla con el EASU de FidelityFX FSR 1
+  (AMD, MIT) y enfocar con su RCAS. Con una red de seguridad: donde el píxel que llegó no es el que daría la rejilla
+  (letras o interfaz del reproductor pintadas a la resolución de la pantalla, una rejilla mal medida), se deja el píxel
+  que llegó. Va antes de la trama, así que vale en 3D y en ShaderHub, con los cuadros generados y con la vista previa
+  de Efectos; ShaderBeam, que va después de la trama, sigue a la resolución y a los Hz del monitor.
+- **La resolución del vídeo se mide sola, y sigue sus cambios.** No la da nadie (ni la captura ni MPRIS): cada segundo
+  (cada tres cuando ya coincide) el visor trae doce recortes de 64x64 de la fuente, píxel a píxel
+  (`VkWeave::leerRecortes`), y para cada paso posible (los de las medidas corrientes de vídeo en esa pantalla) mira si el
+  recorte cabe en «una imagen estirada en bilineal desde una rejilla de ese paso», por mínimos cuadrados. Se queda el
+  paso más grueso en el que caben seis de cada diez recortes con detalle. Si el reproductor cambia de calidad a medias,
+  con tres medidas seguidas distintas vale lo nuevo. MEDIDO con un cuadro de juego de 3840x2160 reducido, pasado por JPEG
+  y vuelto a estirar como lo hace un reproductor (`tools/prueba_reescala.cpp`): acierta 360p, 480p (el de 854 y el de
+  640x480), 720p y 1080p en 4K, 480p en el monitor de 2048x1536, con letras a resolución de pantalla encima y con
+  franjas; dice «sin estirar» con el 4K de verdad, con un 1440p en 4K y con 720p y 1080p en el de 2048 (paso menor de
+  2: ahí no se reescala). Con un estirado bicúbico (no es lo de los navegadores) un 720p sale como 1080p: se reescala
+  menos de lo que se podría, sin romper nada. Cada medida cuesta de 1,3 a 2,4 ms (0,3 a 0,7 de leer y 1 a 1,7 de cuentas).
+- **Lo medido del resultado**, contra el cuadro 4K de verdad (`odysseyvk ctl efectos`, que ahora admite valores:
+  `OdysseyVK_Reescalado:Paso=2,Nitidez=0.5`): un 1080p estirado, como llega, 33,13 dB y un detalle de 1,18 (el original:
+  1,99); reescalado sin enfocar, 33,44 dB y 1,37; con la nitidez a la mitad, 33,36 dB y 1,44. Un 720p: de 30,81 dB y
+  1,10 a 31,02 dB y 1,24. Con la rejilla mal puesta a propósito queda como llegó (33,14 dB). De 0,4 a 0,8 ms por cuadro
+  en 4K en la RTX 4090. En el visor (compositor aparte) pinta lo mismo que la pasada suelta, hasta el último nivel.
+- **Encendido de fábrica** (`reescalado = no` en serve.conf lo apaga). Por eso lo que no se reescala (el vídeo ya llega
+  a la pantalla, o no viene estirado en bilineal, o al menos del doble) no pasa por nada: ni se enfoca ni se monta la
+  cadena. MEDIDO: con el 4K de verdad la salida es idéntica a la entrada, y sobre un juego no hace nada.
+- **La pestaña «Reescalado»**, en el sitio de Integraciones cuando el panel está sobre un vídeo (ahí la línea de Steam
+  no sirve): el interruptor «Reescalado por shader», la resolución final (Pantalla, 1080p, 1440p o 4K: se recuerda y
+  vale para cualquier vídeo; la de la pantalla es el tope, y un vídeo que ya llega a la elegida no se toca), la
+  resolución del vídeo (Auto, o a mano) y la nitidez. Y en el menú del cuadrito de los FPS sobre un vídeo, su fila de
+  encender y apagar y un renglón con lo que está haciendo («1080p → 3840×2160 · FSR 1»).
+- SIN PROBAR con la captura de un navegador de verdad (todo con imágenes estiradas aquí): falta ver en el monitor si su
+  estirado es el bilineal que se supone. Si no lo es, la medida dirá «sin estirar» y el vídeo quedará como llega.
+- De paso: la medida de ShaderBeam del volcado tomaba, sobre un vídeo, los ajustes de los juegos (el haz apagado: salía
+  1,000 en vez de 0,500). Con los de los vídeos y el reescalado a la vez: 0,498.
+
+## ShaderHub en el segundo monitor, la vista de depuración de ShaderBeam y la generación de cuadros que se ajusta sola (v1.18)
+
+- **ShaderHub al entrar y salir en el segundo monitor.** Rodolfo: «shaderhub da problemas entrando y saliendo de su modo
+  en el segundo monitor». Su registro del 29-nov (DP-7, 2048x1536, zen): a las 19:30:40 sale del vídeo y el servicio dice
+  «antes de devolver el monitor la ventana del video queda a pantalla completa un instante», la ventana se queda a
+  pantalla completa y la pastilla vuelve sola a los 3 s; a las 19:30:50 y a las 19:31:03 cierra la pastilla con su aspa y
+  el servicio lo cuenta como dos caídas: «la sesion se cerro apenas empezo: esperamos un minuto». Eran dos cosas del 3D
+  aplicadas a una sesión que no toca el monitor:
+  - la cuenta de «el 3D cambió el tamaño del panel» comparaba el tamaño de la pantalla de la sesión con el de reposo del
+    monitor 3D: en el segundo monitor salía siempre que sí, y con ella el baile de reponerle la pantalla completa a la
+    ventana (al cerrar, y en los 5 primeros segundos de la sesión). En una sesión de ShaderHub ya no se hace nunca;
+  - la sesión de ShaderHub que se va por su pie (el aspa, su atajo, o cerrada por salir la ventana de pantalla completa)
+    ya no es una caída: 1 s de espera y sin cuenta. La ventana sigue apuntada mientras siga a pantalla completa (la
+    pastilla no vuelve sola); al salir y volver a entrar, sale ya.
+  SIN PROBAR con una sesión de verdad (es el servicio, y había que parar el instalado): compila, y lo dice su registro.
+- **La vista de profundidad, en el modo rendimiento de ShaderHub.** Rodolfo: «el preview de profundidad debe ser gris en
+  el modo rendimiento de shaderhub, debe comentar que no existe profundidad ahi». La casilla sale en gris con «En el modo
+  rendimiento no hay profundidad: quítalo para verla», y si estaba puesta al encender el modo, el visor lo dice bajo la
+  pastilla mientras dure.
+- **ShaderBeam: su vista de depuración.** Rodolfo: «crea un modo de vista de depuracion de shaderbeam en su seccion, que
+  haga mas claro si funciona o no, en todos los modos». Un interruptor en su sección (`shaderbeam.depura = si`, con sus
+  ajustes). Puesta, el sombreador parte la pantalla: la mitad izquierda sin el haz y la derecha con él, con una raya en
+  medio y sus letreros, y por las dos pasa una banda de barras blancas que avanzan un paso por refresco del CRT; seguidas
+  con la vista, a la izquierda se ven corridas y a la derecha finas. Abajo a la izquierda, un cuadro (que no parpadea:
+  la interfaz va después del haz) con el modo, los Hz del CRT y del monitor, los refrescos por cuadro, los refrescos que
+  el visor pintó de verdad por segundo y los cuadros que tomó, y un veredicto (`haz::veredicto`):
+  - «No funciona» si el monitor no da dos refrescos por cada uno del CRT (el segundo monitor a 75 Hz con el CRT a 60: 1,25),
+    con los Hz a los que hay que bajar el CRT;
+  - «No va fino» si el visor pinta menos del 93 % de los refrescos del monitor;
+  - «Funciona, pero…» si llegan menos cuadros que los Hz del CRT (un vídeo de 30 con el CRT a 60: se ve doble);
+  - «Funciona».
+  Va al final de la trama, así que vale en 3D, en ShaderHub, con juegos y con vídeos, y con el BFI simple. PROBADO en el
+  compositor aparte (que va a 60 Hz, con las cuentas de 165): la pantalla partida, las barras, los letreros y el cuadro
+  salen, y el veredicto dice lo que pasa ahí («el visor pinta 60 de los 165 refrescos»); la casilla del panel, en el KWin
+  aparte. `tools/prueba_haz.cpp` lleva los casos del veredicto. SIN VER en el monitor.
+- **El menú de la generación de cuadros (clic derecho en el cuadrito de los FPS).** Rodolfo, con una captura del menú de
+  MAKO entero en gris sobre un vídeo: «se quedo esto en el fps viewer, que no se muestre lsfg salvo que este instalado,
+  que si esta instalado se asigne el dll automaticamente, y que en el de mako solo pregunte la cifra de multiplicacion,
+  el resto de los valores se prueban solos y se almacenan en un perfil automaticamente en el fondo», «que si se considere
+  la calidad al definir el valor de flujo».
+  - Sobre un vídeo, el menú es el de la generación de los vídeos (encendida o no, y x2 a x4, en serve.conf), no el de
+    MAKO con «Sin un juego debajo».
+  - La fila «Modelo» (LSFG o MAKO FG) solo sale con Lossless Scaling en Steam; al elegir LSFG (o con un juego cuyo perfil
+    ya lo usa) su DLL queda apuntada en `[global]` del conf.toml de MAKO (`mako::asegurarDll`, comprobada con
+    `mako-cli validate` y con su copia de antes; `odysseyvk mako dll` hace lo mismo a mano). PROBADO sobre copias de
+    su conf.toml.
+  - Ya no hay filas de flujo ni de modo rendimiento: se elige el multiplicador y el visor los prueba solo (`fgauto.h`).
+    En el juego que corre pone una tras otra las combinaciones (flujo 100, 85, 75 y 50 % sin modo rendimiento; MAKO las
+    recoge en marcha), deja asentar cada una 1,8 s y promedia tres lecturas del contador de la capa (reales + generados).
+    Se queda con la de MÁS CALIDAD que no cueste cuadros, no con la más rápida: la de más flujo que llegue al 95 % de la
+    mejor, o al 97 % de los Hz del monitor si eso es menos. El modo rendimiento (otro modelo, peor) solo se llega a
+    probar si sin él no se alcanzan los Hz del monitor, y solo se usa si saca más de un 10 %. Lo elegido queda en el
+    perfil de MAKO del juego y apuntado en `~/.config/odysseyvk/fg-auto.conf` (por juego, modelo y multiplicador): la
+    próxima vez se pone sin probar; un clic en el multiplicador ya elegido lo prueba de nuevo. Vale igual si el
+    multiplicador se cambia desde el panel o con su atajo. Si el juego se va o se apaga la generación a medias, vuelve lo
+    que había. La regla y la prueba entera con un juego de mentira: `tools/prueba_fgauto.cpp`. SIN PROBAR con un juego
+    de verdad: lo que mide depende de que la escena esté quieta esos 16 a 28 s.
+  - En el panel (FG e Integraciones de cada juego) lo mismo: «Modelo» solo con Lossless Scaling, y el flujo y el modo
+    rendimiento en un renglón que dice lo que hay. La pestaña FG dice si Lossless Scaling está.
+- **lsfg-vk, el Lossless Scaling de Linux.** Rodolfo: «si la persona instala lossless scaling de linux se llamara lsfg, y
+  en caso de que tomes control tu de esa configuracion debes remover el control que tiene lossless scaling [su aplicacion
+  dedicada], justo como lo hace el proyecto goverlay». LEÍDO en lsfg-vk.dev y en el código de GOverlay: lsfg-vk es otra
+  capa de Vulkan con su `~/.config/lsfg-vk/conf.toml` (el mismo formato que el de MAKO) y su aplicación `lsfg-vk-ui`;
+  GOverlay, en la línea de los juegos donde manda MAKO, la apaga con `DISABLE_LSFGVK=1`. Aquí igual: con lsfg-vk
+  instalado (su manifiesto de capa), la línea de Steam de un juego con `ENABLE_MAKO=1` lleva `DISABLE_LSFGVK=1`, y se
+  quita con MAKO. PROBADO con la línea escrita y releída (lsfg-vk simulado: en este equipo no está). Lo que NO hay
+  todavía: que OdysseyVK lleve la configuración de lsfg-vk (su propio fichero con `LSFGVK_CONFIG`, como GOverlay).
+  Y Rodolfo: «en steam si en versiones del programa se instala lsfg tambien cambia el dll». MEDIDO en la biblioteca de
+  MAKO 5.0.0: solo busca `Lossless.dll`. Con la versión «lsfg-vk» de Lossless Scaling en Steam (que trae `lsfg-vk.dll`) su
+  modelo LSFG no tiene con qué: el menú no lo ofrece y la pestaña FG lo dice (`mako::dllLsfgVk`). En su equipo está la
+  versión normal, con `Lossless.dll`.
+
 ## Efectos: perfiles para juegos y para vídeos, quitar una fuente bajada, y un monitor de FPS para los vídeos (v1.18)
 
 - **Perfiles de efectos.** Rodolfo: «crea un sistema de guardado de perfiles, con perfiles en juegos y perfiles en
@@ -93,14 +211,17 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
     encender y lo avisa. SIN PROBAR con un juego (solo compila).
   - En un **vídeo** la generación la hace el visor, así que puede ir con el haz: el cuadro generado que toca se elige
     solo al empezar un refresco del CRT (como el de la captura), para que el haz no pinte medio cuadro de uno y medio
-    de otro. SIN MEDIR todavía los dos juntos (había una sesión 3D abierta al ir a probarlo).
+    de otro. MEDIDO después en el compositor aparte, con x4 sobre un vídeo de 24: con ShaderBeam puesto llegan a la
+    pantalla 13 generados por segundo de los 22 refrescos del CRT que caben ahí (sin él, 36 de 60): la generación sigue
+    funcionando con el haz. SIN VER en el monitor cómo queda.
 - **Vista de profundidad en Efectos (ShaderHub).** Rodolfo: «que en la solapa de efectos en el modo shaderhub haya
   también un previewer de profundidad». En una pantalla sin 3D el mapa de profundidad solo lo leen los efectos y no
   había dónde verlo: la vista de depuración está en la pestaña 3D (en gris ahí), el sombreador no la enseñaba sin trama
   y la red no corría si ningún efecto la leía. Ahora, junto a «Vista previa», hay «Vista de profundidad»: el panel queda
   en su columna y la pantalla enseña el mapa en gris (blanco = cerca); la red corre mientras esté puesta (en el modo
-  rendimiento de ShaderHub no hay red y no se ve nada). Al salir de Efectos o cerrar el panel, se quita. SIN PROBAR
-  (había una sesión 3D abierta): compila, con su sombreador.
+  rendimiento de ShaderHub no hay red y no se ve nada). Al salir de Efectos o cerrar el panel, se quita. PROBADO
+  después en el compositor aparte, sin trama: la pantalla sale en gris puro (el mapa, de 0 a 245). SIN PROBAR la casilla
+  con una sesión de ShaderHub de verdad.
 - **Los desinstaladores, al fondo y plegados.** Rodolfo: «que los desinstaladores en FG vayan al fondo y con un
   dropdown, como el desinstalador del programa», «que todos los desinstaladores sean así». «Desinstalar MAKO» (era lo
   primero de la pestaña FG) y «Quitar MAKO FG» van ahora al final, en una sección «Desinstalar» plegada, como la del
