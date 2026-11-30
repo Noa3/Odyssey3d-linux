@@ -495,6 +495,17 @@ std::string usbIdToHex(uint16_t v) {
 #include <filesystem>
 #include <unistd.h>
 
+std::string rutaProgramaPrincipal() {
+  char propio[4096] = {0};
+  const ssize_t n = ::readlink("/proc/self/exe", propio, sizeof propio - 1);
+  if (n <= 0) return "odysseyvk";
+  const std::string exe(propio, (size_t)n);
+  const size_t barra = exe.rfind('/');
+  if (exe.substr(barra == std::string::npos ? 0 : barra + 1) == "odysseyvk") return exe;
+  const std::string hermano = exe.substr(0, barra == std::string::npos ? 0 : barra + 1) + "odysseyvk";
+  return ::access(hermano.c_str(), X_OK) == 0 ? hermano : std::string("odysseyvk");
+}
+
 void execPanelDeAjustes(const std::vector<std::string> &args) {
   char propio[4096] = {0};
   const ssize_t n = ::readlink("/proc/self/exe", propio, sizeof propio - 1);

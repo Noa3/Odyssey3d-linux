@@ -26,7 +26,12 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.21
+## Lo nuevo de la 1.22
+
+- **El botón de actualizar del panel vuelve a actualizar.** Desde la 1.16 no hacía nada; si vienes de una de esas
+  versiones, actualiza una vez con `odysseyvk actualizar` en una terminal.
+
+### Lo nuevo de la 1.21
 
 - **Efectos y FG, en gris en el escritorio**: son de lo que se está viendo; se abren con el panel sobre un juego o un
   vídeo.

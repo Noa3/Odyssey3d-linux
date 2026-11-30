@@ -921,9 +921,9 @@ Actualizacion estadoActualizacion() {
 namespace {
 /* una orden nuestra en una unidad transitoria de systemd, fuera del servicio: `systemd-run --user` */
 bool lanzarAparte(const char *orden, std::string *err, const char *arg = nullptr) {   /* (v1.18) `arg`: «volver 1» */
-  char propio[512] = {0};
-  const ssize_t n = ::readlink("/proc/self/exe", propio, sizeof propio - 1);
-  const std::string exe = n > 0 ? std::string(propio, (size_t)n) : std::string("odysseyvk");
+  /* (v1.22) el programa principal, no este: desde el panel ligero, /proc/self/exe es `odysseyvk-panel`, que no tiene esas
+     ordenes (el boton de actualizar no hacia nada desde que el panel es un programa aparte, la v1.16) */
+  const std::string exe = rutaProgramaPrincipal();
   const std::string unidad = std::string("odysseyvk-") + orden + "-" + std::to_string((long)::time(nullptr));
   const pid_t pid = ::fork();
   if (pid < 0) {

@@ -18,6 +18,19 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   - **Efectos**: en los vídeos (con los suyos), perfiles, quitar una fuente bajada, vista de profundidad;
   - **«Movie Mode»** a paso fijo y a 119,88 Hz; el monitor de FPS de los vídeos; la red FP32 de fábrica.
 
+## Versión 1.22: el botón de actualizar del panel, que no actualizaba (v1.22)
+
+- Rodolfo: «presionar el boton a 1.21 no me actualiza en la interfaz». Su registro: «Started [systemd-run]
+  /usr/local/bin/odysseyvk-panel actualizar», dos veces, y `actualizar.log` sin tocar desde el mediodía. El panel lanza
+  sus órdenes aparte (`actualizar`, `desinstalar`, `volver`) con el programa que es él mismo (/proc/self/exe), y desde la
+  v1.16 el panel es `odysseyvk-panel`, que no tiene esas órdenes: se abría otra vez y nada más. Ahora las lanza con el
+  programa principal (`rutaProgramaPrincipal`: este mismo si es `odysseyvk`, si no el de su carpeta, si no el del PATH).
+  Fallaban igual «Desinstalar» y «Volver a una versión anterior» desde el panel. PROBADO lo que elige, con programas de
+  prueba (el panel con el principal al lado, el principal, y el panel solo); la actualización entera no se probó aquí
+  (instala en el sistema).
+- Quien tenga una versión de la 1.16 a la 1.21 no puede llegar a esta con ese botón: una vez, `odysseyvk actualizar` en
+  una terminal (o la tarjeta de actualización del servicio, que sí usa el programa principal).
+
 ## Versión 1.21: Efectos y FG, en gris en el escritorio (v1.21)
 
 - Rodolfo: «que efectos y fg esten grises en el escritorio, no toques su modo juego o video», y «marcas version 1.21».

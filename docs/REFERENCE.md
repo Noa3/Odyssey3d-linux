@@ -25,7 +25,12 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.21
+## New in 1.22
+
+- **The panel's update button updates again.** Since 1.16 it did nothing; coming from one of those versions, update
+  once with `odysseyvk actualizar` in a terminal.
+
+### New in 1.21
 
 - **Effects and FG are grayed out on the desktop**: they belong to what is on screen; they open with the panel over a
   game or a video.

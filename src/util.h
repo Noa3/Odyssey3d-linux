@@ -115,6 +115,11 @@ std::string ensureWaylandEnv();
    sustituye: con `odysseyvk-panel` si esta junto a este ejecutable (sin las bibliotecas del visor: arranca en ~1 ms
    en vez de ~48), si no con `odysseyvk ajustes`. ODYSSEYVK_PANEL_PESADO=1 obliga a lo segundo. Solo vuelve si no
    pudo arrancar ninguno */
+/* (v1.22) el programa principal, `odysseyvk`, visto desde cualquiera de los nuestros: este mismo si lo es; si no (el
+   panel, `odysseyvk-panel`), el de su carpeta; y si tampoco, el del PATH. Para lanzar sus ordenes (`actualizar`,
+   `desinstalar`, `volver`): MEDIDO el 29-nov en el registro de Rodolfo, el boton «Actualizar a 1.21» del panel arrancaba
+   «/usr/local/bin/odysseyvk-panel actualizar», que no es una orden del panel (lo abria otra vez y nada mas) */
+std::string rutaProgramaPrincipal();
 void execPanelDeAjustes(const std::vector<std::string> &args);
 
 #endif
