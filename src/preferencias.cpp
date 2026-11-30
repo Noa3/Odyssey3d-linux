@@ -2556,6 +2556,29 @@ static void filasReescalado(Hud::State &st, std::vector<std::string> &ids) {
     ids.push_back(id);
   };
   const reescala::Ajustes a = reescala::deServeConf(ajuste::leerServeConf());
+  /* (v1.18) su vista previa, arriba como la de Efectos (Rodolfo: «tambien añade una vista preview como la de depth y
+     efectos»): el panel en una columna y el video a la vista, a la izquierda de la raya como llega y a la derecha reescalado */
+  if (st.marco) {
+    Hud::ItemPanel d;
+    d.tipo = Hud::ItemPanel::Interruptor;
+    d.rotulo = idioma::tr("Vista previa");
+    d.valor = st.vistaEfectos && st.vistaReescalado;
+    d.centrado = !d.valor;
+    d.apagado = !st.vistaEnVivo && !d.valor;
+    if (d.valor) d.nota = idioma::tr("A la izquierda de la raya, el vídeo como llega; a la derecha, reescalado");
+    d.ayuda = idioma::tr("El vídeo a pantalla completa partido por una raya: a un lado como llega y al otro reescalado, con los ajustes a la izquierda.");
+    pon(d, "vista_reescalado");
+  }
+  /* lo que esta haciendo el visor ahora (lo apunta en su estado): «1080p → 3840×2160 · FSR 1», o por que no reescala */
+  {
+    std::string ahora;
+    if (a.puesto && readSmallFile(rutaEstadoOdyssey("reescalado"), ahora) && !strTrim(ahora).empty()) {
+      Hud::ItemPanel n;
+      n.tipo = Hud::ItemPanel::Nota;
+      n.rotulo = idioma::trf("Ahora: {}", {strTrim(ahora)});
+      pon(n, "");
+    }
+  }
   Hud::ItemPanel s;
   s.tipo = Hud::ItemPanel::Seccion, s.rotulo = idioma::tr("REESCALADO DE LOS VÍDEOS · POR SHADER"), s.talCual = true;
   pon(s, "");

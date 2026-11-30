@@ -2620,7 +2620,21 @@ void Hud::dibujaPanel(int vw, int vh) {
       /* (v1.18) la vista previa de los efectos: el visor pinta el juego en toda la pantalla con sus efectos, entero (Rodolfo:
          «on the preview tab dont split it in half, just show it full now»: sin raya, corte 0). Con el interruptor general
          apagado sale sin ellos, y abajo, en medio de lo que se ve, lo dice (arriba estan la pastilla y el cuadrito de FPS) */
-      if (st_.vistaEfectos && st_.vistaEnVivo) {
+      if (st_.vistaEfectos && st_.vistaEnVivo && st_.vistaReescalado) {
+        /* (v1.18) la del reescalado: la raya en medio de lo que deja ver la columna, y a cada lado lo que es */
+        vistaRect_ = {0.0f, 0.0f, (float)vw, (float)vh};
+        const float cx = std::floor((col.x + col.w + (float)vw) * 0.5f);
+        corteVista_ = cx;
+        const std::string ti = idioma::tr("como llega"), td = idioma::tr("reescalado");
+        const float tam = 13.0f * s, alto = 28.0f * s, wi = textWidth(ti, tam) + 24.0f * s, wd = textWidth(td, tam) + 24.0f * s;
+        const float y = (float)vh - m - alto, alfaCol = alfaGlobal_;
+        alfaGlobal_ = a;
+        relleno({cx - 10.0f * s - wi, y, wi, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
+        text(ti, cx - 10.0f * s - wi * 0.5f, y + (alto - tam) * 0.5f, tam, dim[0], dim[1], dim[2], 1.0f, true);
+        relleno({cx + 10.0f * s, y, wd, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
+        text(td, cx + 10.0f * s + wd * 0.5f, y + (alto - tam) * 0.5f, tam, ink[0], ink[1], ink[2], 1.0f, true);
+        alfaGlobal_ = alfaCol;
+      } else if (st_.vistaEfectos && st_.vistaEnVivo) {
         vistaRect_ = {0.0f, 0.0f, (float)vw, (float)vh};
         corteVista_ = 0.0f;
         if (!st_.efectosPuestos) {

@@ -733,6 +733,21 @@ int cmdAjustes(int argc, char **argv) {
         st.pie.clear();
         rellenar();
         repintar = true;
+      } else if (g.tipo == (int)Hud::HitPanelItem && g.item >= 0 && (size_t)g.item < ids.size() && ids[(size_t)g.item] == "vista_reescalado") {
+        /* (v1.18) la vista previa del reescalado: el panel en su columna y el video a la vista, partido por una raya */
+        if (st.vistaEfectos || st.vistaEnVivo) {
+          const bool poner = !st.vistaReescalado;
+          st.vistaReescalado = poner, st.vistaEfectos = poner;
+          st.desplegado = -1;
+          st.corrida = 0.0f;
+          if (poner) ov.quitarVelo();
+          else if (quiereVelo && !st.fijado) ov.showPanel(grande, true);
+          st.pie = idioma::tr(poner ? "vista previa: a la izquierda el vídeo como llega, a la derecha reescalado" : "vista previa quitada");
+          std::printf("[ajustes] vista previa del reescalado %s\n", poner ? "puesta" : "quitada");
+          std::fflush(stdout);
+          rellenar();
+          repintar = true;
+        }
       } else if (g.tipo == (int)Hud::HitPanelItem && g.item >= 0 && (size_t)g.item < ids.size() && ids[(size_t)g.item] == "vista_efectos") {
         /* (v1.18) la vista previa de los efectos: como la de depuracion, el panel queda en una columna a la izquierda, sin
            velo y con el teclado a pedido, y el visor pinta el juego en la pantalla con la raya (lo publica el bloque de
@@ -842,7 +857,8 @@ int cmdAjustes(int argc, char **argv) {
             std::string e2;
             ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_profundidad", "0"}}, &e2);
           }
-          if (p != 5 && st.vistaEfectos) {
+          if (p != 2) st.vistaReescalado = false;   /* (v1.18) la del reescalado es de su pestana */
+          if (p != 5 && !(p == 2 && st.vistaReescalado) && st.vistaEfectos) {
             st.vistaEfectos = false;
             if (quiereVelo && !st.fijado) ov.showPanel(grande, true);
           }
@@ -931,7 +947,9 @@ int cmdAjustes(int argc, char **argv) {
       static std::string publicado;
       static double cuando = -10.0;
       float x = 0, y = 0, w = 0, h = 0, c = 0;
-      const bool hay = st.pestana == 5 && st.vistaEfectos && !st.vistaProfundidad && ov.hud().vistaPantalla(&x, &y, &w, &h, &c);   /* (v1.18) con la de profundidad, la pantalla es del mapa */
+      /* (v1.18) con la de profundidad, la pantalla es del mapa; y la del reescalado, en su pestana */
+      const bool hay = (st.pestana == 5 || (st.pestana == 2 && st.vistaReescalado)) && st.vistaEfectos && !st.vistaProfundidad &&
+                       ov.hud().vistaPantalla(&x, &y, &w, &h, &c);
       char b[128] = "";
       if (hay) std::snprintf(b, sizeof b, "%.4f %.4f %.4f %.4f %.4f", x, y, w, h, c);
       if (b != publicado || (hay && reloj() - cuando >= 1.0)) {

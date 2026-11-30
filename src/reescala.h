@@ -19,7 +19,7 @@
    cuadrados la rejilla al recorte y se mide lo que sobra. MEDIDO el 29-nov con un cuadro de juego de 3840x2160 reducido
    y vuelto a estirar: con la rejilla de verdad sobran 0,16 a 0,21 niveles de 255 (el redondeo a 8 bits); con la
    siguiente mas gruesa, de 0,8 a 0,9; y sin estirar (4K de verdad), 0,7 con la mas fina y 2,8 con la mas gruesa.
-   Se queda el paso mas grueso que cabe. La rejilla va centrada en la pantalla, que es donde la deja un reproductor que
+   Cada recorte vota por la rejilla mas gruesa en la que cabe, pero solo si la delata (ver kEscalon, abajo). La rejilla va centrada en la pantalla, que es donde la deja un reproductor que
    centra un video de medidas pares.
 
    Solo se reescala con un paso de 2 o mas: ahi la recuperacion es exacta (cada celda entre cuatro centros de texel
@@ -194,8 +194,18 @@ inline double detalle(const float *gris, int lado) {
 
 constexpr double kCabe = 0.34;        /* lo que puede sobrar para decir que el recorte cabe en la rejilla (el redondeo da 0,2) */
 constexpr double kDetalleMinimo = 4.0;
-constexpr int kRecortesMinimos = 4;   /* con menos recortes con detalle no se dice nada */
-constexpr double kMayoria = 0.6;         /* (unas letras o la interfaz del reproductor encima de algun recorte no lo cambian) */
+/* (29-nov, con el primer video de verdad) Un recorte solo cuenta si DELATA la rejilla: con la siguiente mas gruesa le tiene
+   que sobrar al menos el doble, y mas de kEscalon. El registro de Rodolfo con el reescalado recien instalado: «medida 1:
+   8 recortes con detalle · 9.00:5 6.00:4 4.50:4 … 2.00:8», y el paso saltando de 240p a 1080p, a 720p y a 480p cada pocos
+   segundos («la pantalla da parpadeos mientras se ve un video, no parece hacer reescalado»). Lo suave de un video (un
+   fondo desenfocado, una cara) cabe en CUALQUIER rejilla, y la regla de «la mas gruesa en la que cabe la mayoria» se
+   quedaba con una gruesa al azar. MEDIDO despues con cuadros de video de verdad (tools/prueba_reescala.cpp): en un recorte
+   suave sobra 0,35 · 0,32 · 0,28 · … · 0,18 de la rejilla mas gruesa a la mas fina, sin escalon; en uno con detalle de un
+   720p estirado, 2,15 · 0,17 · 1,56 (el escalon en su rejilla, y la de despues vuelve a no caber) */
+constexpr double kEscalon = 0.55;
+constexpr int kVotosMinimos = 2;      /* con menos recortes que delaten una rejilla no se dice nada */
+constexpr double kMayoria = 0.7;      /* de los que votan, los que tienen que coincidir */
+constexpr double kNitido = 1.0;       /* un recorte nitido: con la rejilla mas gruesa le sobra mas de esto */
 
 /* donde van los recortes en una fuente de w x h: repartidos por el centro (lejos de las orillas: la barra del
    reproductor, los subtitulos y las franjas negras). `vuelta` los corre un poco de una medida a otra */
@@ -208,35 +218,63 @@ inline void sitios(int w, int h, int vuelta, int *x0, int *y0) {
   }
 }
 
-/* una medida: de los recortes (RGBA8, uno tras otro, kLado x kLado cada uno) de una fuente de w x h, el paso mas grueso
-   en cuya rejilla caben los mas de ellos. 0 = ninguno (el video ya va a la resolucion de la pantalla, o no lo estiro un
-   filtro bilineal); -1 = no se puede decir (poco detalle). En *dicho, por paso, cuantos caben */
+/* una medida: de los recortes (RGBA8, uno tras otro, kLado x kLado cada uno) de una fuente de w x h, el paso de la rejilla
+   que delatan. Cada recorte vota por la rejilla mas gruesa en la que cabe, y solo si hay escalon (ver kEscalon); si
+   coinciden kMayoria de los que votan (y son kVotosMinimos o mas), ese es el paso. 0 = sin estirar: los recortes nitidos
+   no caben en ninguna (el video ya va a la resolucion de la pantalla, o no lo estiro un filtro bilineal). -1 = no se
+   puede decir (poco detalle, o cada uno dice una cosa): vale lo de antes. En *dicho, por paso, cuantos votos */
 inline double medir(const uint8_t *rgba, const int *x0, const int *y0, int w, int h, std::string *dicho = nullptr) {
   const std::vector<double> pasos = pasosPosibles(w, h);
-  const size_t px = (size_t)kLado * kLado;
+  const size_t px = (size_t)kLado * kLado, np = pasos.size();
   std::vector<float> g(px);
-  std::vector<int> caben(pasos.size(), 0);
-  int conDetalle = 0;
-  for (int k = 0; k < kRecortes; k++) {
+  std::vector<int> votos(np, 0);
+  std::vector<double> r(np);
+  int conDetalle = 0, nitidos = 0, nitidosSinRejilla = 0, votan = 0;
+  for (int k = 0; k < kRecortes && np > 0; k++) {
     const uint8_t *p = rgba + (size_t)k * px * 4;
     /* la luma de BT.709, la de los videos de 720p para arriba: con la matriz del video, el gris es su plano de luma y
        el de color (a media resolucion) no cuenta */
     for (size_t i = 0; i < px; i++) g[i] = 0.2126f * p[i * 4] + 0.7152f * p[i * 4 + 1] + 0.0722f * p[i * 4 + 2];
     if (detalle(g.data(), kLado) < kDetalleMinimo) continue;
     conDetalle++;
-    for (size_t c = 0; c < pasos.size(); c++)
-      if (sobra(g.data(), kLado, x0[k], y0[k], w * 0.5, h * 0.5, pasos[c]) <= kCabe) caben[c]++;
+    for (size_t c = 0; c < np; c++) r[c] = sobra(g.data(), kLado, x0[k], y0[k], w * 0.5, h * 0.5, pasos[c]);
+    const bool nitido = r[0] >= kNitido;
+    nitidos += nitido ? 1 : 0;
+    /* la mas gruesa en la que cabe */
+    size_t c = 0;
+    while (c < np && r[c] > kCabe) c++;
+    if (c == np) {
+      nitidosSinRejilla += nitido ? 1 : 0;
+      continue;
+    }
+    /* dos casi iguales (854 y 853,33 de ancho): la que mejor ajusta */
+    while (c + 1 < np && pasos[c] / pasos[c + 1] < 1.005 && r[c + 1] < r[c]) c++;
+    /* el escalon: la de antes (la mas gruesa que no sea casi la misma) no cabe ni de lejos */
+    size_t a = c;
+    while (a > 0 && pasos[a - 1] / pasos[c] < 1.005) a--;
+    if (a == 0) continue;   /* cabe en la mas gruesa de todas: liso, no dice nada */
+    const double antes = r[a - 1];
+    if (antes < kEscalon || antes < 2.0 * std::max(r[c], 0.15)) continue;
+    votos[c]++, votan++;
   }
   if (dicho) {
-    char t[64];
-    std::snprintf(t, sizeof t, "%d recortes con detalle ·", conDetalle);
+    char t[96];
+    std::snprintf(t, sizeof t, "%d con detalle, %d nitidos (%d sin rejilla), votan %d ·", conDetalle, nitidos, nitidosSinRejilla, votan);
     *dicho = t;
-    for (size_t c = 0; c < pasos.size(); c++) std::snprintf(t, sizeof t, " %.2f:%d", pasos[c], caben[c]), *dicho += t;
+    for (size_t c = 0; c < np; c++)
+      if (votos[c]) std::snprintf(t, sizeof t, " %.2f:%d", pasos[c], votos[c]), *dicho += t;
   }
-  if (conDetalle < kRecortesMinimos) return -1.0;
-  for (size_t c = 0; c < pasos.size(); c++)
-    if (caben[c] >= (int)std::ceil(kMayoria * conDetalle)) return pasos[c];
-  return 0.0;
+  /* sin estirar: los nitidos no caben en ninguna rejilla */
+  if (nitidos >= 3 && nitidosSinRejilla >= (int)std::ceil(0.6 * nitidos) && nitidosSinRejilla > votan) return 0.0;
+  if (votan < kVotosMinimos) return -1.0;
+  size_t mejor = 0;
+  for (size_t c = 1; c < np; c++)
+    if (votos[c] > votos[mejor]) mejor = c;
+  /* con dos casi iguales, sus votos son de la misma rejilla */
+  int suyos = votos[mejor];
+  for (size_t c = 0; c < np; c++)
+    if (c != mejor && std::fabs(pasos[c] / pasos[mejor] - 1.0) < 0.005) suyos += votos[c];
+  return suyos >= (int)std::ceil(kMayoria * votan) ? pasos[mejor] : -1.0;
 }
 
 /* de medida en medida: el paso que vale es el que mas veces salio en las ultimas (con empate, el mas fino); las que no
@@ -259,7 +297,6 @@ struct Historia {
   static bool igual(double a, double b) { return std::fabs(a - b) < 1e-6; }
   bool estable() const { return ultimas.size() >= 5 && igual(ultimas.back(), paso()); }
   double paso() const {
-    if (ultimas.empty()) return -1.0;
     double mejor = -1.0;
     int veces = 0;
     for (double a : ultimas) {
@@ -268,7 +305,8 @@ struct Historia {
       /* con empate, el mas fino: el 0 (sin estirar) es el mas fino de todos */
       if (n > veces || (n == veces && a < mejor)) mejor = a, veces = n;
     }
-    return mejor;
+    /* con una sola medida no se da ninguno: hacen falta dos iguales (una suelta puede fallar, y cambiar de rejilla se ve) */
+    return veces >= 2 ? mejor : -1.0;
   }
 };
 

@@ -3771,7 +3771,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           if (puesto && fw >= 640 && fh >= 360) {
             if (fw != R.w || fh != R.h) R.w = fw, R.h = fh, R.historia.nueva(), R.tMedida = -10.0;
             /* cada segundo hasta que las medidas coinciden (cinco o mas, y la ultima con lo que vale), y otra vez en cuanto una no (el video cambio de resolucion) */
-            if (R.aj.origen == 0 && tAhora - R.tMedida >= (R.historia.estable() ? 3.0 : 1.0)) {
+            if (R.aj.origen == 0 && tAhora - R.tMedida >= (R.historia.estable() ? 5.0 : 1.0)) {
               R.tMedida = tAhora;
               int x0[reescala::kRecortes], y0[reescala::kRecortes];
               reescala::sitios(fw, fh, R.vuelta++, x0, y0);
@@ -3814,6 +3814,11 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           if (fgR.reescala != puesto || fgR.reescalaDicho != dicho) fgR.reescala = puesto, fgR.reescalaDicho = dicho, ui.inputChanged = true;
           if (dicho != R.dicho) {
             R.dicho = dicho;
+            /* y en el estado, para la pestana Reescalado del panel */
+            if (FILE *fe = std::fopen(rutaEstadoOdyssey("reescalado").c_str(), "we")) {
+              std::fputs((dicho + "\n").c_str(), fe);
+              std::fclose(fe);
+            }
             if (puesto) std::printf("[reescalado] %s (fuente de %dx%d, nitidez %.2f%s)\n", dicho.c_str(), fw, fh, (double)R.aj.nitidez,
                                     R.aj.origen > 0 ? ", el alto del video puesto a mano" : "");
             else std::printf("[reescalado] apagado\n");

@@ -193,6 +193,10 @@ public:
     /* (v1.18) en ShaderHub, la casilla «Vista de profundidad» de Efectos: el panel en su columna (con `vistaEfectos`) y, en
        la pantalla, el mapa de profundidad en vez del juego con sus efectos */
     bool vistaProfundidad = false;
+    /* (v1.18) y la del reescalado de los videos, en su pestana (Rodolfo: «tambien añade una vista preview como la de depth
+       y efectos»): el panel en su columna (con `vistaEfectos`) y la pantalla partida por una raya, a la izquierda el video
+       como llega y a la derecha reescalado */
+    bool vistaReescalado = false;
     /* (v1.18) el interruptor general de los efectos que se ven: apagado, la vista previa lo dice */
     bool efectosPuestos = true;
     /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): el cuadro de abajo a la izquierda con sus cuentas y el

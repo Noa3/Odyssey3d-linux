@@ -21,6 +21,9 @@ static int pruebaHistoria() {
     if (!bien) fallos++;
   };
   mira("sin medidas", -1.0);
+  h.apunta(6.0);
+  mira("con una sola medida, todavia ninguno", -1.0);
+  h.nueva();
   for (double m : {2.0, -1.0, 2.0, 0.0, 2.0, 2.0, 6.0, 2.0, 2.0, 2.0, 2.0, 2.0}) h.apunta(m);
   mira("1080p con una medida suelta en 0 y otra en 6", 2.0);
   std::printf("%s estable con cinco medidas y la ultima igual\n", h.estable() ? "bien " : "FALLA"), fallos += h.estable() ? 0 : 1;
@@ -54,7 +57,7 @@ int main(int argc, char **argv) {
   reescala::Historia hist;
   std::string dicho;
   double ultimo = -1.0;
-  for (int vuelta = 0; vuelta < 5; vuelta++) {
+  for (int vuelta = 0; vuelta < 6; vuelta++) {
     int x0[reescala::kRecortes], y0[reescala::kRecortes];
     reescala::sitios(w, h, vuelta, x0, y0);
     std::vector<uint8_t> rec((size_t)reescala::kRecortes * reescala::kLado * reescala::kLado * 4);

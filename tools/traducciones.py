@@ -946,6 +946,12 @@ T = {
 "midiendo el vídeo…": ("measuring the video…", "mesure de la vidéo…", "Video wird gemessen…", "正在测量视频…", "動画を測定中…"),
 "el vídeo ya llega a {}p: se deja como llega": ("the video already reaches {}p: left as it arrives", "la vidéo atteint déjà {}p : laissée telle quelle", "das Video erreicht bereits {}p: bleibt, wie es ankommt", "视频已达到 {}p：保持原样", "動画はすでに {}p に達しています：そのままにします"),
 "el vídeo ya va casi a la resolución de la pantalla: se deja como llega": ("the video is already near the screen's resolution: left as it arrives", "la vidéo est déjà proche de la résolution de l'écran : laissée telle quelle", "das Video hat schon fast die Bildschirmauflösung: bleibt, wie es ankommt", "视频已接近屏幕分辨率：保持原样", "動画はすでに画面の解像度に近いです：そのままにします"),
+"A la izquierda de la raya, el vídeo como llega; a la derecha, reescalado": ("Left of the line, the video as it arrives; right of it, upscaled", "À gauche du trait, la vidéo telle qu'elle arrive ; à droite, mise à l'échelle", "Links der Linie das Video, wie es ankommt; rechts hochskaliert", "分隔线左侧为原始视频，右侧为缩放后的画面", "線の左が届いたままの動画、右がアップスケール後"),
+"El vídeo a pantalla completa partido por una raya: a un lado como llega y al otro reescalado, con los ajustes a la izquierda.": ("The video full screen split by a line: as it arrives on one side and upscaled on the other, with the settings on the left.", "La vidéo en plein écran coupée par un trait : telle qu'elle arrive d'un côté et mise à l'échelle de l'autre, avec les réglages à gauche.", "Das Video im Vollbild, durch eine Linie geteilt: auf der einen Seite, wie es ankommt, auf der anderen hochskaliert, die Einstellungen links.", "全屏视频由一条线分开：一侧为原始画面，另一侧为缩放后的画面，设置在左侧。", "全画面の動画を線で分割します。片側は届いたまま、もう片側はアップスケール後で、設定は左側に表示されます。"),
+"Ahora: {}": ("Now: {}", "Maintenant : {}", "Jetzt: {}", "当前：{}", "現在：{}"),
+"como llega": ("as it arrives", "telle qu'elle arrive", "wie es ankommt", "原始画面", "届いたまま"),
+"reescalado": ("upscaled", "mise à l'échelle", "hochskaliert", "缩放后", "アップスケール後"),
+"vista previa: a la izquierda el vídeo como llega, a la derecha reescalado": ("preview: the video as it arrives on the left, upscaled on the right", "aperçu : à gauche la vidéo telle qu'elle arrive, à droite mise à l'échelle", "Vorschau: links das Video, wie es ankommt, rechts hochskaliert", "预览：左侧为原始视频，右侧为缩放后的画面", "プレビュー：左が届いたままの動画、右がアップスケール後"),
 }
 
 from traducciones_ru import RU

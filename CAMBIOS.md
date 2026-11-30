@@ -52,6 +52,32 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 
 ## El reescalado de los vídeos, por shader (v1.18)
 
+- **(después de instalarlo) «la pantalla da parpadeos mientras se ve un video, no parece hacer reescalado».** El registro
+  de Rodolfo con su primer vídeo de verdad (zen, 3D, 3840x2160): «medida 1: 8 recortes con detalle · 9.00:5 6.00:4 4.50:4
+  4.50:5 4.00:6 3.75:6 3.00:6 2.81:6 2.00:8», y el paso saltando de 240p a 1080p, a 720p y a 480p cada pocos segundos.
+  Lo suave de un vídeo (un fondo desenfocado, una cara) cabe en CUALQUIER rejilla, y la regla de «la más gruesa en la que
+  cabe la mayoría» se quedaba con una al azar: cada cambio de rejilla rehacía la imagen distinta, y eso era el parpadeo.
+  En las pruebas no salió porque el cuadro de prueba era de un juego, nítido en todas partes. Ahora:
+  - un recorte solo vota si DELATA la rejilla: cabe en ella y con la siguiente más gruesa le sobra al menos el doble y
+    más de 0,55 niveles (el escalón). MEDIDO con cuadros de vídeos de verdad (los de `sbs/c-*.png`, 3840x2160): en un
+    recorte suave sobra 0,35 · 0,32 · 0,28 · … · 0,18, sin escalón, y no vota; en uno con detalle de un 720p estirado,
+    2,15 · 0,17 · 1,56. Hacen falta dos votos y que coincidan siete de cada diez;
+  - «sin estirar» solo si los recortes nítidos no caben en ninguna; si no hay votos, no se dice nada y vale lo de antes;
+  - hacen falta dos medidas iguales para dar un paso (una sola ya no basta), y con el paso asentado se mide cada 5 s.
+  Con esos cuadros de verdad reducidos a 1080p, 720p y 480p y vueltos a estirar: 14 de 15 aciertan y el otro no dice
+  nada (un 1080p muy suave); en el visor, con el cuadro suave que antes saltaba, sale un solo paso y no cambia. De paso se
+  vio que esos vídeos «4K» de YouTube son 1080p o 720p estirados antes de subirse: su rejilla sale igual de clara.
+  SIN VER todavía en su monitor.
+- **Su vista previa** (Rodolfo: «tambien añade una vista preview como la de depth y efectos»): la casilla «Vista previa»
+  arriba de la pestaña Reescalado deja el panel en su columna y el vídeo a la vista, partido por una raya: a la izquierda
+  como llega y a la derecha reescalado (la vista de los efectos del visor, con la raya en medio de lo que deja ver la
+  columna). Y un renglón «Ahora: 1080p → 3840×2160 · FSR 1» con lo que está haciendo el visor (lo apunta en su estado).
+- **8K.** Rodolfo: «recuerda ofrecer hasta 8k aunque la pantalla no lo soporte, para mas claridad, salvo que no se pueda».
+  MEDIDO antes de hacerlo (un 1080p reescalado a 7680x4320 y reducido a la pantalla de 3840x2160, contra el cuadro 4K
+  de verdad): 33,41 dB y un detalle de 1,33 sin enfocar, 33,39 dB y 1,34 con la nitidez a la mitad; directo a 4K, 33,44 dB
+  y 1,37, y 33,36 dB y 1,44. No da más claridad: da un poco menos (al reducir se promedia lo que el enfoque había
+  marcado), con cuatro veces más píxeles que pasar. No se ofrece.
+
 - Rodolfo: «en videos se puede mostrar una seccion de upscaling en lugar de integraciones?», «recordar la resolucion
   final de preferencia y ajustar cualquier video a ella», «the user might actually want to render the video on a larger
   one, as if it was a game», «name it as shader method if that is the way it works», «que autodetecte dinamicamente la
