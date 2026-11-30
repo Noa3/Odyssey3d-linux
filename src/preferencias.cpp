@@ -1891,6 +1891,23 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     }
   }
 
+  /* (v1.27) el limite de FPS (Rodolfo: «si quiero un refresh rate limitado, que se autoajusten para que no se conflictuen
+     y no causen los tirones»). Uno solo, y lo aplica nuestra capa dentro del juego: gamescope y MAKO no hay que tocarlos */
+  {
+    static const int kLim[8] = {0, 30, 40, 50, 60, 75, 90, 120};
+    Hud::ItemPanel lf;
+    lf.tipo = Hud::ItemPanel::Opciones, lf.rotulo = idioma::tr("Límite de FPS"), lf.elegido = -1, lf.propio = propio("fps");
+    const int puesto = std::atoi(val("fps").c_str());
+    const std::string ay = idioma::tr("Limita los cuadros de verdad del juego, dentro del juego (con ODYSSEYVK=1). Gamescope y MAKO no chocan con él: MAKO genera los que falten hasta el refresco. Vale al volver a abrir el juego.");
+    for (int k = 0; k < 8; k++) {
+      if (kLim[k] == puesto) lf.elegido = k;
+      lf.opciones.push_back(k == 0 ? std::string(idioma::tr("Sin límite")) : std::to_string(kLim[k]));
+      lf.ayudas.push_back(ay);
+    }
+    if (lf.elegido < 0) lf.elegido = 8, lf.opciones.push_back(std::to_string(puesto)), lf.ayudas.push_back(ay);
+    pon(lf, "integ:fps");
+  }
+
   /* GAMESCOPE, plegado mientras no se use (lo mismo: «que ese se esconda») */
   sec.rotulo = "GAMESCOPE";
   sec.talCual = true, sec.plegable = true;
@@ -1952,6 +1969,9 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     pon(es, "integ:escala");
     interruptor("pantalla_completa", idioma::tr("Pantalla completa"), "-f");
     interruptor("cursor", idioma::tr("Atrapar el cursor"), "--force-grab-cursor");
+    /* (v1.27) la sincronia adaptativa de gamescope (Rodolfo: «si quiero adaptativo, o si tengo el monitor asi»). Apagada de
+       fabrica: aqui no se ha podido medir (el compositor de prueba no tiene pantalla) */
+    interruptor("vrr", idioma::tr("Sincronía adaptativa (VRR)"), idioma::tr("Gamescope sigue el ritmo del juego cuando la pantalla tiene la frecuencia variable activa · --adaptive-sync"));
     if (!val("gs_otros").empty() || g_edit.id == "integ:gs_otros")
       campo("gs_otros", idioma::tr("Otras opciones de gamescope"), "-r 60", idioma::tr("Las que traía su línea y no tienen fila aquí"));
   }
@@ -2324,6 +2344,10 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
     if (sub == 0) nuevo = "stretch";
     else if (sub == 1) nuevo = "fit";
     else return false;
+  } else if (que == "fps") {   /* (v1.27) */
+    static const int kLim[8] = {0, 30, 40, 50, 60, 75, 90, 120};
+    if (sub < 0 || sub > 7) return false;
+    nuevo = std::to_string(kLim[sub]);
   } else {
     return false;
   }

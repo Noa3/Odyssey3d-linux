@@ -329,7 +329,8 @@ const std::vector<std::string> &claves() {
   static const std::vector<std::string> k = {"odysseyvk", "mangohud",   "vkdaedalus", "neural_forge", "nf_offload", "juego_tarjeta", "vkbasalt", "mako",
                                              "otros",     "vkdaedalus_run", "comando", "gamescope",  "reescalado",
                                              "filtro",    "render",     "salida",     "escala",       "pantalla_completa",
-                                             "cursor",    "gs_otros",   "opciones",   "hdr_gamescope", "hdr_juego"};
+                                             "cursor",    "gs_otros",   "opciones",   "hdr_gamescope", "hdr_juego",
+                                             "fps",       "vrr"};   /* (v1.27) el limite de FPS y la sincronia adaptativa de gamescope */
   return k;
 }
 
@@ -342,14 +343,15 @@ const Ajustes &deFabrica() {
                             {"reescalado", "0"},      {"filtro", "fsr"},        {"render", "2048x1536"},
                             {"salida", "3840x2160"},  {"escala", "stretch"},    {"pantalla_completa", "1"},
                             {"cursor", "1"},          {"gs_otros", ""},         {"opciones", ""},
-                            {"hdr_gamescope", "0"},   {"hdr_juego", "0"}};   /* (v1.18) el HDR: ver linea() */
+                            {"hdr_gamescope", "0"},   {"hdr_juego", "0"},   /* (v1.18) el HDR: ver linea() */
+                            {"fps", "0"},             {"vrr", "0"}};
   return a;
 }
 
 bool esInterruptor(const std::string &c) {
   return c == "odysseyvk" || c == "mangohud" || c == "vkdaedalus" || c == "neural_forge" || c == "nf_offload" || c == "vkbasalt" || c == "mako" ||
          c == "vkdaedalus_run" || c == "gamescope" || c == "reescalado" || c == "pantalla_completa" || c == "cursor" ||
-         c == "hdr_gamescope" || c == "hdr_juego";
+         c == "hdr_gamescope" || c == "hdr_juego" || c == "vrr";
 }
 
 const std::vector<Resolucion> &resoluciones() {
@@ -497,6 +499,21 @@ void comoTodos(Estado &e, const std::string &appid) {
 }
 
 /* ---- la linea ---- */
+/* (v1.27) las opciones de gamescope escritas a mano, sin `--framerate-limit N` (ver linea()) */
+static std::string sinLimiteDeGamescope(const std::string &otros) {
+  std::istringstream is(otros);
+  std::string x, sale;
+  while (is >> x) {
+    if (x == "--framerate-limit") {
+      is >> x;
+      continue;
+    }
+    if (x.rfind("--framerate-limit=", 0) == 0) continue;
+    sale += (sale.empty() ? "" : " ") + x;
+  }
+  return sale;
+}
+
 std::string linea(const Ajustes &a, const std::string &nfExe, const std::string &nfGpu, bool makoEscala) {
   auto si = [&](const char *k) {
     const auto it = a.find(k);
@@ -549,7 +566,11 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
     if (hdrGs) partes.push_back("--hdr-enabled");
     if (si("pantalla_completa")) partes.push_back("-f");
     if (si("cursor")) partes.push_back("--force-grab-cursor");
-    if (!val("gs_otros").empty()) partes.push_back(val("gs_otros"));
+    /* (v1.27) la sincronia adaptativa: gamescope la sigue solo si el compositor de fuera la tiene en ese momento */
+    if (si("vrr") && val("gs_otros").find("--adaptive-sync") == std::string::npos) partes.push_back("--adaptive-sync");
+    /* (v1.27) `--framerate-limit` no sale nunca en la linea: MEDIDO el 29-nov, no limita al juego (va sin la capa WSI de
+       gamescope) y el limite que vale es el de la capa (ODYSSEYVK_FPS, abajo). El que estuviera escrito a mano se quita */
+    if (const std::string go = sinLimiteDeGamescope(val("gs_otros")); !go.empty()) partes.push_back(go);
     partes.push_back("--");
   }
   std::vector<std::string> vars;
@@ -583,6 +604,9 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
       if (!g.empty()) vars.push_back("NEURAL_FORGE_OFFLOAD_GPU=" + citar(g));
     }
   }
+  /* (v1.27) el limite de FPS del juego: lo aplica la capa de OdysseyVK dentro del juego, encima de MAKO y de gamescope
+     (limitarFps en capa/odysseyvk_capa.cpp), asi que solo sale con ODYSSEYVK=1 */
+  if (si("odysseyvk") && std::atoi(val("fps").c_str()) >= 10) vars.push_back("ODYSSEYVK_FPS=" + std::to_string(std::atoi(val("fps").c_str())));
   /* (v1.18) dentro de gamescope el juego va sin la capa WSI de gamescope. Primero fue solo con MAKO (Rodolfo: «se rompio
      stray», «prioriza que se mantenga corriendo gamescope a menos que no haya otra»). MEDIDO el 27 y el 28-nov con Stray
      (gamescope 3.17.0, MAKO 5.0.0): con las dos, al abrir MAKO su generador gamescope dice «timeline: SyncobjFdToHandle
@@ -710,6 +734,11 @@ bool leerLinea(const std::string &lin, Leida &l) {
       if (x == "-f" || x == "--fullscreen") a["pantalla_completa"] = "1";
       else if (x == "--force-grab-cursor") a["cursor"] = "1";
       else if (x == "--hdr-enabled") gsHdr = true;   /* (v1.18) */
+      else if (x == "--adaptive-sync") a["vrr"] = "1";   /* (v1.27) */
+      else if (x == "--framerate-limit" && i + 1 < c && t[i + 1].texto != "--") {   /* (v1.27) pasa a ser el limite de la capa */
+        if (std::atoi(t[i + 1].texto.c_str()) >= 10) a["fps"] = std::to_string(std::atoi(t[i + 1].texto.c_str()));
+        i++;
+      }
       else if (x == "-U") filtro = "fsr";   /* los de antes del -F */
       else if (x == "-Y") filtro = "nis";
       else otros.push_back(crudoDe(t[i]));
@@ -760,6 +789,10 @@ bool leerLinea(const std::string &lin, Leida &l) {
     }
     if (!nuestra && nombre == "NEURAL_FORGE_OFFLOAD_GPU" && gpu.empty() && !valor.empty()) {   /* (v1.18) */
       gpu = valor;
+      nuestra = true;
+    }
+    if (!nuestra && nombre == "ODYSSEYVK_FPS" && std::atoi(valor.c_str()) >= 10) {   /* (v1.27) */
+      a["fps"] = std::to_string(std::atoi(valor.c_str()));
       nuestra = true;
     }
     if (!nuestra && nombre == "ODYSSEYVK_CONTAR_MAKO" && valor == "1" && !contar) {   /* (v1.18) */

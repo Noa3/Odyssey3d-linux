@@ -63,6 +63,25 @@ hacerlo mas simple, y dime donde se debe activar o configurar, y si se puede hac
   le llegan. Sin la generación, «Juego» y sus FPS, como pidió. Ya no hace falta tener elegido el tiempo por cuadro.
   Probado con vkcube y la capa de esta compilación sin el contador (50 reales contados con el juego a 50) y con el
   volcado del cuadrito en ShaderHub con y sin generación.
+- **Un solo límite de FPS, que no choca con gamescope ni con MAKO** (Integraciones → «Límite de FPS», de todos los
+  juegos o de uno). Rodolfo: «que las configuraciones de Gamescope y Mako que se contrapongan se ajusten automáticamente
+  en base a lo que yo quiera. Por ejemplo, si quiero un refresh rate limitado, que se autoajusten para que no se
+  conflictúen y no causen los tirones que estaban causando. Y si quiero adaptativo, o si tengo el monitor así, también».
+  MEDIDO con vkcube dentro de gamescope a 75 Hz: `gamescope --framerate-limit 50` no limita al juego (75 cuadros con
+  FIFO y 21 500 sin ella, porque el juego va sin la capa WSI de gamescope) ni cambia nada con MAKO (37 + 37 con x2 fijo,
+  igual que sin él), y un límite puesto por debajo de MAKO se reparte entre el multiplicador (60 de límite y x4: 15 de
+  verdad + 45). El único sitio donde un límite no choca es encima de los dos: lo aplica nuestra capa dentro del juego
+  (`ODYSSEYVK_FPS`, a los cuadros de verdad, como media exacta) y MAKO, en adaptativo, genera los que falten hasta el
+  refresco. La línea de Steam ya no lleva nunca `--framerate-limit`: el que estuviera escrito a mano pasa a ser este
+  límite. `odysseyvk juego` lo pone al lanzar, así que vale desde el siguiente arranque del juego sin cerrar Steam.
+  MEDIDO con la capa de esta compilación (reales + generados): límite 50 sin MAKO, 50 + 0 con FIFO y sin ella; límite 50
+  y MAKO adaptativo a 75 Hz, 50 + 25; límite 30 y adaptativo x4 a 165 Hz, 30 + 90; límite 60 y un perfil fijo x2 a
+  165 Hz, 60 + 60; sin límite, 75 + 0. La línea se comprobó con `odysseyvk integraciones ver` en una casa de prueba
+  (el `--framerate-limit 50` escrito a mano sale como `ODYSSEYVK_FPS=50`) y la fila, en el panel de prueba.
+- **La sincronía adaptativa de gamescope, con su interruptor** (sección Gamescope: `--adaptive-sync`), apagada de
+  fábrica. Sin medir: el compositor de prueba no tiene pantalla, y de las suyas DP-7 no tiene frecuencia variable y en
+  DP-4 el 3D la apaga durante la sesión. Con ella o sin ella la generación adaptativa apunta al refresco que le dice
+  gamescope, y el límite va por encima: no hay nada más que ajustar entre los dos.
 - **Los cantos dobles del 3D: las vistas intermedias, medidas y descartadas.** Rodolfo: «algun arreglo como mas angulos
   de vista?», «creo que tambien ver eso puede beneficiar el 3d normal», «recuerda ver si puede beneficiar al sbs mode».
   Se escribió (en el paso de un ojo al otro, la vista de una cámara intermedia en vez de la mezcla) y se midió lo que

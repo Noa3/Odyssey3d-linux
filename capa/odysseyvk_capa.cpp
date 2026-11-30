@@ -2104,7 +2104,42 @@ VkResult presentarCapturando(Dispositivo *d, VkQueue q, const VkPresentInfoKHR *
   limpiar();
   return r;
 }
+/* (v1.27) EL LIMITE DE FPS DEL JUEGO: ODYSSEYVK_FPS=<n> (Integraciones → «Límite de FPS»; lo pone la linea de Steam y
+   `odysseyvk juego` al lanzar). Rodolfo: «si quiero un refresh rate limitado, que se autoajusten para que no se
+   conflictuen y no causen los tirones». Va AQUI, encima de MAKO y de gamescope, porque es el unico sitio donde no choca
+   con ninguno. MEDIDO el 29-nov con vkcube dentro de gamescope a 75 Hz: `gamescope --framerate-limit 50` no limita al
+   juego (75 cuadros con FIFO, 21 500 sin ella: va sin la capa WSI de gamescope), y lo que limita la salida por debajo de
+   MAKO reparte el limite entre el multiplicador (60 de limite y x4: 15 de verdad). Aqui se limitan los cuadros DE VERDAD
+   y MAKO, en adaptativo, genera los que falten hasta el refresco.
+   Cada cuadro adelanta su turno 1/n (una media exacta, sin acumular retraso: si el juego va mas lento, el turno se
+   vuelve a poner en hora) y se duerme hasta el, fuera de los cerrojos de la capa */
+void limitarFps() {
+  static const double paso = [] {
+    const char *e = std::getenv("ODYSSEYVK_FPS");
+    const int n = e ? std::atoi(e) : 0;
+    if (n >= 10 && n <= 1000) anota("[limite] el juego va limitado a %d cuadros por segundo (ODYSSEYVK_FPS)", n);
+    return n >= 10 && n <= 1000 ? 1.0 / (double)n : 0.0;
+  }();
+  if (paso <= 0.0) return;
+  static std::mutex mx;
+  static double siguiente = 0.0;
+  double hasta;
+  {
+    std::lock_guard<std::mutex> g(mx);
+    const double t = ahora();
+    if (siguiente <= 0.0 || t - siguiente > 2.0 * paso) siguiente = t;
+    hasta = siguiente, siguiente += paso;
+  }
+  const double falta = hasta - ahora();
+  if (falta > 0.0) {
+    timespec ts;
+    ts.tv_sec = (time_t)falta, ts.tv_nsec = (long)((falta - (double)(time_t)falta) * 1e9);
+    nanosleep(&ts, nullptr);
+  }
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
+  limitarFps();
   Dispositivo *d;
   bool capturar;
   std::vector<Dispositivo::Aplazado> soltar;

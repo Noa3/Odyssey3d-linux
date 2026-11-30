@@ -2320,6 +2320,18 @@ static void arreglarEntornoDelJuego(const std::string &appid) {
       ::setenv("DISABLE_GAMESCOPE_WSI", "1", 1);
     }
   }
+  /* (v1.27) el limite de FPS de este juego (Integraciones), para la capa: el que diga ahora, no el de la linea */
+  if (!appid.empty()) {
+    const integ::Ajustes a = integ::efectivo(e, appid);
+    const auto f = a.find("fps");
+    const int n = f == a.end() ? 0 : std::atoi(f->second.c_str());
+    if (n >= 10) {
+      std::fprintf(stderr, "[odysseyvk] el juego %s va limitado a %d cuadros por segundo\n", appid.c_str(), n);
+      ::setenv("ODYSSEYVK_FPS", std::to_string(n).c_str(), 1);
+    } else {
+      ::unsetenv("ODYSSEYVK_FPS");
+    }
+  }
   /* MAKO, como lo decide integ::paraLinea: sin gamescope, puesto; con gamescope, solo con la generacion de cuadros de este
      juego encendida. Y dentro de gamescope, sin su reescalado (el perfil que lo tuviera puesto se queda sin el) */
   if (!mako::instalado() || appid.empty()) return;
