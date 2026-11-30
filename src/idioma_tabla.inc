@@ -939,3 +939,6 @@
 {"reescalado", {"upscaled", "mise à l'échelle", "hochskaliert", "缩放后", "アップスケール後", "после масштабирования"}},
 {"vista previa: a la izquierda el vídeo como llega, a la derecha reescalado", {"preview: the video as it arrives on the left, upscaled on the right", "aperçu : à gauche la vidéo telle qu'elle arrive, à droite mise à l'échelle", "Vorschau: links das Video, wie es ankommt, rechts hochskaliert", "预览：左侧为原始视频，右侧为缩放后的画面", "プレビュー：左が届いたままの動画、右がアップスケール後", "предпросмотр: слева видео как есть, справа после масштабирования"}},
 {"Con un juego o un vídeo", {"With a game or a video", "Avec un jeu ou une vidéo", "Mit einem Spiel oder Video", "需有游戏或视频", "ゲームか動画の上で", "С игрой или видео"}},
+{"imagen", {"image", "image", "Bild", "画面", "画像", "изображение"}},
+{"sin efectos", {"without effects", "sans effets", "ohne Effekte", "无效果", "エフェクトなし", "без эффектов"}},
+{"con efectos", {"with effects", "avec effets", "mit Effekten", "有效果", "エフェクトあり", "с эффектами"}},

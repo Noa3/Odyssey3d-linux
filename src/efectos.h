@@ -144,10 +144,12 @@ std::string rutaTextura(const std::string &nombre);
    alto) y la x de la raya, en fracciones de la pantalla; cada segundo y al cambiar. El visor, debajo, pinta ahi el juego,
    a la izquierda de la raya sin efectos y a la derecha con ellos (VkWeave::ponerVista); con la raya en 0, como la pide el
    panel, el juego entero con sus efectos (si el interruptor general esta puesto). Sin el archivo no se pinta nada ---- */
-void pedirVista(float x, float y, float w, float h, float corte);
+/* (v1.23) `soloIzquierda`: a la izquierda de la raya la fuente y a la derecha lo que el visor ya pinta (su vista de
+   profundidad), sin copiarle nada encima */
+void pedirVista(float x, float y, float w, float h, float corte, bool soloIzquierda = false);
 void soltarVista();   /* al quitar la casilla, salir de la pestana o cerrar el panel */
 /* lo pedido hace menos de 2,5 s (sin el quinto numero en el archivo: la raya en medio; 0 = sin raya); falso si no hay */
-bool vistaPedida(float *x, float *y, float *w, float *h, float *corte);
+bool vistaPedida(float *x, float *y, float *w, float *h, float *corte, bool *soloIzquierda = nullptr);
 
 /* ---- (v1.18) fuentes publicas de efectos: los repositorios de ReShade mas conocidos, con su boton de bajar ----
    Rodolfo: «add some public shader sources to the list with their download button» y «gray out already downloaded one

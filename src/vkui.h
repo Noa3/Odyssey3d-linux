@@ -197,6 +197,11 @@ public:
        y efectos»): el panel en su columna (con `vistaEfectos`) y la pantalla partida por una raya, a la izquierda el video
        como llega y a la derecha reescalado */
     bool vistaReescalado = false;
+    /* (v1.23) la raya de las vistas previas se arrastra (Rodolfo: «si dejas linea divisoria dejame arrastrarla para
+       acomodarla a mi gusto», «hazlo con todas las vistas previas»): por donde va, de 0 a 1 de lo que deja ver la columna,
+       para la de efectos (0), la de profundidad (1) y la del reescalado (2); y si se esta arrastrando ahora */
+    float vistaRaya[3] = {0.5f, 0.5f, 0.5f};
+    bool arrastrandoRaya = false;
     /* (v1.18) el interruptor general de los efectos que se ven: apagado, la vista previa lo dice */
     bool efectosPuestos = true;
     /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): el cuadro de abajo a la izquierda con sus cuentas y el
@@ -438,6 +443,7 @@ public:
     HitPanelIdiomaOpcion, /* un idioma de la lista: `sub` = cual (idioma::Lengua) */
     HitPanelFijar,        /* el pin junto al nombre: fijar el panel encima (rama experimental) */
     HitPanelPinPestana,   /* (v1.18) el pin de una pestana: `sub` = cual. Esa se abre de entrada */
+    HitPanelRaya,         /* (v1.23) la raya de una vista previa: se arrastra */
     HitPanelError,        /* (v1.18) el boton de abajo a la izquierda del marco: informar de un error (informe.h) */
     HitPanelPantalla,     /* (v1.18) una pantalla de la barra de arriba: `sub` = cual (State::pantallas) */
     HitPanelPuerto3D,     /* (v1.18) «Portar el 3D de este monitor», junto al de informar de un error */
@@ -520,6 +526,11 @@ public:
   /* lo mismo para el panel de ajustes, y `flotanteBounds` da el que este puesto de los dos (el panel
      manda): es la caja que la capa de Wayland recorta */
   bool panelBounds(float *x, float *y, float *w, float *h) const;
+  /* (v1.23) la zona de la raya de la vista previa (en pixeles de verdad), para la region de entrada; la clase de vista que
+     hay puesta (0 efectos, 1 profundidad, 2 reescalado; -1 ninguna); y llevar la raya a donde esta el raton */
+  bool rayaBounds(float *x, float *y, float *w, float *h) const;
+  int vistaClase() const { return !(st_.vistaEfectos && st_.vistaEnVivo) ? -1 : st_.vistaReescalado ? 2 : st_.vistaProfundidad ? 1 : 0; }
+  void arrastraRaya(float mxa);
   bool flotanteBounds(float *x, float *y, float *w, float *h) const {
     return st_.panel ? panelBounds(x, y, w, h) : askBounds(x, y, w, h);
   }
@@ -788,6 +799,8 @@ private:
   float despTope_[2] = {0.0f, 0.0f};
   Rect vistaRect_{0.0f, 0.0f, 0.0f, 0.0f};   /* (v1.18) la de la vista previa de los efectos, y su raya */
   float corteVista_ = 0.0f;
+  Rect rayaZona_{0.0f, 0.0f, 0.0f, 0.0f};      /* (v1.23) donde se agarra la raya, y entre que dos x se mueve */
+  float rayaIzq_ = 0.0f, rayaDer_ = 0.0f;
   float lienzoW_ = 0.0f, lienzoH_ = 0.0f;
   Rect despCerrar_{-10.0f, -10.0f, 0.0f, 0.0f};   /* su aspa (el sub 51: lo cierra) */
   int autoGrupo_ = -1, autoDir_ = 0;

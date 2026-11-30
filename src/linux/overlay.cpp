@@ -719,6 +719,7 @@ struct Overlay::Impl {
      del escritorio al 150% el escritorio mide 1440 de alto: la tarjeta se mide ahi, si no sale
      un 50% mas grande que cualquier ventana normal. */
   int regionCuadrada[4] = {-1, -1, -1, -1};  /* la ultima caja de entrada mandada a la capa */
+  int regionRaya[4] = {0, 0, 0, 0};          /* (v1.23) y la franja de la raya de la vista previa */
   /* (v1.18) el desenfoque de lo de detras: `desenfoqueQuerido` (el ajuste `desenfoque` de serve.conf) y si la ultima
      region mandada lo llevaba */
   bool desenfoqueQuerido = true;
@@ -746,14 +747,31 @@ struct Overlay::Impl {
     static const bool sinDesenfoque = entornoOdyssey("ODYSSEYVK_SIN_DESENFOQUE") != nullptr;
     /* (v1.18) solo detras del panel a pantalla completa, que es donde se ve (Hud::fondoVelado) */
     const bool desenfoca = desenfoqueQuerido && !sinDesenfoque && tarjetaPuesta && hud.fondoVelado() && caja[2] > 0 && caja[3] > 0;
+    /* (v1.23) y la raya de la vista previa, que va fuera de la tarjeta (en la columna): una franja para poder cogerla */
+    int raya[4] = {0, 0, 0, 0};
+    if (tarjetaPuesta && hud.rayaBounds(&ax, &ay, &aw, &ah)) {
+      raya[0] = (int)std::floor((ax - (float)ox) / e), raya[1] = (int)std::floor((ay - (float)oy) / e);
+      raya[2] = (int)std::ceil(aw / e), raya[3] = (int)std::ceil(ah / e);
+    }
     if (caja[0] == regionCuadrada[0] && caja[1] == regionCuadrada[1] && caja[2] == regionCuadrada[2] &&
-        caja[3] == regionCuadrada[3] && (int)desenfoca == desenfoqueMandado)
+        caja[3] == regionCuadrada[3] && (int)desenfoca == desenfoqueMandado && raya[0] == regionRaya[0] && raya[2] == regionRaya[2] &&
+        raya[3] == regionRaya[3])
       return;  /* la misma caja que el cuadro anterior: no hay nada que mandar */
+    regionRaya[0] = raya[0], regionRaya[1] = raya[1], regionRaya[2] = raya[2], regionRaya[3] = raya[3];
     desenfoqueMandado = (int)desenfoca;
     struct wl_region *r = wl_compositor_create_region(comp);
     if (!r) return;
     if (caja[2] > 0 && caja[3] > 0) wl_region_add(r, caja[0], caja[1], caja[2], caja[3]);
     wl_surface_set_input_region(surf, r);  /* caja vacia = aqui no se pica nada: pasa todo */
+    if (raya[2] > 0 && raya[3] > 0) {   /* (la region del desenfoque, abajo, es solo la tarjeta: se manda otra para la entrada) */
+      struct wl_region *r2 = wl_compositor_create_region(comp);
+      if (r2) {
+        if (caja[2] > 0 && caja[3] > 0) wl_region_add(r2, caja[0], caja[1], caja[2], caja[3]);
+        wl_region_add(r2, raya[0], raya[1], raya[2], raya[3]);
+        wl_surface_set_input_region(surf, r2);
+        wl_region_destroy(r2);
+      }
+    }
 #ifdef HAVE_EXT_FONDO
     /* (v1.18) y la misma caja, desenfocada por detras, por el protocolo comun (ext-background-effect-v1: el del KWin de
        Plasma 6.8, que ya no trae el suyo). Va con el siguiente commit. Sin velo, se quita */
@@ -1455,6 +1473,12 @@ struct Overlay::Impl {
       sucio = true;
       return;
     }
+    /* (v1.23) arrastrando la raya de la vista previa: va con el raton */
+    if (hud.state().arrastrandoRaya) {
+      hud.arrastraRaya((float)ratonX);
+      sucio = true;
+      return;
+    }
     const int arrastrando = hud.state().arrastrando;
     if (arrastrando >= 0) {
       const float f = hud.fracDeslizador(arrastrando, (float)ratonX);
@@ -1479,6 +1503,11 @@ struct Overlay::Impl {
     if (!apretado) {
       if (moviendo || redimensionando) guardaVentana();
       moviendo = redimensionando = false;
+      if (hud.state().arrastrandoRaya) {   /* (v1.23) se suelta la raya: el panel la apunta */
+        hud.state().arrastrandoRaya = false;
+        golpes.push_back({(int)Hud::HitPanelRaya, -1, 0, 0.0f, true});
+        sucio = true;
+      }
       /* (v1.18) se suelta un efecto que se arrastraba: su fila y el puesto donde cae (el sub 200 + el puesto) */
       if (int &mf = hud.state().moviendoFila; mf >= 0) {
         const int k = hud.destinoFila();
@@ -1497,6 +1526,12 @@ struct Overlay::Impl {
     int item = -1, sub = 0;
     float fr = 0.0f;
     const Hud::Hit h = hud.hitDetalle((float)ratonX, (float)ratonY, &item, &sub, &fr);
+    if (h == Hud::HitPanelRaya) {   /* (v1.23) se coge la raya de la vista previa */
+      hud.state().arrastrandoRaya = true;
+      hud.arrastraRaya((float)ratonX);
+      sucio = true;
+      return;
+    }
     if (h == Hud::HitPanelItem && sub == 0 && item >= 0 && (size_t)item < hud.state().items.size() &&
         hud.state().items[(size_t)item].tipo == Hud::ItemPanel::Deslizador) {   /* (v1.16) sub 1: su flechita */
       arrastrando = item;

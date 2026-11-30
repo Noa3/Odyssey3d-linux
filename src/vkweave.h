@@ -70,8 +70,11 @@ public:
      ellos (con `corte` 0, sin raya: el juego entero con sus efectos, como lo pide el panel desde «just show it full now»):
      copias en la tarjeta, sin pasar por la CPU. Todo en fracciones de la pantalla; ancho 0 = ninguna. Si tapa la
      pantalla entera, la trama de ese cuadro no se pinta */
-  void ponerVista(float x, float y, float w, float h, float corte) {
+  /* (v1.23) `soloIzquierda`: a la izquierda de la raya, la fuente; a la derecha no se copia nada (queda lo que pinto la
+     trama: la vista de profundidad), y la trama se pinta aunque el hueco tape la pantalla */
+  void ponerVista(float x, float y, float w, float h, float corte, bool soloIzquierda = false) {
     vista_[0] = x, vista_[1] = y, vista_[2] = w, vista_[3] = h, vista_[4] = corte;
+    vistaSoloIzq_ = soloIzquierda && corte > 0.0f;
   }
   /* la fuente real mas nueva (la que llego y aun no paso por frame(), o la ultima que paso) */
   const VkImg *fuenteReal() const;
@@ -306,6 +309,7 @@ private:
   bool efectosEnPantalla_ = true;                  /* (v1.18) */
   /* (v1.18) la vista de los efectos: el hueco del panel, si el intercambio deja copiar en sus imagenes, y el blanco de la raya */
   float vista_[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  bool vistaSoloIzq_ = false;
   haz::Ajustes haz_;                               /* (v1.18) ShaderBeam */
   float hazN_ = 1.0f;                              /* refrescos del panel por refresco del CRT, con el desliz del LCD */
   double hazHzPanel_ = 0.0;

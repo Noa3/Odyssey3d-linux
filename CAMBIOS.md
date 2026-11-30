@@ -29,6 +29,25 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## El reescalado ve el 144p, y la raya de las vistas previas se arrastra (v1.23)
+
+- **144p.** Rodolfo: «el video actual esta a 144p y me leia 720». Su registro: «votan 3 · 3.00:3» y «720p → 3840×2160».
+  Un 144p en 4K va a 15 píxeles por punto, y la lista de pasos posibles empezaba en 240p y paraba en 12: la más gruesa
+  en la que cabía era la de 720p, que está contenida en la suya (15 = 5 × 3), y con ella no se ganaba nada. Ahora están
+  el 256x144 y el 192x144, el tope es 20,5 píxeles por punto, y la más gruesa de la lista puede votar (se compara con
+  una al doble de paso; antes un recorte así no votaba nunca). MEDIDO (`tools/prueba_reescala.cpp`): 144p (16:9 y 4:3)
+  y 240p en 4K y 144p en el monitor de 2048, con el cuadro de juego y con uno de vídeo de verdad, los ocho aciertan; los
+  de antes siguen igual (12 de 12 y 14 de 15).
+- **La raya de las vistas previas se arrastra.** Rodolfo: «si dejas linea divisoria dejame arrastrarla para acomodarla a
+  mi gusto», «y si haces eso hazlo con todas las vistas previas». Las tres (la de los efectos, la de profundidad de
+  ShaderHub y la del reescalado) llevan ahora su raya, con un agarre a media altura: se coge y se lleva a donde se
+  quiera, y se recuerda por vista (`~/.config/odysseyvk/panel-raya`). A la izquierda lo que llega y a la derecha lo que
+  hace la vista, con su letrero a cada lado. La de los efectos, que iba sin raya, vuelve a tenerla (se puede llevar a un
+  lado). La de profundidad es nueva: el panel pide la vista con «solo la izquierda» y el visor copia la imagen a ese
+  lado y deja al otro el mapa que pinta la trama. La franja de la raya entra en la región de entrada de la capa, que
+  antes era solo la columna. PROBADO en el KWin aparte con la del reescalado: se coge, se arrastra y queda apuntada
+  (0,699). SIN PROBAR en el visor la de profundidad con su raya.
+
 ## Versión 1.22: el botón de actualizar del panel, que no actualizaba (v1.22)
 
 - Rodolfo: «presionar el boton a 1.21 no me actualiza en la interfaz». Su registro: «Started [systemd-run]

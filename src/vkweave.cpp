@@ -1114,6 +1114,14 @@ void VkWeave::pintarVista(VkCommandBuffer cb, VkImage destino, VkExtent2D lienzo
     bl.dstOffsets[0] = {dx0, dy0, 0}, bl.dstOffsets[1] = {dx1, dy1, 1};
     vkCmdBlitImage(cb, desde, VK_IMAGE_LAYOUT_GENERAL, destino, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, filtro);
   };
+  if (vistaSoloIzq_) {
+    /* (v1.23) la vista de profundidad con su raya: a la izquierda la fuente, a la derecha lo que ya pinto la trama */
+    copia(fuente.img, 0, 0, mf, fuente.h, ix, iy, md, iy + ih, VK_FILTER_LINEAR);
+    if (blanco_.valid()) copia(blanco_.img, 0, 0, 1, 1, md - 1, iy, md + 1, iy + ih, VK_FILTER_NEAREST);
+    barrier(cb, destino, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+    return;
+  }
   if (iw != rw || ih != rh) copia(black_.img, 0, 0, 1, 1, rx, ry, rx + rw, ry + rh, VK_FILTER_NEAREST);
   if (vista_[4] <= 0.0f) {
     /* sin raya (la del panel desde que la vista es a pantalla completa): el juego entero, con sus efectos si los hay */
@@ -1340,7 +1348,7 @@ bool VkWeave::frame(std::string *err) {
   /* (v1.18) tambien con un cuadro generado del video delante (antes no: con la generacion de cuadros la vista solo salia
      en el cuadro real, uno de cada cuatro) */
   const bool conVista = swapCopiable_ && vista_[2] > 0.0f && vista_[3] > 0.0f && (genConImg || (!fuenteGenerada_ && fuenteImg && fuenteImg->valid()));
-  const bool vistaTapa = conVista && vista_[0] <= 0.001f && vista_[1] <= 0.001f && vista_[0] + vista_[2] >= 0.999f && vista_[1] + vista_[3] >= 0.999f;
+  const bool vistaTapa = conVista && !vistaSoloIzq_ && vista_[0] <= 0.001f && vista_[1] <= 0.001f && vista_[0] + vista_[2] >= 0.999f && vista_[1] + vista_[3] >= 0.999f;
 
   /* pasada 1: la trama, un triángulo a pantalla completa */
   vkCmdBeginRendering(cb, &ri);

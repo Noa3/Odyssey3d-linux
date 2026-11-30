@@ -3879,8 +3879,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         tVista = glfwGetTime();
         float vx = 0, vy = 0, vw = 0, vh = 0, vc = 0;
         static const bool forzado = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO") != nullptr;
-        const bool hayVista = (ui.esJuego == 1 || ui.esJuego == 0 || forzado) && efectos::vistaPedida(&vx, &vy, &vw, &vh, &vc);   /* (v1.18) y sobre un video */
-        if (hayVista) wv.ponerVista(vx, vy, vw, vh, vc);
+        bool vSoloIzq = false;   /* (v1.23) la de profundidad: a la derecha de la raya, lo que pinta la trama */
+        const bool hayVista = (ui.esJuego == 1 || ui.esJuego == 0 || forzado) && efectos::vistaPedida(&vx, &vy, &vw, &vh, &vc, &vSoloIzq);   /* (v1.18) y sobre un video */
+        if (hayVista) wv.ponerVista(vx, vy, vw, vh, vc, vSoloIzq);
         else wv.ponerVista(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         /* (v1.18) dicho al ponerse y al quitarse: se ve en el registro si la vista del panel le llego al visor */
         static bool vistaDicha = false;

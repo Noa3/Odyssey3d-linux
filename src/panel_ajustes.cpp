@@ -174,6 +174,13 @@ int cmdAjustes(int argc, char **argv) {
   prefs::fuentesSolas(true);   /* (v1.18) la pestana de efectos mira las fuentes publicas sola cada 12 h */
   /* (v1.18) en el escritorio, la pestana del pin (de fabrica, Juegos); con una sesion abierta, como siempre: la del 3D */
   st.pestanaInicio = pestanaInicio();
+  /* (v1.23) por donde se dejo la raya de cada vista previa */
+  {
+    std::string t;
+    float r[3] = {0.5f, 0.5f, 0.5f};
+    if (readSmallFile(rutaAjusteOdyssey("panel-raya"), t) && std::sscanf(t.c_str(), "%f %f %f", &r[0], &r[1], &r[2]) == 3)
+      for (int k = 0; k < 3; k++) st.vistaRaya[k] = std::max(0.04f, std::min(0.96f, r[k]));
+  }
   st.pestana = enJuegos ? 1 : (haySesion ? 0 : st.pestanaInicio);
   st.version = std::string("OdysseyVK ") + ODYSSEYVK_VERSION;
   st.desdePastilla = desdePastilla || entornoOdyssey("ODYSSEYVK_DESDE_PASTILLA");   /* (v1.16) la flecha de volver */
@@ -670,6 +677,13 @@ int cmdAjustes(int argc, char **argv) {
         std::printf("[ajustes] informe de un error: abierto\n");
         std::fflush(stdout);
         repintar = true;
+      } else if (g.tipo == (int)Hud::HitPanelRaya) {
+        /* (v1.23) se solto la raya de una vista previa: se recuerda donde quedo */
+        if (FILE *fr = std::fopen(rutaConfigOdyssey("panel-raya").c_str(), "we")) {
+          std::fprintf(fr, "%.3f %.3f %.3f\n", st.vistaRaya[0], st.vistaRaya[1], st.vistaRaya[2]);
+          std::fclose(fr);
+        }
+        repintar = true;
       } else if (g.tipo == (int)Hud::HitPanelPinPestana) {
         /* (v1.18) el pin de una pestana: esa es la que se abre de entrada */
         if (g.sub >= 0 && (size_t)g.sub < st.pestanas.size()) {
@@ -957,12 +971,14 @@ int cmdAjustes(int argc, char **argv) {
       static double cuando = -10.0;
       float x = 0, y = 0, w = 0, h = 0, c = 0;
       /* (v1.18) con la de profundidad, la pantalla es del mapa; y la del reescalado, en su pestana */
-      const bool hay = (st.pestana == 5 || (st.pestana == 2 && st.vistaReescalado)) && st.vistaEfectos && !st.vistaProfundidad &&
-                       ov.hud().vistaPantalla(&x, &y, &w, &h, &c);
+      /* (v1.23) y la de profundidad tambien, con su raya: a la izquierda la imagen (la copia el visor) y a la derecha el
+         mapa, que es lo que pinta la trama */
+      const bool hay = (st.pestana == 5 || (st.pestana == 2 && st.vistaReescalado)) && st.vistaEfectos && ov.hud().vistaPantalla(&x, &y, &w, &h, &c);
+      const bool soloIzq = hay && st.vistaProfundidad;
       char b[128] = "";
-      if (hay) std::snprintf(b, sizeof b, "%.4f %.4f %.4f %.4f %.4f", x, y, w, h, c);
+      if (hay) std::snprintf(b, sizeof b, "%.4f %.4f %.4f %.4f %.4f %d", x, y, w, h, c, soloIzq ? 1 : 0);
       if (b != publicado || (hay && reloj() - cuando >= 1.0)) {
-        if (hay) efectos::pedirVista(x, y, w, h, c);
+        if (hay) efectos::pedirVista(x, y, w, h, c, soloIzq);
         else if (!publicado.empty()) efectos::soltarVista();
         publicado = b, cuando = reloj();
       }

@@ -71,22 +71,26 @@ struct Medidas {
   int w, h;
 };
 inline const std::vector<Medidas> &medidasCorrientes() {
-  static const std::vector<Medidas> v = {{426, 240},  {640, 360},  {854, 480},  {960, 540},   {1024, 576}, {1280, 720}, {1920, 1080}, {2560, 1440},
-                                         {320, 240},  {480, 360},  {640, 480},  {768, 576},   {960, 720},  {1024, 768}, {1440, 1080}};
+  /* (v1.23) y el 144p (Rodolfo: «el video actual esta a 144p y me leia 720»): a 15 pixeles por texel en 4K no estaba
+     entre los posibles (se empezaba en 240p y se paraba en 12), y la mas gruesa en la que cabia era la de 720p, que
+     esta contenida en la suya (15 = 5 x 3): su registro, «votan 3 · 3.00:3» */
+  static const std::vector<Medidas> v = {{256, 144},  {426, 240},  {640, 360},  {854, 480},  {960, 540},   {1024, 576}, {1280, 720}, {1920, 1080}, {2560, 1440},
+                                         {192, 144},  {320, 240},  {480, 360},  {640, 480},  {768, 576},   {960, 720},  {1024, 768}, {1440, 1080}};
   return v;
 }
 /* el paso con que un reproductor ensena un video de esas medidas en una pantalla de w x h: lo ajusta entero, sin
    deformarlo (el mismo paso a lo ancho y a lo alto: un 854x480 en 3840x2160 va a 4,4965 y no a 4,5) */
 inline double pasoDe(int w, int h, const Medidas &m) { return std::min((double)w / m.w, (double)h / m.h); }
-/* los pasos posibles en una pantalla de `w` x `h`: los de las medidas corrientes, de 2 a 12 pixeles por texel, del mas
-   grueso al mas fino y sin repetir */
+/* los pasos posibles en una pantalla de `w` x `h`: los de las medidas corrientes, de 2 a kPasoMaximo pixeles por texel,
+   del mas grueso al mas fino y sin repetir */
+constexpr double kPasoMaximo = 20.5;   /* un 144p de 4:3 en 4K va a 20; mas grueso que eso no cabe en un recorte de 64 */
 inline std::vector<double> pasosPosibles(int w, int h) {
   std::vector<double> v;
   for (const Medidas &m : medidasCorrientes()) v.push_back(pasoDe(w, h, m));
   std::sort(v.begin(), v.end(), [](double a, double b) { return a > b; });
   std::vector<double> r;
   for (double s : v)
-    if (s >= kPasoMinimo && s <= 12.0 && (r.empty() || r.back() / s > 1.0004)) r.push_back(s);
+    if (s >= kPasoMinimo && s <= kPasoMaximo && (r.empty() || r.back() / s > 1.0004)) r.push_back(s);
   return r;
 }
 /* el paso de un video de alto `alto` (elegido a mano): el de 16:9 de ese alto */
@@ -252,8 +256,9 @@ inline double medir(const uint8_t *rgba, const int *x0, const int *y0, int w, in
     /* el escalon: la de antes (la mas gruesa que no sea casi la misma) no cabe ni de lejos */
     size_t a = c;
     while (a > 0 && pasos[a - 1] / pasos[c] < 1.005) a--;
-    if (a == 0) continue;   /* cabe en la mas gruesa de todas: liso, no dice nada */
-    const double antes = r[a - 1];
+    /* (v1.23) si es la mas gruesa de todas, se compara con una al doble de paso (que no es de ningun video): antes un
+       recorte asi no votaba, y la mas gruesa de la lista no podia salir nunca */
+    const double antes = a > 0 ? r[a - 1] : sobra(g.data(), kLado, x0[k], y0[k], w * 0.5, h * 0.5, 2.0 * pasos[c]);
     if (antes < kEscalon || antes < 2.0 * std::max(r[c], 0.15)) continue;
     votos[c]++, votan++;
   }

@@ -2509,7 +2509,8 @@ void Hud::cajaAyuda(const std::vector<std::string> &lineas, float x, float y, fl
    cambio. Los colores son los de la tarjeta de la orilla y la pastilla.
    --------------------------------------------------------------------------------------------- */
 void Hud::dibujaPanel(int vw, int vh) {
-  vistaRect_ = {0.0f, 0.0f, 0.0f, 0.0f}, corteVista_ = 0.0f;   /* (v1.18) la pone la vista previa de los efectos */
+  vistaRect_ = {0.0f, 0.0f, 0.0f, 0.0f}, corteVista_ = 0.0f;
+  rayaZona_ = {0.0f, 0.0f, 0.0f, 0.0f};   /* (v1.18) la pone la vista previa de los efectos */
   lienzoW_ = (float)vw, lienzoH_ = (float)vh;
   /* (v1.16) al estilo de vkDaedalus (State::marco): su paleta «soft» (la que tiene puesta Rodolfo en vkDaedalus), su
      letra (Barlow) y sus medidas (overlay/frame_layout.hpp: un lienzo de diseno de 1280 x 720, la barra de 56, el
@@ -2620,33 +2621,35 @@ void Hud::dibujaPanel(int vw, int vh) {
       /* (v1.18) la vista previa de los efectos: el visor pinta el juego en toda la pantalla con sus efectos, entero (Rodolfo:
          «on the preview tab dont split it in half, just show it full now»: sin raya, corte 0). Con el interruptor general
          apagado sale sin ellos, y abajo, en medio de lo que se ve, lo dice (arriba estan la pastilla y el cuadrito de FPS) */
-      if (st_.vistaEfectos && st_.vistaEnVivo && st_.vistaReescalado) {
-        /* (v1.18) la del reescalado: la raya en medio de lo que deja ver la columna, y a cada lado lo que es */
+      /* (v1.23) con raya en las tres (la de los efectos, la de profundidad y la del reescalado), y la raya se arrastra
+         (Rodolfo: «si dejas linea divisoria dejame arrastrarla para acomodarla a mi gusto», «hazlo con todas las vistas
+         previas»): a su izquierda lo que llega y a su derecha lo que hace la vista. Un agarre a media altura dice que se
+         puede coger, y debajo, a cada lado, lo que es */
+      if (st_.vistaEfectos && st_.vistaEnVivo) {
+        const int clase = vistaClase();
+        const float x0 = col.x + col.w, frac = std::max(0.04f, std::min(0.96f, st_.vistaRaya[std::max(0, std::min(2, clase))]));
+        const float cx = std::floor(x0 + frac * ((float)vw - x0));
         vistaRect_ = {0.0f, 0.0f, (float)vw, (float)vh};
-        const float cx = std::floor((col.x + col.w + (float)vw) * 0.5f);
         corteVista_ = cx;
-        const std::string ti = idioma::tr("como llega"), td = idioma::tr("reescalado");
+        rayaIzq_ = x0, rayaDer_ = (float)vw;
+        rayaZona_ = {cx - 14.0f * s, 0.0f, 28.0f * s, (float)vh};
+        const std::string ti = idioma::tr(clase == 2 ? "como llega" : clase == 1 ? "imagen" : "sin efectos");
+        const std::string td = idioma::tr(clase == 2 ? "reescalado" : clase == 1 ? "profundidad" : !st_.efectosPuestos ? "Efectos apagados" : "con efectos");
         const float tam = 13.0f * s, alto = 28.0f * s, wi = textWidth(ti, tam) + 24.0f * s, wd = textWidth(td, tam) + 24.0f * s;
         const float y = (float)vh - m - alto, alfaCol = alfaGlobal_;
-        alfaGlobal_ = a;
-        relleno({cx - 10.0f * s - wi, y, wi, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
-        text(ti, cx - 10.0f * s - wi * 0.5f, y + (alto - tam) * 0.5f, tam, dim[0], dim[1], dim[2], 1.0f, true);
-        relleno({cx + 10.0f * s, y, wd, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
-        text(td, cx + 10.0f * s + wd * 0.5f, y + (alto - tam) * 0.5f, tam, ink[0], ink[1], ink[2], 1.0f, true);
-        alfaGlobal_ = alfaCol;
-      } else if (st_.vistaEfectos && st_.vistaEnVivo) {
-        vistaRect_ = {0.0f, 0.0f, (float)vw, (float)vh};
-        corteVista_ = 0.0f;
-        if (!st_.efectosPuestos) {
-          const std::string t = idioma::tr("Efectos apagados");
-          const float cx = (col.x + col.w + (float)vw) * 0.5f, tam = 14.0f * s, tw = textWidth(t, tam) + 28.0f * s;
-          const Rect r{std::floor(cx - tw * 0.5f), (float)vh - m - 30.0f * s, tw, 30.0f * s};
-          const float alfaCol = alfaGlobal_;
-          alfaGlobal_ = a;   /* (v1.18) esta fuera de la columna: no se aparta con ella */
-          relleno(r, 15.0f * s, pal_.tarjeta, 0.88f);
-          text(t, cx, r.y + (r.h - tam) * 0.5f, tam, ink[0], ink[1], ink[2], 1.0f, true);
-          alfaGlobal_ = alfaCol;
+        alfaGlobal_ = a;   /* esta fuera de la columna: no se aparta con ella */
+        const bool cogida = st_.arrastrandoRaya || rayaZona_.inside(mx_, my_);
+        mask9({cx - 5.0f * s, (float)vh * 0.5f - 34.0f * s, 10.0f * s, 68.0f * s}, 0, 5.0f * s, cogida ? accent[0] : 0.96f, cogida ? accent[1] : 0.96f,
+              cogida ? accent[2] : 0.98f, 0.95f);
+        if (cx - 10.0f * s - wi > x0 + 4.0f * s) {
+          relleno({cx - 10.0f * s - wi, y, wi, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
+          text(ti, cx - 10.0f * s - wi * 0.5f, y + (alto - tam) * 0.5f, tam, dim[0], dim[1], dim[2], 1.0f, true);
         }
+        if (cx + 10.0f * s + wd < (float)vw - 4.0f * s) {
+          relleno({cx + 10.0f * s, y, wd, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
+          text(td, cx + 10.0f * s + wd * 0.5f, y + (alto - tam) * 0.5f, tam, ink[0], ink[1], ink[2], 1.0f, true);
+        }
+        alfaGlobal_ = alfaCol;
       }
     } else {
     /* la barra de arriba: el logo y el nombre; a la derecha, la actualizacion y el aspa */
@@ -3975,6 +3978,17 @@ const Hud::Rect &Hud::iconoTesela(int k) const {
   }
 }
 
+bool Hud::rayaBounds(float *x, float *y, float *w, float *h) const {
+  if (!st_.panel || rayaZona_.w <= 0.0f) return false;
+  *x = rayaZona_.x * sc_, *y = rayaZona_.y * sc_, *w = rayaZona_.w * sc_, *h = rayaZona_.h * sc_;
+  return true;
+}
+void Hud::arrastraRaya(float mxa) {
+  const int clase = vistaClase();
+  if (clase < 0 || rayaDer_ - rayaIzq_ < 8.0f) return;
+  st_.vistaRaya[clase] = std::max(0.04f, std::min(0.96f, (mxa / sc_ - rayaIzq_) / (rayaDer_ - rayaIzq_)));
+}
+
 bool Hud::panelBounds(float *x, float *y, float *w, float *h) const {
   if (!st_.panel || panelCaja_.w <= 0.0f) return false;
   if (x) *x = panelCaja_.x * sc_;
@@ -3990,6 +4004,8 @@ Hud::Hit Hud::hitDetalle(float mxa, float mya, int *item, int *sub, float *frac)
   if (frac) *frac = 0.0f;
   if (!st_.panel) return hit(mxa, mya);
   const float mx = mxa / sc_, my = mya / sc_;
+  /* (v1.23) la raya de la vista previa, fuera de la columna */
+  if (rayaZona_.w > 0.0f && rayaZona_.inside(mx, my) && !panelCaja_.inside(mx, my)) return HitPanelRaya;
   /* la lista de idiomas cuelga por encima de todo (y puede salirse un poco por debajo de la cabecera) */
   if (st_.menuIdioma)
     for (size_t k = 0; k < panelIdiomaOpc_.size(); k++)
