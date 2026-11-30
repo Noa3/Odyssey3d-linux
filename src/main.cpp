@@ -3318,12 +3318,13 @@ static int cmdPruebaEfectos(int argc, char **argv) {
   }
   const std::string entrada = argv[0], salida = argv[1];
   std::string rutaProf;
-  int veces = 1;
+  int veces = 1, salW = 0, salH = 0;
   std::vector<std::string> nombres;
   for (int i = 2; i < argc; i++) {
     const std::string a = argv[i];
     if (a == "--prof" && i + 1 < argc) rutaProf = argv[++i];
     else if (a == "--veces" && i + 1 < argc) veces = std::max(1, std::atoi(argv[++i]));
+    else if (a == "--salida" && i + 1 < argc) std::sscanf(argv[++i], "%dx%d", &salW, &salH);   /* (v1.23) el fondo, mayor que la entrada */
     else nombres.push_back(a);
   }
   int w = 0, h = 0;
@@ -3415,6 +3416,8 @@ static int cmdPruebaEfectos(int argc, char **argv) {
     CadenaEfectos cadena;
     cadena.iniciar(&dev);
     cadena.ajustar(aj);
+    cadena.fijarSalida(salW, salH);
+    const int ow = salW > 0 && salH > 0 ? salW : w, oh = salW > 0 && salH > 0 ? salH : h;
     VkImageView vista = VK_NULL_HANDLE;
     const auto t0 = std::chrono::steady_clock::now();
     while (!cadena.preparar(w, h, &vista) && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20)) ::usleep(5000);
@@ -3436,28 +3439,29 @@ static int cmdPruebaEfectos(int argc, char **argv) {
       std::printf("una pasada: %.2f ms (la mejor de %d, con el envio)\n", mejor, veces);
       VkBuffer b = VK_NULL_HANDLE;
       VkDeviceMemory m = VK_NULL_HANDLE;
-      dev.createBuffer((VkDeviceSize)w * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+      dev.createBuffer((VkDeviceSize)ow * oh * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, b, m, &err);
       VkCommandBuffer cb = dev.beginOneTime(&err);
       VkBufferImageCopy c{};
       c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-      c.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
+      c.imageExtent = {(uint32_t)ow, (uint32_t)oh, 1};
       vkCmdCopyImageToBuffer(cb, cadena.imagenSalida(), VK_IMAGE_LAYOUT_GENERAL, b, 1, &c);
       dev.endOneTime(cb, &err);
       vkDeviceWaitIdle(dev.device());
       void *p = nullptr;
       vkMapMemory(dev.device(), m, 0, VK_WHOLE_SIZE, 0, &p);
-      std::vector<uint8_t> out((size_t)w * h * 4);
+      std::vector<uint8_t> out((size_t)ow * oh * 4);
       std::memcpy(out.data(), p, out.size());
       vkUnmapMemory(dev.device(), m);
       vkDestroyBuffer(dev.device(), b, nullptr);
       vkFreeMemory(dev.device(), m, nullptr);
       for (size_t k = 3; k < out.size(); k += 4) out[k] = 255;
-      if (!glPngSave(salida, w, h, out.data())) rc = 1;
+      if (!glPngSave(salida, ow, oh, out.data())) rc = 1;
       double dif = 0.0;
-      for (size_t k = 0; k < out.size(); k++)
-        if (k % 4 != 3) dif += std::abs((int)out[k] - (int)rgba[k]);
-      std::printf("salida: %s · diferencia media con la entrada %.2f/255\n", salida.c_str(), dif / ((double)w * h * 3));
+      if (ow == w && oh == h)
+        for (size_t k = 0; k < out.size(); k++)
+          if (k % 4 != 3) dif += std::abs((int)out[k] - (int)rgba[k]);
+      std::printf("salida: %s (%dx%d) · diferencia media con la entrada %.2f/255\n", salida.c_str(), ow, oh, dif / ((double)w * h * 3));
     }
     cadena.destruir();
   }

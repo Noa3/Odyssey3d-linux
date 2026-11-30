@@ -290,9 +290,12 @@ std::string CadenaEfectos::claveDe(int w, int h) const {
   return k;
 }
 
-bool CadenaEfectos::preparar(int w, int h, VkImageView *salida) {
+bool CadenaEfectos::preparar(int fw, int fh, VkImageView *salida) {
   *salida = VK_NULL_HANDLE;
-  if (!dev_ || !dev_->ok() || w <= 0 || h <= 0) return false;
+  if (!dev_ || !dev_->ok() || fw <= 0 || fh <= 0) return false;
+  /* (v1.23) el fondo: el de la fuente o el pedido (fijarSalida) */
+  const int w = salW_ > 0 && salH_ > 0 ? salW_ : fw, h = salW_ > 0 && salH_ > 0 ? salH_ : fh;
+  fuenteW_ = fw, fuenteH_ = fh;
   if (!memLeida_) vkGetPhysicalDeviceMemoryProperties(dev_->phys(), &memProps_), memLeida_ = true;
   const std::string clave = claveDe(w, h);
   if (clave.empty()) {
@@ -915,8 +918,9 @@ void CadenaEfectos::llenarFuentes(Efecto &e) {
   }
 }
 
-void CadenaEfectos::grabar(VkCommandBuffer cb, VkImage fuente, int w, int h, VkImage prof, int pw, int ph, bool dosBytes) {
-  if (cadena_.empty() || w != w_ || h != h_) return;
+void CadenaEfectos::grabar(VkCommandBuffer cb, VkImage fuente, int fw, int fh, VkImage prof, int pw, int ph, bool dosBytes) {
+  if (cadena_.empty() || fw != fuenteW_ || fh != fuenteH_) return;
+  const int w = w_, h = h_;   /* (v1.23) el fondo, que puede no medir lo que la fuente */
   cuadros_++;
   const bool conTiempo = std::any_of(cadena_.begin(), cadena_.end(), [](const Efecto &e) { return e.conTiempo; });
   for (Efecto &e : cadena_)
@@ -933,7 +937,7 @@ void CadenaEfectos::grabar(VkCommandBuffer cb, VkImage fuente, int w, int h, VkI
   /* la fuente a A (convierte BGRA a RGBA si hace falta) */
   VkImageBlit bl{};
   bl.srcSubresource = bl.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  bl.srcOffsets[1] = bl.dstOffsets[1] = {w, h, 1};
+  bl.srcOffsets[1] = {fw, fh, 1}, bl.dstOffsets[1] = {w, h, 1};   /* sin filtro tambien si el fondo es mayor: cada pixel, entero */
   vkCmdBlitImage(cb, fuente, VK_IMAGE_LAYOUT_GENERAL, a_.img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
   /* la profundidad del 3D, estirada a la propia y preparada; sin ella, en 0 (con la Z invertida, el plano lejano) */
   const VkImageSubresourceRange todoRango{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};

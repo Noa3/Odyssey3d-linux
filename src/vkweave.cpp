@@ -1123,12 +1123,15 @@ void VkWeave::pintarVista(VkCommandBuffer cb, VkImage destino, VkExtent2D lienzo
     return;
   }
   if (iw != rw || ih != rh) copia(black_.img, 0, 0, 1, 1, rx, ry, rx + rw, ry + rh, VK_FILTER_NEAREST);
+  /* (v1.23) la salida de los efectos puede medir mas que la fuente (el reescalado a 6K u 8K): sus coordenadas, en lo suyo */
+  const int ew = conEfectos ? std::max(1, efectos_.anchoSalida()) : fuente.w, eh = conEfectos ? std::max(1, efectos_.altoSalida()) : fuente.h;
+  const int me = std::max(1, std::min(ew - 1, (int)std::lround((double)mf * ew / std::max(1, fuente.w))));
   if (vista_[4] <= 0.0f) {
     /* sin raya (la del panel desde que la vista es a pantalla completa): el juego entero, con sus efectos si los hay */
-    copia(conEfectos ? conEfectos : fuente.img, 0, 0, fuente.w, fuente.h, ix, iy, ix + iw, iy + ih, VK_FILTER_LINEAR);
+    copia(conEfectos ? conEfectos : fuente.img, 0, 0, ew, eh, ix, iy, ix + iw, iy + ih, VK_FILTER_LINEAR);
   } else {
     copia(fuente.img, 0, 0, mf, fuente.h, ix, iy, md, iy + ih, VK_FILTER_LINEAR);
-    copia(conEfectos ? conEfectos : fuente.img, mf, 0, fuente.w, fuente.h, md, iy, ix + iw, iy + ih, VK_FILTER_LINEAR);
+    copia(conEfectos ? conEfectos : fuente.img, me, 0, ew, eh, md, iy, ix + iw, iy + ih, VK_FILTER_LINEAR);
     if (blanco_.valid()) copia(blanco_.img, 0, 0, 1, 1, md - 1, iy, md + 1, iy + ih, VK_FILTER_NEAREST);
   }
   barrier(cb, destino, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,

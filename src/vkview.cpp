@@ -1207,7 +1207,8 @@ static bool g_fgVideoMirarYa = false;
 struct Reescalado {
   reescala::Ajustes aj;
   reescala::Historia historia;
-  double paso = 0.0;                      /* el que vale ahora (0 = no se reescala: solo la nitidez) */
+  double paso = 0.0;                      /* el que vale ahora (0 = no se reescala) */
+  int salW = 0, salH = 0;                 /* (v1.23) el fondo de la cadena si la resolucion final pasa de la pantalla (6K, 8K); 0 = no */
   double tAjustes = -10.0, tMedida = -10.0;
   int vuelta = 0, w = 0, h = 0;
   std::string firma, dicho;               /* lo que hay que darle a la cadena · lo ultimo que se apunto en el registro */
@@ -3798,13 +3799,21 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             const int altoVideo = paso > 0.0 ? reescala::altoDePaso(fw, fh, paso) : 0;
             if (paso > 0.0 && altoVideo >= final) paso = 0.0;
             R.paso = paso;
+            /* (v1.23) y si se eligio una mayor que la pantalla (6K, 8K), el reescalado sale a ese tamano (con la proporcion
+               de la captura) y la trama lo reduce a la pantalla */
+            R.salW = R.salH = 0;
+            if (paso > 0.0 && R.aj.final > fh) {
+              R.salH = R.aj.final;
+              R.salW = (int)std::lround((double)R.aj.final * fw / fh / 2.0) * 2;
+              if (R.salW > 8192) R.salW = 8192, R.salH = (int)std::lround(8192.0 * fh / fw / 2.0) * 2;
+            }
             /* lo que no se reescala no pasa por nada: sin firma no se pone el efecto (va encendido de fabrica: un video que
                ya llega a la pantalla tiene que quedar tal cual, y sin gastar) */
             if (paso > 0.0) {
               char t[96];
-              std::snprintf(t, sizeof t, "%.4f|%.2f", paso, (double)R.aj.nitidez);
+              std::snprintf(t, sizeof t, "%.4f|%.2f|%dx%d", paso, (double)R.aj.nitidez, R.salW, R.salH);
               firma = t;
-              dicho = std::to_string(altoVideo) + "p → " + std::to_string(fw) + "×" + std::to_string(fh) + " · FSR 1";
+              dicho = std::to_string(altoVideo) + "p → " + std::to_string(R.salW > 0 ? R.salW : fw) + "×" + std::to_string(R.salH > 0 ? R.salH : fh) + " · FSR 1";
             } else if (R.aj.origen == 0 && medido < 0.0) dicho = idioma::tr("midiendo el vídeo…");
             else if (medido >= reescala::kPasoMinimo) dicho = idioma::trf("el vídeo ya llega a {}p: se deja como llega", {std::to_string(final)});
             else dicho = idioma::tr("el vídeo ya va casi a la resolución de la pantalla: se deja como llega");
@@ -3851,6 +3860,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             r.fijar("Paso", t);
             std::snprintf(t, sizeof t, "%.3f", (double)g_reescala.aj.nitidez);
             r.fijar("Nitidez", t);
+            /* (v1.23) con el fondo mayor que la captura, lo que mide ella (el sombreador la lee por indices) */
+            r.fijar("Fuente[0]", std::to_string(g_reescala.salW > 0 ? g_reescala.w : 0));
+            r.fijar("Fuente[1]", std::to_string(g_reescala.salW > 0 ? g_reescala.h : 0));
             if (!aj.puestos) aj.lista.clear();
             aj.lista.insert(aj.lista.begin(), r);
             aj.puestos = true;
@@ -3859,6 +3871,10 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
              el juego sin efectos (Rodolfo: «el boton de encendido general no hace nada»: con la vista puesta la cadena
              corria igual y el lado de «con efectos» no cambiaba) */
           wv.efectosEnPantalla(aj.puestos);
+          {   /* (v1.23) el fondo de la cadena: el de la fuente, o el de la resolucion final del reescalado si pasa de la pantalla */
+            const bool conSalida = !g_reescala.firma.empty() && esVideoEf && g_reescala.salW > 0;
+            wv.efectos().fijarSalida(conSalida ? g_reescala.salW : 0, conSalida ? g_reescala.salH : 0);
+          }
           wv.efectos().ajustar(aj);
           if (esJuego) {
             std::string lista;

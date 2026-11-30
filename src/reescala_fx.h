@@ -3,7 +3,10 @@
    compila y lo corre la cadena de efectos como a cualquier otro, el primero (efectos::kReescalado). No esta en la carpeta
    de efectos: su texto va aqui y efectos::rutaReescalado() lo deja en un fichero de la carpeta de ejecucion.
 
-   Tres pases, con el paso `Paso` (pixeles de pantalla por texel del video; menos de 1,99 = no se reescala, solo se enfoca):
+   Tres pases, con el paso `Paso` (pixeles de la captura por texel del video; menos de 1,15 = no se reescala). Con dos o mas
+   pixeles por texel la recuperacion es exacta; con menos (v1.23: «toda resolucion menor a un monitor se debe reescalar»),
+   aproximada. Y con `Fuente` (v1.23: una resolucion final mayor que la pantalla, 6K u 8K), el fondo de la cadena es mas
+   grande que la captura, que llega repetida sin filtro: se lee pixel a pixel por su indice:
    1. Texeles: recupera cada texel del video. Lo que pinto el reproductor es bilineal entre los centros de sus texeles;
       dentro de cada celda (entre cuatro centros) hay al menos 2x2 pixeles, y con ellos el valor en la esquina (el texel)
       sale exacto, extrapolando. Se hace desde las cuatro celdas que tocan el texel y se promedia (la mitad de ruido de
@@ -18,15 +21,17 @@ namespace reescala {
 inline const char *const kTextoFx = R"FX(
 // OdysseyVK: el reescalado de los videos (src/reescala_fx.h). EASU y RCAS: FidelityFX FSR 1.0, (c) 2021 Advanced Micro
 // Devices, Inc., licencia MIT.
-uniform float Paso = 0.0;
+uniform float Paso = 0.0;                      // pixeles de la captura por texel del video
 uniform float Nitidez = 0.5;
+uniform float2 Fuente = float2(0.0, 0.0);      // lo que mide la captura (0 = lo que mide el fondo: no hay resolucion final mayor)
 
 #define TAM float2(BUFFER_WIDTH, BUFFER_HEIGHT)
 #define TAM_TEXELES float2(BUFFER_WIDTH / 2 + 64, BUFFER_HEIGHT / 2 + 64)
+#define PASO_MINIMO 1.15
+#define PASO_EXACTO 1.99
 
 texture OdvkColor : COLOR;
 sampler OdvkPunto { Texture = OdvkColor; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; AddressU = CLAMP; AddressV = CLAMP; };
-sampler OdvkLineal { Texture = OdvkColor; MagFilter = LINEAR; MinFilter = LINEAR; MipFilter = LINEAR; AddressU = CLAMP; AddressV = CLAMP; };
 texture OdvkTexeles { Width = BUFFER_WIDTH / 2 + 64; Height = BUFFER_HEIGHT / 2 + 64; Format = RGBA16F; };
 sampler OdvkTexel { Texture = OdvkTexeles; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; AddressU = CLAMP; AddressV = CLAMP; };
 
@@ -37,14 +42,28 @@ void OdvkVS(in uint id : SV_VertexID, out float4 pos : SV_Position, out float2 u
 	pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
 }
 
+// lo que mide la captura. Con una resolucion final mayor que la pantalla el fondo es mas grande, y la captura llega a el
+// repetida sin filtro: cada pixel suyo se lee tal cual por su indice
+float2 TamFuente()
+{
+	return Fuente.x > 0.5 ? Fuente : TAM;
+}
 float3 LeePixel(float2 indice)
 {
-	return tex2Dlod(OdvkPunto, float4((indice + 0.5) / TAM, 0.0, 0.0)).rgb;
+	float2 f = TamFuente();
+	return tex2Dlod(OdvkPunto, float4((clamp(indice, float2(0.0, 0.0), f - 1.0) + 0.5) / f, 0.0, 0.0)).rgb;
 }
-// donde cae el texel 0 (el primero a la derecha y debajo del centro de la pantalla) en la textura de texeles
+// la captura en un punto cualquiera (en sus pixeles), bilineal entre sus cuatro pixeles: lo que pinto el reproductor
+float3 LeeLineal(float2 p)
+{
+	float2 q = p - 0.5;
+	float2 i = floor(q), f = q - i;
+	return lerp(lerp(LeePixel(i), LeePixel(i + float2(1.0, 0.0)), f.x), lerp(LeePixel(i + float2(0.0, 1.0)), LeePixel(i + float2(1.0, 1.0)), f.x), f.y);
+}
+// donde cae el texel 0 (el primero a la derecha y debajo del centro de la captura) en la textura de texeles
 float2 Desfase()
 {
-	return ceil(TAM * 0.5 / Paso) + 2.0;
+	return ceil(TamFuente() * 0.5 / Paso) + 2.0;
 }
 float3 LeeTexel(float2 k)
 {
@@ -65,12 +84,26 @@ float3 DesdeCelda(float2 p, float2 hacia, float2 d)
 
 float4 OdvkPS_Texeles(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-	if (Paso < 1.99)
+	if (Paso < PASO_MINIMO)
 		return float4(0.0, 0.0, 0.0, 1.0);
+	float2 tf = TamFuente();
 	float2 k = floor(pos.xy) - Desfase();
-	float2 c = TAM * 0.5 + (k + 0.5) * Paso;   // el centro del texel, en pixeles
-	if (c.x < -Paso || c.y < -Paso || c.x > BUFFER_WIDTH + Paso || c.y > BUFFER_HEIGHT + Paso)
+	float2 c = tf * 0.5 + (k + 0.5) * Paso;   // el centro del texel, en pixeles de la captura
+	if (c.x < -Paso || c.y < -Paso || c.x > tf.x + Paso || c.y > tf.y + Paso)
 		return float4(0.0, 0.0, 0.0, 1.0);
+	float3 centro = LeeLineal(c);
+	if (Paso < PASO_EXACTO)
+	{
+		// con menos de dos pixeles por texel no hay 2x2 dentro de cada celda de donde extrapolar. La muestra del centro
+		// es el texel mas un poco de sus vecinos: T + e·(T_izq + T_der - 2T), con e = a(1-a)/Paso y `a` lo que dista el
+		// centro del pixel de antes. Se le quita ese poco con las muestras de los centros vecinos (primer orden)
+		float2 a = frac(c - 0.5);
+		float2 e = a * (1.0 - a) / Paso;
+		float3 izq = LeeLineal(c - float2(Paso, 0.0)), der = LeeLineal(c + float2(Paso, 0.0));
+		float3 arr = LeeLineal(c - float2(0.0, Paso)), aba = LeeLineal(c + float2(0.0, Paso));
+		float3 t = centro - e.x * (izq + der - 2.0 * centro) - e.y * (arr + aba - 2.0 * centro);
+		return float4(t, 1.0);
+	}
 	float2 a = ceil(c - 0.5), b = floor(c - 0.5);        // el pixel de despues del centro y el de antes
 	float2 d1 = a + 0.5 - c, d2 = c - (b + 0.5);
 	float3 q0 = DesdeCelda(a, float2(1.0, 1.0), d1);
@@ -80,7 +113,6 @@ float4 OdvkPS_Texeles(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Targe
 	float3 medio = (q0 + q1 + q2 + q3) * 0.25;
 	float3 abre = max(max(q0, q1), max(q2, q3)) - min(min(q0, q1), min(q2, q3));
 	float w = saturate((max(abre.r, max(abre.g, abre.b)) - 0.04) / 0.08);
-	float3 centro = tex2Dlod(OdvkLineal, float4(c / TAM, 0.0, 0.0)).rgb;
 	return float4(lerp(medio, centro, w), 1.0);
 }
 
@@ -128,10 +160,12 @@ void EasuToma(inout float3 aC, inout float aW, float2 off, float2 dir, float2 le
 
 float4 OdvkPS_Easu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-	float3 llego = tex2Dlod(OdvkPunto, float4(pos.xy / TAM, 0.0, 0.0)).rgb;
-	if (Paso < 1.99)
+	float2 tf = TamFuente();
+	float2 pc = pos.xy * tf / TAM;                 // este pixel del fondo, en pixeles de la captura
+	float3 llego = LeeLineal(pc);
+	if (Paso < PASO_MINIMO)
 		return float4(llego, 1.0);
-	float2 pp = (pos.xy - TAM * 0.5) / Paso - 0.5;
+	float2 pp = (pc - tf * 0.5) / Paso - 0.5;
 	float2 fp = floor(pp);
 	pp -= fp;
 	//    b c

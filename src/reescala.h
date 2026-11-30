@@ -44,6 +44,7 @@ struct Ajustes {
      lo apaga. Por eso lo que no se reescala se deja TAL CUAL, sin enfocar: sin tocar nada, nada cambia */
   bool puesto = true;
   int final = 0;            /* la resolucion a la que se lleva cualquier video (su alto); 0 = la de la pantalla */
+                            /* menor que la pantalla: los que ya llegan a ella no se tocan; mayor: se reescala a ese tamano */
   int origen = 0;           /* el alto del video; 0 = se mide solo */
   float nitidez = 0.5f;
   bool operator==(const Ajustes &o) const { return puesto == o.puesto && final == o.final && origen == o.origen && nitidez == o.nitidez; }
@@ -57,14 +58,21 @@ inline Ajustes deServeConf(const std::map<std::string, std::string> &sc) {
   a.puesto = de("reescalado") != "no";
   const std::string f = de("reescalado_final"), o = de("reescalado_origen"), n = de("reescalado_nitidez");
   const int fv = std::atoi(f.c_str()), ov = std::atoi(o.c_str());
-  a.final = (fv == 1080 || fv == 1440 || fv == 2160) ? fv : 0;
-  a.origen = (ov == 360 || ov == 480 || ov == 720 || ov == 1080) ? ov : 0;
+  /* (v1.23) y por encima de la pantalla, 6K (3240) y 8K (4320): Rodolfo, «tambien quiero poder hacer resoluciones
+     superiores, 6k y 8k». Se reescala a ese tamano y la trama lo reduce a la pantalla */
+  a.final = (fv == 1080 || fv == 1440 || fv == 2160 || fv == 3240 || fv == 4320) ? fv : 0;
+  a.origen = (ov == 144 || ov == 360 || ov == 480 || ov == 720 || ov == 1080) ? ov : 0;
   if (!n.empty()) a.nitidez = (float)std::max(0.0, std::min(1.0, std::atof(n.c_str())));
   return a;
 }
 
 /* el paso minimo con el que se reescala (ver arriba) */
-constexpr double kPasoMinimo = 1.99;
+/* (v1.23) Rodolfo: «toda resolucion menor a un monitor se debe reescalar». Antes, 1,99: solo donde la recuperacion es
+   exacta. Con menos de 2 pixeles por texel (un 1440p en 4K: 1,5; un 720p en el monitor de 2048: 1,6) el sombreador la
+   aproxima. Por debajo de 1,4 casi cualquier imagen cabe en la rejilla y no se puede decir si viene estirada, ni habria
+   nada que ganar (un 1080p en el de 2048: 1,07). MEDIDO con 1,2 (un 1800p en 4K): esa rejilla se llevaba votos de
+   recortes de un 720p estirado y lo dejaba sin mayoria (3.00:5 1.20:4) */
+constexpr double kPasoMinimo = 1.4;
 
 /* las medidas corrientes de un video: las de 16:9 y las de 4:3 */
 struct Medidas {
@@ -74,7 +82,7 @@ inline const std::vector<Medidas> &medidasCorrientes() {
   /* (v1.23) y el 144p (Rodolfo: «el video actual esta a 144p y me leia 720»): a 15 pixeles por texel en 4K no estaba
      entre los posibles (se empezaba en 240p y se paraba en 12), y la mas gruesa en la que cabia era la de 720p, que
      esta contenida en la suya (15 = 5 x 3): su registro, «votan 3 · 3.00:3» */
-  static const std::vector<Medidas> v = {{256, 144},  {426, 240},  {640, 360},  {854, 480},  {960, 540},   {1024, 576}, {1280, 720}, {1920, 1080}, {2560, 1440},
+  static const std::vector<Medidas> v = {{256, 144},  {426, 240},  {640, 360},  {854, 480},  {960, 540},   {1024, 576}, {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440},
                                          {192, 144},  {320, 240},  {480, 360},  {640, 480},  {768, 576},   {960, 720},  {1024, 768}, {1440, 1080}};
   return v;
 }

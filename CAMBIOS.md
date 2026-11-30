@@ -29,6 +29,32 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## El reescalado: todo lo que llegue a menos que la pantalla, y finales de 6K y 8K (v1.23)
+
+- Rodolfo: «toda resolucion menor a un monitor se debe reescalar, y tambien quiero poder hacer resoluciones superiores,
+  6k y 8k», y «confirma que el reescalado sirva con el framegen».
+- **Por debajo del doble.** Antes solo con 2 o más píxeles por punto del vídeo (ahí la recuperación es exacta). Ahora
+  desde 1,4: un 1440p en 4K (1,5), un 720p en el monitor de 2048 (1,6). Con menos de dos píxeles por punto no hay 2x2
+  dentro de cada celda de donde extrapolar, y el sombreador aproxima: la muestra del centro es el punto más un poco de
+  sus vecinos (e = a(1-a)/paso), y se le quita ese poco con las muestras de los centros vecinos. MEDIDO, un 1440p
+  estirado a 4K contra el cuadro de verdad: como llega 34,96 dB y un detalle de 1,33; reescalado, 34,99 dB y 1,39; con
+  la nitidez a la mitad, 34,93 dB y 1,47. Gana poco, y no rompe nada. El detector acierta el 1440p en 4K y el 720p en el
+  de 2048 y sigue diciendo «sin estirar» con el 4K de verdad y con un 1080p en el de 2048 (1,07). Por debajo de 1,4 no:
+  con 1,2 (un 1800p en 4K) esa rejilla se llevaba votos de recortes de un 720p estirado y lo dejaba sin mayoría.
+- **6K y 8K.** La resolución final admite 6K (3240 de alto) y 8K (4320): la cadena de efectos trabaja con un fondo de
+  ese tamaño (`CadenaEfectos::fijarSalida`), la captura llega a él repetida sin filtro y el sombreador la lee píxel a
+  píxel por su índice (`Fuente`); la trama reduce el resultado a la pantalla. MEDIDO otra vez, ya con el camino de verdad
+  (un 1080p en la pantalla de 4K, reducido a ella): final 6K, 33,24 dB y un detalle de 1,33; final 8K, 33,29 dB y 1,32;
+  directo a la pantalla, 33,36 dB y 1,44. Sigue sin dar más nitidez (da algo menos) y cuesta más: 0,7 ms a 6K y 1,1 ms a
+  8K por cuadro en la RTX 4090, contra 0,4. Se ofrece porque Rodolfo lo quiere; la ayuda de la opción lo dice. En el
+  visor (compositor aparte): «1080p → 7680×4320 · FSR 1», corre sobre 7680x4320 y lo que sale coincide con la pasada
+  suelta reducida.
+- **Con la generación de cuadros de los vídeos.** MEDIDO en el compositor aparte con una secuencia de 24 cuadros por
+  segundo de un 1080p estirado y la generación en x4: «24 reales y 36 generados por segundo en pantalla · los efectos
+  pasaron por 36 generados por segundo» con el reescalado puesto: los cuadros generados pasan también por él.
+- A mano se puede decir también 144p. La vista previa copia la salida de los efectos con su tamaño (antes, el de la
+  fuente).
+
 ## El reescalado ve el 144p, y la raya de las vistas previas se arrastra (v1.23)
 
 - **144p.** Rodolfo: «el video actual esta a 144p y me leia 720». Su registro: «votan 3 · 3.00:3» y «720p → 3840×2160».

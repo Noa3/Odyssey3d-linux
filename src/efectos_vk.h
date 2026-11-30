@@ -39,6 +39,12 @@ public:
   void destruir();
   /* los ajustes que valen ahora (los de un juego, o nada: Ajustes{} sin puestos) */
   void ajustar(const efectos::Ajustes &a);
+  /* (v1.23) el tamano del fondo de la cadena cuando no es el de la fuente: la resolucion final del reescalado de los
+     videos por encima de la pantalla (6K, 8K). 0 = el de la fuente. La fuente llega entonces al fondo repetida sin filtro
+     (cada pixel suyo, entero): el reescalado, que va el primero, la lee por indices y deja el fondo ya a ese tamano */
+  void fijarSalida(int w, int h) { salW_ = w, salH_ = h; }
+  int anchoSalida() const { return w_; }
+  int altoSalida() const { return h_; }
   /* antes de grabar el cuadro: con la fuente de w x h, ¿hay cadena lista? Recoge lo compilado y crea lo de la tarjeta
      (espera a que la tarjeta acabe si cambia la cadena). Deja en *salida la imagen que hay que mostrar */
   bool preparar(int w, int h, VkImageView *salida);
@@ -132,6 +138,8 @@ private:
   VkPipeline pipeProf_ = VK_NULL_HANDLE;
   VkShaderModule modProf_[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
   int w_ = 0, h_ = 0;
+  int salW_ = 0, salH_ = 0;         /* (v1.23) el fondo pedido (0 = el de la fuente) */
+  int fuenteW_ = 0, fuenteH_ = 0;   /* y la fuente con la que se preparo */
   std::string claveHecha_;
   std::shared_ptr<Pedido> pedido_;
   std::vector<std::string> fallos_;

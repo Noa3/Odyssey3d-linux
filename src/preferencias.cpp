@@ -2549,7 +2549,7 @@ static bool aplicarPerfilMako(const std::string &exe, const std::string &que, in
    resolucion final de preferencia y ajustar cualquier video a ella», «or might not want the function at all turned on»,
    «name it as shader method if that is the way it works». Va en serve.conf (vale para cualquier video) y el visor lo
    recoge en un segundo ---- */
-static const int kFinalesReesc[4] = {0, 1080, 1440, 2160}, kOrigenesReesc[5] = {0, 360, 480, 720, 1080};
+static const int kFinalesReesc[6] = {0, 1080, 1440, 2160, 3240, 4320}, kOrigenesReesc[6] = {0, 144, 360, 480, 720, 1080};
 static void filasReescalado(Hud::State &st, std::vector<std::string> &ids) {
   auto pon = [&](Hud::ItemPanel it, const std::string &id) {
     st.items.push_back(std::move(it));
@@ -2590,14 +2590,14 @@ static void filasReescalado(Hud::State &st, std::vector<std::string> &ids) {
   if (!a.puesto) return;
   Hud::ItemPanel f;
   f.tipo = Hud::ItemPanel::Opciones, f.rotulo = idioma::tr("Resolución final");
-  f.opciones = {idioma::tr("Pantalla"), "1080p", "1440p", "4K"};
-  f.elegido = a.final == 1080 ? 1 : a.final == 1440 ? 2 : a.final == 2160 ? 3 : 0;
-  f.ayuda = idioma::tr("A la que se lleva cualquier vídeo, y se recuerda. La de la pantalla es el tope: más no se vería. Un vídeo que ya llega a la elegida no se toca.");
+  f.opciones = {idioma::tr("Pantalla"), "1080p", "1440p", "4K", "6K", "8K"};
+  f.elegido = a.final == 1080 ? 1 : a.final == 1440 ? 2 : a.final == 2160 ? 3 : a.final == 3240 ? 4 : a.final == 4320 ? 5 : 0;
+  f.ayuda = idioma::tr("A la que se lleva cualquier vídeo, y se recuerda. Con una menor que la pantalla, los vídeos que ya llegan a ella no se tocan. Con 6K u 8K se reescala a ese tamaño y luego se reduce a la pantalla: cuesta más y, medido, no se ve más nítido.");
   pon(f, "reesc:final");
   Hud::ItemPanel o;
   o.tipo = Hud::ItemPanel::Opciones, o.rotulo = idioma::tr("Resolución del vídeo");
-  o.opciones = {idioma::tr("Auto"), "360p", "480p", "720p", "1080p"};
-  o.elegido = a.origen == 360 ? 1 : a.origen == 480 ? 2 : a.origen == 720 ? 3 : a.origen == 1080 ? 4 : 0;
+  o.opciones = {idioma::tr("Auto"), "144p", "360p", "480p", "720p", "1080p"};
+  o.elegido = a.origen == 144 ? 1 : a.origen == 360 ? 2 : a.origen == 480 ? 3 : a.origen == 720 ? 4 : a.origen == 1080 ? 5 : 0;
   o.ayuda = idioma::tr("En Auto el visor la mide sola en la imagen, cada segundo. Si no acierta (lo dice el menú del cuadrito de los FPS), ponla a mano.");
   pon(o, "reesc:origen");
   Hud::ItemPanel n;
@@ -2610,7 +2610,7 @@ static void filasReescalado(Hud::State &st, std::vector<std::string> &ids) {
   pon(n, "reesc:nitidez");
   Hud::ItemPanel nt;
   nt.tipo = Hud::ItemPanel::Nota;
-  nt.rotulo = idioma::tr("Encendido de fábrica. Solo se sube lo que el reproductor estiró al doble o más (un 1080p o menos en 4K). Lo demás, y lo que no venga estirado en bilineal, se deja tal como llega.");
+  nt.rotulo = idioma::tr("Encendido de fábrica. Se sube todo lo que llegue a menos resolución que la pantalla (desde 1,4 veces: un 1440p o menos en 4K). Lo que ya va a la resolución de la pantalla, y lo que no venga estirado en bilineal, se deja tal como llega.");
   pon(nt, "");
 }
 static bool aplicarReescalado(const std::string &que, int sub, float frac, std::string *aviso) {
@@ -2620,11 +2620,11 @@ static bool aplicarReescalado(const std::string &que, int sub, float frac, std::
     clave = "reescalado", valor = a.puesto ? "no" : "si";
     dicho = idioma::tr(a.puesto ? "Reescalado apagado" : "Reescalado encendido");
   } else if (que == "final") {
-    if (sub < 0 || sub > 3) return false;
+    if (sub < 0 || sub > 5) return false;
     clave = "reescalado_final", valor = kFinalesReesc[sub] ? std::to_string(kFinalesReesc[sub]) : std::string("pantalla");
-    dicho = idioma::trf("Resolución final: {}", {sub == 0 ? std::string(idioma::tr("Pantalla")) : sub == 3 ? std::string("4K") : valor + "p"});
+    dicho = idioma::trf("Resolución final: {}", {sub == 0 ? std::string(idioma::tr("Pantalla")) : sub == 3 ? std::string("4K") : sub == 4 ? std::string("6K") : sub == 5 ? std::string("8K") : valor + "p"});
   } else if (que == "origen") {
-    if (sub < 0 || sub > 4) return false;
+    if (sub < 0 || sub > 5) return false;
     clave = "reescalado_origen", valor = kOrigenesReesc[sub] ? std::to_string(kOrigenesReesc[sub]) : std::string("auto");
     dicho = idioma::trf("Resolución del vídeo: {}", {sub == 0 ? std::string(idioma::tr("Auto")) : valor + "p"});
   } else if (que == "nitidez") {
