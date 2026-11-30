@@ -94,7 +94,7 @@ typedef struct OdvkProfCabecera {
 typedef struct OdvkFgCuenta {
   uint32_t magia, version;
   int32_t pid;
-  uint32_t relleno;
+  uint32_t modoPresenta;   /* (v1.27, en el hueco que era relleno) el VkPresentModeKHR de la cadena del juego + 1; 0 = no se sabe */
   uint64_t reales;   /* los del juego (encima de MAKO) */
   uint64_t salida;   /* los que salen de MAKO (debajo): reales y generados */
 } OdvkFgCuenta;

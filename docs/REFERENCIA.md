@@ -36,8 +36,13 @@ Lo que tienes:
   o las teclas Fin (encender/apagar), RePág y AvPág (multiplicador).
 - **El cuadrito de FPS enseña reales, generados y en pantalla en todos los modos**, también en ShaderHub y con Neural
   Forge; sin generación, solo los del juego.
-- **Límite de FPS** (Integraciones, para todos los juegos o para uno): limita los cuadros de verdad dentro del juego,
-  sin chocar con gamescope ni con MAKO. El `--framerate-limit` de gamescope, que no limitaba al juego, ya no se usa.
+- **Límite de FPS** (Integraciones, para todos los juegos o para uno): Automático, Pantalla, 30, 45, 60, 90, 120 o Sin
+  límite. *Automático* (de fábrica) mira a qué pantalla va el juego al abrirlo: en un CRT (4:3 o de menos de 100 Hz) lo
+  hace presentar sincronizado con su refresco (FIFO), y en un monitor moderno lo deja como esté. *Pantalla* lo sincroniza
+  siempre. Un número limita los cuadros de verdad dentro del juego, sin chocar con gamescope ni con MAKO. El
+  `--framerate-limit` de gamescope, que no limitaba al juego, ya no se usa.
+- **Nunca menos de 45 cuadros de verdad por culpa del multiplicador**: un perfil fijo que dejaría al juego por debajo
+  pasa a adaptativo solo.
 - **Sincronía adaptativa (VRR) de gamescope**: un interruptor en su sección, apagado de fábrica.
 
 ### Lo nuevo de la 1.26

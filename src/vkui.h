@@ -400,6 +400,8 @@ public:
          gamescope: fijo y dentro de gamescope, el menu dice en cuantos cuadros de verdad deja MAKO al juego */
       bool adaptativa = false, enGamescope = false;
       float hzPantalla = 0.0f;
+      /* (v1.27) como presenta el juego, de su capa: el VkPresentModeKHR de su cadena, o -1 si no se sabe (2 y 3 son FIFO) */
+      int modoPresenta = -1;
     } fg;
     /* (v1.14) en la pestana Juegos, en medio del pie del panel: el parametro de Steam para la profundidad de DLSS y
        su boton Copiar (Rodolfo: «el parametro ahi, por el centro»). `pieParametro` vacio = no sale. Recien copiado

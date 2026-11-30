@@ -77,7 +77,34 @@ hacerlo mas simple, y dime donde se debe activar o configurar, y si se puede hac
   MEDIDO con la capa de esta compilación (reales + generados): límite 50 sin MAKO, 50 + 0 con FIFO y sin ella; límite 50
   y MAKO adaptativo a 75 Hz, 50 + 25; límite 30 y adaptativo x4 a 165 Hz, 30 + 90; límite 60 y un perfil fijo x2 a
   165 Hz, 60 + 60; sin límite, 75 + 0. La línea se comprobó con `odysseyvk integraciones ver` en una casa de prueba
-  (el `--framerate-limit 50` escrito a mano sale como `ODYSSEYVK_FPS=50`) y la fila, en el panel de prueba.
+  (el `--framerate-limit 50` escrito a mano sale como `ODYSSEYVK_FIFO=1 ODYSSEYVK_FPS=50`) y la fila, en el panel de
+  prueba. Un límite numérico va siempre con FIFO (ver abajo).
+- **Cada monitor con su máximo, y FIFO donde hace falta.** Rodolfo: «recuerda que el monitor maxea a 165 cuadros»,
+  «siempre considera el max de cada monitor», «un limite bajo como el de 75 si no corre en fifo corre horrendo», «no te
+  lo exijo, pero detectalo», «en un monitor moderno no me afecta pero en un crt si», «nota el crt por las resoluciones:
+  son 4:3 o mi upscale a 16:10». El «Límite de FPS» queda en Automático (de fábrica), Pantalla, 30, 45, 60, 90, 120 y Sin
+  límite:
+  - **Automático**: `odysseyvk juego`, al lanzar, mira a qué pantalla va el juego (la que apuntó el panel o la activa de
+    KWin) y cómo es (su refresco y su proporción, que KWin da por D-Bus también dentro de gamescope). Si es un CRT (de
+    4:3, de menos de 100 Hz, o el juego va con gamescope en 16:10 habiendo una de 4:3 conectada), el juego presenta en
+    FIFO; si no, como él quiera. Probado con sus dos pantallas: a DP-7 (4:3, 75 Hz), FIFO; a DP-4 (165 Hz), libre. No
+    pone nada en la línea de Steam: las de ahora no cambian.
+  - **Pantalla**: FIFO siempre. Un cuadro por refresco de la pantalla en la que esté, así que el máximo de cada monitor
+    se respeta sin tener que saber la cifra y aunque la ventana cambie de pantalla.
+  - **FIFO lo fuerza la capa** (`ODYSSEYVK_FIFO=1`): la cadena de presentación se crea en FIFO pida lo que pida el
+    juego, y sus cambios de modo también. MEDIDO con vkcube pidiendo el modo inmediato (que da 21 500 cuadros): 75
+    exactos a 75 Hz; con MAKO adaptativo, 75 + 0; con límite 50, 50 + 25; MAKO fijo x2 a 165 Hz, 82 + 82; límite 60 y
+    adaptativo a 165 Hz, 60 + 105. Esconderle al juego los demás modos no vale: vkcube se cierra.
+  - **Se detecta y se dice**: la capa le pasa al visor cómo presenta el juego («[presenta] el juego presenta sin FIFO,
+    a su aire»), y el menú del cuadrito lo avisa con el refresco de esa pantalla.
+- **Mínimo, 45 cuadros de verdad** (Rodolfo: «si no se usa un juego va a bajar por debajo de 30», «de preferencia que
+  alcance 45 reales», «de minimo»). Un perfil de MAKO fijo, de cualquier origen, que dentro de gamescope dejaría al
+  juego por debajo de 45 (refresco ÷ multiplicador: x4 a 165 Hz son 41; x2 a 75 Hz, 37) pasa a adaptativo solo, una vez
+  por juego y sesión. Y el objetivo del adaptativo (`target_fps`, lo que usa MAKO cuando gamescope no le da el refresco)
+  es el de la pantalla en la que está el juego: el perfil va por juego y el juego cambia de monitor.
+- **LSFG pide MAILBOX** (Rodolfo: «lsfg no soporta fifo sin VKD3D_SWAPCHAIN_PRESENT_MODE=MAILBOX»). Con el modelo de
+  Lossless Scaling encendido en el perfil de MAKO del juego, `odysseyvk juego` lo lanza con esa variable (si su línea no
+  dice otra cosa) y sin FIFO forzado; el límite numérico sigue valiendo. Sin probar: no hay aquí un juego con LSFG.
 - **La sincronía adaptativa de gamescope, con su interruptor** (sección Gamescope: `--adaptive-sync`), apagada de
   fábrica. Sin medir: el compositor de prueba no tiene pantalla, y de las suyas DP-7 no tiene frecuencia variable y en
   DP-4 el 3D la apaga durante la sesión. Con ella o sin ella la generación adaptativa apunta al refresco que le dice

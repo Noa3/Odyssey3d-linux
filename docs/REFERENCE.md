@@ -35,8 +35,13 @@ What you get:
   keys End (on/off), Page Up and Page Down (multiplier).
 - **The FPS box shows real, generated and on-screen frames in every mode**, including ShaderHub and with Neural Forge;
   without generation, only the game's.
-- **FPS limit** (Integrations, for every game or for one): limits the real frames inside the game, without clashing
-  with gamescope or MAKO. Gamescope's `--framerate-limit`, which did not limit the game, is no longer used.
+- **FPS limit** (Integrations, for every game or for one): Automatic, Display, 30, 45, 60, 90, 120 or No limit.
+  *Automatic* (the default) checks which display the game opens on: on a CRT (4:3 or below 100 Hz) it makes the game
+  present in sync with its refresh (FIFO), and on a modern monitor it leaves it alone. *Display* always syncs it. A
+  number limits the real frames inside the game, without clashing with gamescope or MAKO. Gamescope's
+  `--framerate-limit`, which did not limit the game, is no longer used.
+- **Never below 45 real frames because of the multiplier**: a fixed profile that would hold the game below that
+  switches to adaptive on its own.
 - **Gamescope adaptive sync (VRR)**: a switch in its section, off by default.
 
 ### New in 1.26

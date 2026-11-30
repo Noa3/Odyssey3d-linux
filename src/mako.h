@@ -129,6 +129,7 @@ struct Perfil {
      multiplicador y deja al juego en refresco / multiplicador cuadros de verdad; adaptativo, el juego da los suyos y MAKO
      genera los que faltan hasta el refresco. `adaptativaDicha`: el perfil lo dice (si no, nadie lo eligio) */
   bool adaptativa = false, adaptativaDicha = false;
+  int objetivo = 0;           /* target_fps: el objetivo del adaptativo cuando gamescope no le da el refresco; 0 = no lo dice */
   /* (v1.18) el reescalado de MAKO (Rodolfo: «opcionalmente puedas añadir escalado con Maco»): el juego dibuja a
      pantalla / factor y MAKO lo sube. COMPROBADO con `mako-cli validate`: el metodo es «mako» (el suyo, sin nada mas),
      «ls1» o «ls1-performance» (los de Lossless Scaling: hace falta su Lossless.dll); el factor, de 1 a 2; la nitidez, de

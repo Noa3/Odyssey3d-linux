@@ -1132,6 +1132,36 @@ static void leerFg(Hud::State::Fg &g) {
     g.adaptativa = err.empty();
   } else {
     g.adaptativa = p.existe ? p.adaptativa : true;   /* sin perfil: el que se cree sera adaptativo */
+    /* (v1.27) Rodolfo: «siempre considera el max de cada monitor», «si no se usa un juego va a bajar por debajo de 30», «de
+       preferencia que alcance 45 reales», «de minimo». Dos cosas, con el refresco de la pantalla en la que esta el juego
+       (g.hzPantalla: 165 en una, 75 en otra):
+         - un perfil FIJO de cualquier origen que, dentro de gamescope, dejaria al juego por debajo de 45 cuadros de verdad
+           (refresco / multiplicador: x4 a 165 Hz son 41; x2 a 75 Hz, 37) pasa a adaptativo, una vez por juego y sesion (si
+           alguien lo vuelve a poner fijo, se respeta);
+         - el objetivo del adaptativo (`target_fps`, lo que MAKO usa cuando gamescope no le da el refresco) es el de ESTA
+           pantalla: el perfil va por juego y el juego cambia de monitor */
+    static std::set<std::string> pasados;
+    const int mult = std::max(2, std::min(4, p.multiplicador));
+    const int hz = (int)std::lround(std::min(1000.0f, g.hzPantalla));
+    std::string err;
+    if (p.existe && p.puesta && !p.adaptativa && g.enJuego && g.enGamescope && hz > 10 && (float)hz / (float)mult < 45.0f &&
+        pasados.insert(g.exe).second) {
+      if (mako::fijar(g.exe, clavesAdaptativa(mult, g.hzPantalla), &err)) {
+        g.adaptativa = true;
+        g.aviso = idioma::trf("Fijo x{} dejaba al juego en {} cuadros de verdad a {} Hz: pasado a adaptativo",
+                              {std::to_string(mult), std::to_string((int)std::lround((float)hz / (float)mult)), std::to_string(hz)});
+        std::printf("[fg] %s · fijo x%d a %d Hz dejaba al juego en %d cuadros de verdad (menos de 45): su perfil pasa a adaptativo\n",
+                    g.exe.c_str(), mult, hz, (int)std::lround((float)hz / (float)mult));
+      } else {
+        std::printf("[fg] %s · fijo x%d a %d Hz deja al juego en menos de 45 cuadros de verdad, y no se pudo pasar a adaptativo: %s\n",
+                    g.exe.c_str(), mult, hz, err.c_str());
+      }
+      std::fflush(stdout);
+    } else if (p.existe && p.adaptativa && hz > 10 && p.objetivo != hz && p.nombre.rfind("OdysseyVK", 0) == 0) {
+      if (mako::fijar(g.exe, {{"target_fps", std::to_string(hz)}}, &err))
+        std::printf("[fg] %s · el objetivo del adaptativo pasa a %d (el refresco de esta pantalla; era %d)\n", g.exe.c_str(), hz, p.objetivo);
+      std::fflush(stdout);
+    }
   }
   g.flujo = (int)std::lround(p.flujo * 100.0);
   g.rendimiento = p.rendimiento;
@@ -1260,7 +1290,7 @@ static Reescalado g_reescala;
 
 /* (v1.18) lo que cuenta el contador de la capa, debajo de MAKO (capa/protocolo.h, OdvkFgCuenta): la region del juego que
    corre, y sus cuadros reales y generados por segundo, sacados de las dos cuentas cada segundo. Falso si no hay */
-static bool leerCuentaFg(long pid, double t, float *reales, float *generados, bool *conSalida) {
+static bool leerCuentaFg(long pid, double t, float *reales, float *generados, bool *conSalida, int *modoPresenta) {
   static long pidVisto = -1;
   static bool salidaViva = false;
   static const OdvkFgCuenta *c = nullptr;
@@ -1299,6 +1329,7 @@ static bool leerCuentaFg(long pid, double t, float *reales, float *generados, bo
     t0 = t, r0 = r1, s0 = s1;
   }
   *reales = r, *generados = g, *conSalida = salidaViva;
+  *modoPresenta = (int)c->modoPresenta - 1;   /* (v1.27) -1 = la capa no lo dice (una anterior a la 1.27) */
   return true;
 }
 
@@ -6309,7 +6340,18 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           {
             float r = 0.0f, g = 0.0f;
             bool conSalida = false;
-            const bool hay = leerCuentaFg((long)ajenas::juegoDeLaVentana(pid), ahoraA, &r, &g, &conSalida);
+            int modoP = -1;
+            const bool hay = leerCuentaFg((long)ajenas::juegoDeLaVentana(pid), ahoraA, &r, &g, &conSalida, &modoP);
+            /* (v1.27) como presenta el juego (Rodolfo: «no te lo exijo, pero detectalo»): se dice una vez por cambio */
+            if (!hay) modoP = -1;
+            if (modoP != fgC.modoPresenta) {
+              fgC.modoPresenta = modoP, ui.inputChanged = true;
+              if (modoP >= 0)
+                std::printf("[presenta] el juego presenta %s (modo %d de Vulkan)%s\n",
+                            modoP == 2 || modoP == 3 ? "en FIFO, sincronizado con la pantalla" : "sin FIFO, a su aire", modoP,
+                            modoP == 2 || modoP == 3 ? "" : ": en una pantalla de refresco bajo se ve a saltos (Integraciones, «Límite de FPS» → «Pantalla»)"),
+                std::fflush(stdout);
+            }
             if (hay && !conSalida) {
               if (fgC.enJuego && fgC.puesta && fgC.enPantalla > 0.5f && r > 0.5f) g = std::max(0.0f, fgC.enPantalla - r);
               else r = g = 0.0f;
@@ -6317,8 +6359,8 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             fgC.reales = hay ? r : 0.0f, fgC.generados = hay ? g : 0.0f;
           }
           if (antes != std::lround(fgC.reales) * 100000 + std::lround(fgC.generados)) ui.inputChanged = true;
-        } else if (ui.hud.state().fg.reales > 0.0f) {
-          ui.hud.state().fg.reales = ui.hud.state().fg.generados = 0.0f, ui.inputChanged = true;
+        } else if (ui.hud.state().fg.reales > 0.0f || ui.hud.state().fg.modoPresenta >= 0) {
+          ui.hud.state().fg.reales = ui.hud.state().fg.generados = 0.0f, ui.hud.state().fg.modoPresenta = -1, ui.inputChanged = true;
         }
         Hud::State &hsA = ui.hud.state();
         if (e.menuVkd && !apartada) {

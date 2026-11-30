@@ -1513,6 +1513,8 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     else if (!g.generador && !g.lsfg) pie = idioma::tr("MAKO no tiene con qué generar: instala MAKO FG con el botón (no pide root) o pon Lossless Scaling en Steam.");
     else if (g.modelo == 1 && !g.generador) pie = idioma::tr("MAKO FG no está instalado: instálalo con el botón (no pide root); mientras, LSFG ya genera.");
     else if (g.modelo == 0 && !g.lsfg) pie = idioma::tr("Lossless Scaling no está en Steam: elige MAKO FG.");
+    else if (!g.puesta && g.modoPresenta >= 0 && g.modoPresenta != 2 && g.modoPresenta != 3 && g.hzPantalla > 1.0f)
+      pie = idioma::trf("El juego no presenta sincronizado con la pantalla (sin FIFO): a {} Hz puede verse a saltos. En Integraciones, «Límite de FPS» → «Pantalla» lo sincroniza con el máximo de cada pantalla.", {std::to_string((int)std::lround(g.hzPantalla))});   /* (v1.27) */
     else if (!g.enJuego) pie = idioma::tr("MAKO no está cargado en este juego: hay que volver a abrirlo (con gamescope solo entra con la generación encendida). Lo que elijas se guarda para cuando lo esté.");
     else if (g.modelo == 1 && !g.generadorJuego)
       pie = idioma::tr("MAKO FG está instalado, pero este juego se abrió sin él: vale al volver a abrirlo (Integraciones se lo da con Steam cerrado).");

@@ -2296,6 +2296,52 @@ static bool dentroDeGamescope() {
    hacer falta) es la que dejo en blanco a Raji y a Harold Halibut el 29-nov, con la marca de «pendiente» puesta desde las
    17:55. Asi vale desde el siguiente arranque del juego, sin cerrar Steam; y encender o apagar la generacion de cuadros
    de un juego con gamescope vale tambien al volver a abrirlo */
+/* (v1.27) El refresco de la pantalla a la que va el juego que se lanza, o 0 si no se sabe (Rodolfo: «siempre considera el
+   max de cada monitor», «en un monitor moderno no me afecta pero en un crt si»). La pantalla: la que apunto el panel al
+   lanzarlo (`lanzado-en`, hasta 3 minutos antes) o, si no, la activa de KWin, que es donde abre las ventanas nuevas. Su
+   refresco: el que dice KWin (por D-Bus, que vale tambien dentro de gamescope, donde no hay otro modo de preguntarlo) */
+static double refrescoDeLaPantallaDelJuego(const std::string &appid, std::string *cual, bool *es43) {
+  std::string conector;
+  {
+    const std::string ruta = rutaEstadoOdyssey("lanzado-en");
+    struct stat sb{};
+    std::string txt;
+    if (::stat(ruta.c_str(), &sb) == 0 && ::time(nullptr) - sb.st_mtime < 180 && readSmallFile(ruta, txt)) {
+      std::istringstream in(txt);
+      std::string c, a;
+      std::getline(in, c);
+      std::getline(in, a);
+      if (strTrim(a) == appid) conector = strTrim(c);
+    }
+  }
+  const char *qd = "qdbus6";
+  std::string out;
+  if (runCapture("command -v qdbus6 >/dev/null 2>&1 && echo si || echo no", out) != 0 || strTrim(out) != "si") qd = "qdbus";
+  if (conector.empty()) {
+    out.clear();
+    if (runCapture(std::string(qd) + " org.kde.KWin /KWin org.kde.KWin.activeOutputName 2>/dev/null", out) == 0) conector = strTrim(out);
+  }
+  if (conector.empty()) return 0.0;
+  out.clear();
+  if (runCapture(std::string(qd) + " org.kde.KWin /KWin org.kde.KWin.supportInformation 2>/dev/null", out) != 0) return 0.0;
+  /* «Name: DP-7» y, unas lineas despues, «Refresh Rate: 74959» (milihercios) */
+  std::istringstream in(out);
+  std::string l;
+  bool esta = false;
+  while (std::getline(in, l)) {
+    l = strTrim(l);
+    if (l.rfind("Name:", 0) == 0) esta = strTrim(l.substr(5)) == conector;
+    else if (esta && l.rfind("Geometry:", 0) == 0) {   /* «Geometry: 2560,0,2048x1536»: su proporcion */
+      int gx = 0, gy = 0, gw = 0, gh = 0;
+      if (std::sscanf(l.c_str() + 9, " %d,%d,%dx%d", &gx, &gy, &gw, &gh) == 4 && gh > 0 && es43) *es43 = gw * 10 < gh * 15;
+    } else if (esta && l.rfind("Refresh Rate:", 0) == 0) {
+      if (cual) *cual = conector;
+      return std::atof(l.c_str() + 13) / 1000.0;
+    }
+  }
+  return 0.0;
+}
+
 static void arreglarEntornoDelJuego(const std::string &appid) {
   const bool gs = dentroDeGamescope();
   const integ::Estado e = integ::cargar();
@@ -2324,12 +2370,62 @@ static void arreglarEntornoDelJuego(const std::string &appid) {
   if (!appid.empty()) {
     const integ::Ajustes a = integ::efectivo(e, appid);
     const auto f = a.find("fps");
-    const int n = f == a.end() ? 0 : std::atoi(f->second.c_str());
-    if (n >= 10) {
-      std::fprintf(stderr, "[odysseyvk] el juego %s va limitado a %d cuadros por segundo\n", appid.c_str(), n);
-      ::setenv("ODYSSEYVK_FPS", std::to_string(n).c_str(), 1);
-    } else {
+    const std::string v = f == a.end() ? std::string() : f->second;
+    const int n = std::atoi(v.c_str());
+    /* (v1.27) Rodolfo: «lsfg no soporta fifo sin VKD3D_SWAPCHAIN_PRESENT_MODE=MAILBOX». Con el modelo de Lossless Scaling
+       encendido en el perfil de MAKO de este juego: el juego va con esa variable (si su linea no dice ya otra cosa) y NO
+       se fuerza FIFO; el limite numerico, que no depende del modo de presentacion, sigue valiendo */
+    bool lsfg = false;
+    if (mako::instalado()) {
+      const std::string exe = mako::exeDeJuego(appid, integ::exeDe(e, appid));
+      const mako::Perfil p = exe.empty() ? mako::Perfil{} : mako::leer(exe);
+      lsfg = p.existe && p.puesta && p.modelo == "lossless-scaling";
+    }
+    if (lsfg) {
+      if (!std::getenv("VKD3D_SWAPCHAIN_PRESENT_MODE")) ::setenv("VKD3D_SWAPCHAIN_PRESENT_MODE", "MAILBOX", 1);
+      std::fprintf(stderr, "[odysseyvk] el juego %s genera con LSFG: va con VKD3D_SWAPCHAIN_PRESENT_MODE=%s y sin FIFO forzado\n", appid.c_str(),
+                   std::getenv("VKD3D_SWAPCHAIN_PRESENT_MODE"));
+      ::unsetenv("ODYSSEYVK_FIFO");
+      if (n >= 10) ::setenv("ODYSSEYVK_FPS", std::to_string(n).c_str(), 1);
+      else ::unsetenv("ODYSSEYVK_FPS");
+    } else if (n >= 10 || v == "pantalla") {
+      std::fprintf(stderr, "[odysseyvk] el juego %s presenta sincronizado con su pantalla (FIFO)%s\n", appid.c_str(),
+                   n >= 10 ? (", limitado a " + std::to_string(n) + " cuadros por segundo").c_str() : "");
+      ::setenv("ODYSSEYVK_FIFO", "1", 1);
+      if (n >= 10) ::setenv("ODYSSEYVK_FPS", std::to_string(n).c_str(), 1);
+      else ::unsetenv("ODYSSEYVK_FPS");
+    } else if (v == "0") {
       ::unsetenv("ODYSSEYVK_FPS");
+      ::setenv("ODYSSEYVK_FIFO", "0", 1);
+    } else {
+      /* «auto», lo de fabrica: FIFO solo donde hace falta, en un CRT (un cuadro fuera de su refresco se ve a saltos); en un
+         monitor moderno el juego presenta como el quiera. El CRT se reconoce (Rodolfo: «nota el crt por las resoluciones»,
+         «son 4:3 o mi upscale a 16:10») por la pantalla a la que va el juego, si es de 4:3 o de menos de 100 Hz, o porque
+         el juego va con gamescope en 16:10 habiendo una pantalla de 4:3 conectada (la proporcion que se le pone para ella) */
+      std::string cual;
+      bool es43 = false;
+      const double hz = refrescoDeLaPantallaDelJuego(appid, &cual, &es43);
+      bool para43 = false;
+      {
+        const auto de = [&](const char *k) { const auto it = a.find(k); return it == a.end() ? std::string() : it->second; };
+        const auto es1610 = [](const std::string &m) {
+          int w = 0, h = 0;
+          return std::sscanf(m.c_str(), "%dx%d", &w, &h) == 2 && h > 0 && w * 10 == h * 16;
+        };
+        if (de("gamescope") == "1" && (es1610(de("render")) || es1610(de("salida"))))
+          for (const pantallas::Pantalla &pq : pantallas::lista())
+            if (pq.alto > 0 && pq.ancho * 10 < pq.alto * 15) para43 = true;
+      }
+      ::unsetenv("ODYSSEYVK_FPS");
+      if (es43 || para43 || (hz > 10.0 && hz < 100.0)) {
+        std::fprintf(stderr, "[odysseyvk] el juego %s va a un CRT (%s%s%s): presenta sincronizado con su refresco (FIFO)\n", appid.c_str(),
+                     cual.empty() ? "" : (cual + ", ").c_str(), es43 ? "de 4:3" : para43 ? "gamescope en 16:10 para la de 4:3" : "",
+                     hz > 10.0 ? ((es43 || para43 ? ", " : "") + std::to_string((int)std::lround(hz)) + " Hz").c_str() : "");
+        ::setenv("ODYSSEYVK_FIFO", "1", 1);
+      } else {
+        if (hz > 10.0) std::fprintf(stderr, "[odysseyvk] el juego %s va a %s, a %.0f Hz: presenta como el quiera\n", appid.c_str(), cual.c_str(), hz);
+        ::unsetenv("ODYSSEYVK_FIFO");
+      }
     }
   }
   /* MAKO, como lo decide integ::paraLinea: sin gamescope, puesto; con gamescope, solo con la generacion de cuadros de este

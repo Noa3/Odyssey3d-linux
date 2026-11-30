@@ -86,6 +86,7 @@
 
 namespace {
 /* (v1.18) la cuenta de la generacion de cuadros de MAKO: ver el contador, al final */
+extern std::atomic<uint32_t> g_modoPresenta;   /* (v1.27) como presenta el juego: ver contarReal */
 void contarReal();
 
 std::mutex g_mx;
@@ -553,6 +554,31 @@ bool sonda() {
   return s;
 }
 /* fase 2: la profundidad al visor, salvo ODYSSEYVK_COMPARTIR=0 */
+/* (v1.27) LA PRESENTACION EN FIFO, FORZADA: ODYSSEYVK_FIFO=1 (Integraciones → «Límite de FPS»: todo menos «Sin límite»).
+   Rodolfo: «siempre considera el max de cada monitor», «es importante porque un limite bajo como el de 75 si no corre en
+   fifo corre horrendo». En FIFO el juego presenta un cuadro por refresco de la pantalla en la que este (dentro de
+   gamescope, el refresco que gamescope toma de esa pantalla): como mucho el maximo de ESE monitor, 165 en uno y 75 en
+   otro, sin que nadie tenga que saber la cifra y aunque la ventana cambie de pantalla. Sin FIFO, un juego que dibuja a
+   su aire en una pantalla de 75 Hz deja cada refresco con el cuadro que pille: a saltos.
+   Se hace en dos sitios: la cadena que pida otro modo se crea en FIFO, y los cambios de modo por presentacion
+   (VK_EXT_swapchain_maintenance1) van a FIFO. Al juego NO se le esconden los demas modos: MEDIDO el 29-nov, vkcube
+   pidiendo el modo inmediato con solo FIFO en la lista se cierra («Present mode specified is not supported»); creando
+   su cadena en FIFO sin decirle nada, 75 cuadros exactos a 75 Hz (pedia el inmediato, que da 21 500) */
+int fifoForzado() {
+  static const int f = [] {
+    const char *e = std::getenv("ODYSSEYVK_FIFO");
+    return e && (e[0] == '1' || e[0] == '2') && !inerte() ? 1 : 0;
+  }();
+  return f;
+}
+bool limiteActivo() {
+  static const bool l = [] {
+    const char *e = std::getenv("ODYSSEYVK_FPS");
+    return e && std::atoi(e) >= 10 && !inerte();
+  }();
+  return l;
+}
+
 bool compartirActivo() {
   static const bool c = [] {
     const char *e = std::getenv("ODYSSEYVK_COMPARTIR");
@@ -1944,7 +1970,28 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateSwapchainKHR(VkDevice device, const VkSwapc
   VkSwapchainCreateInfoKHR c = *ci;
   if (sonda()) c.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;   /* para copiar el cuadro con el HUD */
   bool copiable = sonda();
+  /* (v1.27) en FIFO (ver fifoForzado): el modo de la cadena y, si trae la lista de modos entre los que piensa cambiar, esa
+     lista (es del juego: se le devuelve como estaba al volver) */
+  static const VkPresentModeKHR kFifo = VK_PRESENT_MODE_FIFO_KHR;
+  VkSwapchainPresentModesCreateInfoEXT *lista = nullptr;
+  uint32_t listaN = 0;
+  const VkPresentModeKHR *listaP = nullptr;
+  if (fifoForzado()) {
+    if (c.presentMode != VK_PRESENT_MODE_FIFO_KHR) {
+      anota("[fifo] la cadena pedia el modo de presentacion %d: se crea en FIFO (ODYSSEYVK_FIFO)", (int)c.presentMode);
+      c.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    }
+    for (VkBaseOutStructure *p = (VkBaseOutStructure *)c.pNext; p; p = p->pNext)
+      if (p->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODES_CREATE_INFO_EXT) {
+        lista = (VkSwapchainPresentModesCreateInfoEXT *)p;
+        listaN = lista->presentModeCount, listaP = lista->pPresentModes;
+        lista->presentModeCount = 1, lista->pPresentModes = &kFifo;
+        break;
+      }
+  }
   VkResult r = d->createSwapchain(device, &c, a, sw);
+  if (lista) lista->presentModeCount = listaN, lista->pPresentModes = listaP;
+  if (r == VK_SUCCESS) g_modoPresenta.store((uint32_t)c.presentMode + 1);   /* (v1.27) para el visor */
   if (r != VK_SUCCESS && sonda()) {
     copiable = false;
     r = d->createSwapchain(device, ci, a, sw);
@@ -2140,6 +2187,31 @@ void limitarFps() {
 
 VKAPI_ATTR VkResult VKAPI_CALL QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
   limitarFps();
+  /* (v1.27) en FIFO: los cambios de modo que traiga esta presentacion (de vuelta como estaban al salir, por donde se salga) */
+  struct ModosDeVuelta {
+    VkSwapchainPresentModeInfoEXT *m = nullptr;
+    const VkPresentModeKHR *antes = nullptr;
+    std::vector<VkPresentModeKHR> fifo;
+    ~ModosDeVuelta() {
+      if (m) m->pPresentModes = antes;
+    }
+  } modos;
+  if (fifoForzado())
+    for (VkBaseOutStructure *p = (VkBaseOutStructure *)pi->pNext; p; p = p->pNext)
+      if (p->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) {
+        modos.m = (VkSwapchainPresentModeInfoEXT *)p;
+        modos.antes = modos.m->pPresentModes;
+        modos.fifo.assign(modos.m->swapchainCount, VK_PRESENT_MODE_FIFO_KHR);
+        modos.m->pPresentModes = modos.fifo.data();
+        break;
+      }
+  /* (v1.27) y el modo al que cambia el juego en esta presentacion, para el visor */
+  for (const VkBaseInStructure *p = (const VkBaseInStructure *)pi->pNext; p; p = p->pNext)
+    if (p->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) {
+      const VkSwapchainPresentModeInfoEXT *mi = (const VkSwapchainPresentModeInfoEXT *)p;
+      if (mi->swapchainCount > 0 && mi->pPresentModes) g_modoPresenta.store((uint32_t)mi->pPresentModes[0] + 1, std::memory_order_relaxed);
+      break;
+    }
   Dispositivo *d;
   bool capturar;
   std::vector<Dispositivo::Aplazado> soltar;
@@ -2946,7 +3018,9 @@ PFN_vkVoidFunction gancho(const char *n) {
     G("vkCmdEndRendering", CmdEndRendering);
     G("vkCmdEndRenderingKHR", CmdEndRenderingKHR);
   }
-  if (sonda() || hudActivo() || compartirActivo() || nombresActivo()) G("vkQueuePresentKHR", QueuePresentKHR);   /* los cuadros */
+  if (sonda() || hudActivo() || compartirActivo() || nombresActivo() || limiteActivo() || fifoForzado())
+    G("vkQueuePresentKHR", QueuePresentKHR);   /* los cuadros */
+  if (fifoForzado()) G("vkCreateSwapchainKHR", CreateSwapchainKHR);   /* (v1.27) */
   if (nombresActivo()) {   /* (v1.18) la sonda de nombres: ver SetDebugUtilsObjectNameEXT */
     G("vkSetDebugUtilsObjectNameEXT", SetDebugUtilsObjectNameEXT);
     G("vkCmdDispatch", CmdDispatch);
@@ -3040,6 +3114,9 @@ namespace {
 std::atomic<OdvkFgCuenta *> g_fgCuenta{nullptr};
 bool g_fgMia = false;
 
+/* (v1.27) como presenta el juego (el VkPresentModeKHR de su cadena + 1), para que el visor lo sepa (Rodolfo: «no te lo
+   exijo, pero detectalo»): va a la region de la cuenta */
+std::atomic<uint32_t> g_modoPresenta{0};
 void abrirFg();
 /* (v1.27) Los reales se cuentan SIEMPRE, con el contador debajo de MAKO o sin el (Rodolfo: «el fps no muestra los
    generados»). El contador no va con Neural Forge (ver integraciones.cpp: traeria a MAKO encima de Neural Forge), que es
@@ -3056,6 +3133,8 @@ void contarReal() {
     if (!c) return;
   }
   __atomic_fetch_add(&c->reales, 1, __ATOMIC_RELAXED);
+  const uint32_t m = g_modoPresenta.load(std::memory_order_relaxed);
+  if (c->modoPresenta != m) c->modoPresenta = m;
 }
 
 std::string nombreFg() { return "/odysseyvk-fg-" + std::to_string((long)getpid()); }

@@ -344,7 +344,7 @@ const Ajustes &deFabrica() {
                             {"salida", "3840x2160"},  {"escala", "stretch"},    {"pantalla_completa", "1"},
                             {"cursor", "1"},          {"gs_otros", ""},         {"opciones", ""},
                             {"hdr_gamescope", "0"},   {"hdr_juego", "0"},   /* (v1.18) el HDR: ver linea() */
-                            {"fps", "0"},             {"vrr", "0"}};
+                            {"fps", "auto"},          {"vrr", "0"}};
   return a;
 }
 
@@ -606,7 +606,16 @@ std::string linea(const Ajustes &a, const std::string &nfExe, const std::string 
   }
   /* (v1.27) el limite de FPS del juego: lo aplica la capa de OdysseyVK dentro del juego, encima de MAKO y de gamescope
      (limitarFps en capa/odysseyvk_capa.cpp), asi que solo sale con ODYSSEYVK=1 */
-  if (si("odysseyvk") && std::atoi(val("fps").c_str()) >= 10) vars.push_back("ODYSSEYVK_FPS=" + std::to_string(std::atoi(val("fps").c_str())));
+  /* «pantalla»: sincronizado con la pantalla en la que corra (ODYSSEYVK_FIFO=1: la capa fuerza la presentacion en FIFO, que
+     es un cuadro por refresco de ESA pantalla, sin tener que saber su cifra); un numero: lo mismo y, ademas, ese limite;
+     «0» (sin limite): ODYSSEYVK_FIFO=0, dicho, para que no se confunda con «auto», que es de fabrica y no pone nada en la
+     linea (lo decide `odysseyvk juego` al lanzar, segun la pantalla a la que vaya el juego) */
+  if (si("odysseyvk") && (val("fps") == "pantalla" || std::atoi(val("fps").c_str()) >= 10)) {
+    vars.push_back("ODYSSEYVK_FIFO=1");
+    if (std::atoi(val("fps").c_str()) >= 10) vars.push_back("ODYSSEYVK_FPS=" + std::to_string(std::atoi(val("fps").c_str())));
+  } else if (si("odysseyvk") && val("fps") == "0") {
+    vars.push_back("ODYSSEYVK_FIFO=0");
+  }
   /* (v1.18) dentro de gamescope el juego va sin la capa WSI de gamescope. Primero fue solo con MAKO (Rodolfo: «se rompio
      stray», «prioriza que se mantenga corriendo gamescope a menos que no haya otra»). MEDIDO el 27 y el 28-nov con Stray
      (gamescope 3.17.0, MAKO 5.0.0): con las dos, al abrir MAKO su generador gamescope dice «timeline: SyncobjFdToHandle
@@ -695,6 +704,7 @@ bool leerLinea(const std::string &lin, Leida &l) {
   const size_t c = (size_t)cmd;
   a["opciones"] = crudo(c + 1, t.size());
   size_t i = 0;
+  a["fps"] = "auto";    /* (v1.27) sin nada que lo diga en la linea, lo de fabrica */
   bool gsHdr = false;   /* (v1.18) gamescope trae --hdr-enabled */
   if (c > 0 && nombreBase(t[0].texto) == "gamescope") {
     a["gamescope"] = "1", a["reescalado"] = "0", a["pantalla_completa"] = "0", a["cursor"] = "0";
@@ -793,6 +803,10 @@ bool leerLinea(const std::string &lin, Leida &l) {
     }
     if (!nuestra && nombre == "ODYSSEYVK_FPS" && std::atoi(valor.c_str()) >= 10) {   /* (v1.27) */
       a["fps"] = std::to_string(std::atoi(valor.c_str()));
+      nuestra = true;
+    }
+    if (!nuestra && nombre == "ODYSSEYVK_FIFO" && (valor == "1" || valor == "0")) {   /* (v1.27) sola: «pantalla», o sin limite */
+      if (std::atoi(a["fps"].c_str()) < 10) a["fps"] = valor == "1" ? "pantalla" : "0";
       nuestra = true;
     }
     if (!nuestra && nombre == "ODYSSEYVK_CONTAR_MAKO" && valor == "1" && !contar) {   /* (v1.18) */

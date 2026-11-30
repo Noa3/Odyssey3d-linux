@@ -1894,15 +1894,26 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
   /* (v1.27) el limite de FPS (Rodolfo: «si quiero un refresh rate limitado, que se autoajusten para que no se conflictuen
      y no causen los tirones»). Uno solo, y lo aplica nuestra capa dentro del juego: gamescope y MAKO no hay que tocarlos */
   {
-    static const int kLim[8] = {0, 30, 40, 50, 60, 75, 90, 120};
+    /* «Pantalla» (Rodolfo: «siempre considera el max de cada monitor», «un limite bajo como el de 75 si no corre en fifo
+       corre horrendo», «no te lo exijo, pero detectalo»): FIFO forzado, un cuadro por refresco de la pantalla en la que
+       corra el juego, 165 en una y 75 en otra. No va de fabrica: se elige */
+    /* y «Automático», de fabrica («en un monitor moderno no me afecta pero en un crt si»): FIFO solo si la pantalla a la
+       que va el juego es de refresco bajo; lo decide `odysseyvk juego` al lanzar */
+    static const int kLim[8] = {-2, -1, 30, 45, 60, 90, 120, 0};
     Hud::ItemPanel lf;
     lf.tipo = Hud::ItemPanel::Opciones, lf.rotulo = idioma::tr("Límite de FPS"), lf.elegido = -1, lf.propio = propio("fps");
-    const int puesto = std::atoi(val("fps").c_str());
-    const std::string ay = idioma::tr("Limita los cuadros de verdad del juego, dentro del juego (con ODYSSEYVK=1). Gamescope y MAKO no chocan con él: MAKO genera los que falten hasta el refresco. Vale al volver a abrir el juego.");
+    const std::string vf = val("fps");
+    const int puesto = vf == "pantalla" ? -1 : (vf == "0" ? 0 : (std::atoi(vf.c_str()) >= 10 ? std::atoi(vf.c_str()) : -2));
+    const std::string ay = idioma::tr("Limita los cuadros de verdad del juego, dentro del juego (con ODYSSEYVK=1), y los presenta sincronizados con la pantalla (FIFO). Gamescope y MAKO no chocan con él: MAKO genera los que falten hasta el refresco. Vale al volver a abrir el juego.");
     for (int k = 0; k < 8; k++) {
       if (kLim[k] == puesto) lf.elegido = k;
-      lf.opciones.push_back(k == 0 ? std::string(idioma::tr("Sin límite")) : std::to_string(kLim[k]));
-      lf.ayudas.push_back(ay);
+      lf.opciones.push_back(kLim[k] == 0 ? std::string(idioma::tr("Sin límite"))
+                            : kLim[k] == -1 ? std::string(idioma::tr("Pantalla"))
+                            : kLim[k] == -2 ? std::string(idioma::tr("Automático")) : std::to_string(kLim[k]));
+      lf.ayudas.push_back(kLim[k] == 0 ? std::string(idioma::tr("El juego presenta como él quiera: ni límite ni sincronía forzada"))
+                          : kLim[k] == -1 ? std::string(idioma::tr("Sincronizado con la pantalla en la que corre el juego (FIFO): un cuadro por refresco, como mucho el máximo de esa pantalla. Con un refresco bajo, sin esto se ve a saltos. Vale al volver a abrir el juego."))
+                          : kLim[k] == -2 ? std::string(idioma::tr("Mira a qué pantalla va el juego al abrirlo: en una de refresco bajo (un CRT a 75 Hz) lo sincroniza con ella (FIFO); en una de 100 Hz o más lo deja presentar como quiera."))
+                                          : ay);
     }
     if (lf.elegido < 0) lf.elegido = 8, lf.opciones.push_back(std::to_string(puesto)), lf.ayudas.push_back(ay);
     pon(lf, "integ:fps");
@@ -2345,9 +2356,9 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
     else if (sub == 1) nuevo = "fit";
     else return false;
   } else if (que == "fps") {   /* (v1.27) */
-    static const int kLim[8] = {0, 30, 40, 50, 60, 75, 90, 120};
+    static const int kLim[8] = {-2, -1, 30, 45, 60, 90, 120, 0};
     if (sub < 0 || sub > 7) return false;
-    nuevo = std::to_string(kLim[sub]);
+    nuevo = kLim[sub] == -2 ? std::string("auto") : kLim[sub] == -1 ? std::string("pantalla") : std::to_string(kLim[sub]);
   } else {
     return false;
   }
