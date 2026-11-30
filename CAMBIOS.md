@@ -90,7 +90,10 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   lado). La de profundidad es nueva: el panel pide la vista con «solo la izquierda» y el visor copia la imagen a ese
   lado y deja al otro el mapa que pinta la trama. La franja de la raya entra en la región de entrada de la capa, que
   antes era solo la columna. PROBADO en el KWin aparte con la del reescalado: se coge, se arrastra y queda apuntada
-  (0,699). SIN PROBAR en el visor la de profundidad con su raya.
+  (0,699). Y la de profundidad, PROBADA después en el visor (compositor aparte, con la red cargada y la vista pedida con
+  la variable de taller `ODYSSEYVK_VISTA_PRUEBA="x y ancho alto raya solo"`, que hace de fichero del panel): con la raya
+  al 40 %, a su izquierda sale la imagen (en color), la raya blanca en su columna y a su derecha el mapa (gris puro, de
+  0 a 175). SIN VER en el monitor.
 
 ## Versión 1.22: el botón de actualizar del panel, que no actualizaba (v1.22)
 
