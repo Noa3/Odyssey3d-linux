@@ -69,6 +69,10 @@ Ajustes deFabrica();
 std::string rutaAjustes(const std::string &appid);
 /* los del juego si tiene los suyos; si no, los de todos; si tampoco, los de fabrica */
 Ajustes cargar(const std::string &appid);
+/* (v1.18) los videos llevan los suyos, aparte de los juegos: su «appid» es kVideos (effects/video.conf). Rodolfo: «los
+   efectos no sirven en videos», «que los efectos para videos sean recordados de forma independiente». Sin su archivo no
+   toman los de todos los juegos: empiezan con los de fabrica, apagados */
+inline const char *const kVideos = "video";
 bool guardar(const std::string &appid, const Ajustes &a, std::string *err = nullptr);
 /* el juego vuelve a los de todos */
 bool quitarPropios(const std::string &appid);

@@ -1358,6 +1358,22 @@ std::string g_informeDiag;
 int g_volverCual = 0;
 long g_volverHasta = 0;
 
+/* (v1.18) una resolucion de 16:9 en su version de 16:10 (el mismo ancho, mas alta: 2560x1440 -> 2560x1600) o al reves; las
+   demas (la QXGA de 4:3) se quedan. Rodolfo: «en monitores con escala de CRT 4:3 tambien pon un boton para convertir
+   resoluciones [de] juegos en 16:9 a resolucion 16:10 [...] lo obligo a hacer el output a 2560 x 1600, me gusta que se vea
+   mas largo pero dar stretch lo alarga mucho en la pantalla, en fit lo deja con barritas negras mas pequeñas» */
+static std::string medidaA(const std::string &m, bool a1610) {
+  int w = 0, h = 0;
+  if (std::sscanf(m.c_str(), "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) return m;
+  if (a1610 && h * 16 == w * 9) return std::to_string(w) + "x" + std::to_string(w * 10 / 16);
+  if (!a1610 && h * 16 == w * 10) return std::to_string(w) + "x" + std::to_string(w * 9 / 16);
+  return m;
+}
+static bool es1610(const std::string &m) {
+  int w = 0, h = 0;
+  return std::sscanf(m.c_str(), "%dx%d", &w, &h) == 2 && w > 0 && h * 16 == w * 10;
+}
+
 /* (v1.18) las resoluciones a las que MAKO puede dibujar para una salida de ese alto: las de siempre que quedan entre la
    mitad y el total (MAKO sube de 1 a 2 veces) */
 static std::vector<const integ::Resolucion *> resolucionesDeMako(double altoSalida) {
@@ -1872,14 +1888,15 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
       st.items[kg].nota = idioma::tr("Los juegos van con DISABLE_GAMESCOPE_WSI=1: sin ella gamescope se cae con MAKO y con algunos programas");
   }
   if (gsAbierto && val("gamescope") == "1") {
+    const bool en1610 = es1610(val("render")) || es1610(val("salida"));
     auto resolucion = [&](const char *clave, const std::string &rotulo, const char *banderas) {
       Hud::ItemPanel r;
       r.tipo = Hud::ItemPanel::Opciones, r.rotulo = rotulo, r.elegido = -1, r.propio = propio(clave);
       const std::string puesta = val(clave);
       for (const integ::Resolucion &x : integ::resoluciones()) {
-        if (puesta == x.medida) r.elegido = (int)r.opciones.size();
+        std::string m = medidaA(x.medida, en1610);   /* (v1.18) en 16:10, las mismas pero mas altas */
+        if (puesta == m) r.elegido = (int)r.opciones.size();
         r.opciones.push_back(x.abrev);
-        std::string m = x.medida;
         m.replace(m.find('x'), 1, " × ");
         r.ayudas.push_back(m + " · " + banderas);
       }
@@ -1892,6 +1909,20 @@ void filasIntegraciones(Hud::State &st, const std::vector<Juego> &juegos, std::v
     };
     resolucion("render", idioma::tr("Resolución de renderizado"), "-w -h");
     resolucion("salida", idioma::tr("Resolución de salida"), "-W -H");
+    /* (v1.18) 16:9 o 16:10, con un monitor de 4:3 conectado (o si ya esta en 16:10): ver medidaA */
+    {
+      bool hay43 = en1610;
+      for (const pantallas::Pantalla &pq : pantallas::lista())
+        if (pq.alto > 0 && pq.ancho * 10 < pq.alto * 15) hay43 = true;
+      if (hay43) {
+        Hud::ItemPanel pr;
+        pr.tipo = Hud::ItemPanel::Opciones, pr.rotulo = idioma::tr("Proporción"), pr.opciones = {"16:9", "16:10"};
+        pr.ayudas = {idioma::tr("Las resoluciones de siempre"),
+                     idioma::tr("Las mismas, más altas (2560 × 1600…) y encajadas sin deformar: en un monitor 4:3 el juego se ve más alto, con barras más pequeñas")};
+        pr.elegido = en1610 ? 1 : 0, pr.propio = propio("render") || propio("salida");
+        pon(pr, "integ:proporcion");
+      }
+    }
     Hud::ItemPanel es;
     es.tipo = Hud::ItemPanel::Opciones, es.rotulo = idioma::tr("Escalado"), es.opciones = {"stretch", "fit"};
     es.ayudas = {idioma::tr("Estira la imagen a la pantalla entera · -S stretch"), idioma::tr("La encaja sin deformarla · -S fit")};
@@ -2110,6 +2141,19 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
     cambiarIntegracion("hdr_gamescope", nuevoHdr, juegos, nullptr);
     return cambiarIntegracion("hdr_juego", nuevoHdr, juegos, aviso);
   }
+  /* (v1.18) 16:9 o 16:10: las dos resoluciones de gamescope pasan a la otra proporcion, y en 16:10 con «fit» (ver medidaA) */
+  if (que == "proporcion") {
+    if (sub != 0 && sub != 1) return false;
+    const bool a1610 = sub == 1;
+    const std::string r = medidaA(ef.at("render"), a1610), sa = medidaA(ef.at("salida"), a1610);
+    bool algo = false;
+    if (r != ef.at("render")) cambiarIntegracion("render", r, juegos, nullptr), algo = true;
+    if (sa != ef.at("salida")) cambiarIntegracion("salida", sa, juegos, nullptr), algo = true;
+    if (a1610 && ef.at("escala") != "fit") cambiarIntegracion("escala", "fit", juegos, nullptr), algo = true;
+    if (!algo) return false;
+    if (aviso) *aviso = idioma::tr(a1610 ? "gamescope en 16:10: el juego dibuja más alto y se encaja sin deformarlo" : "gamescope en 16:9");
+    return true;
+  }
   /* (v1.18) con que se reescala: nada, gamescope (`reescalado`, que pone gamescope) o MAKO (el perfil del juego en su
      conf.toml: mako.h). Uno u otro. Y los tres ajustes del de MAKO */
   if (que == "reescalar" || que == "mako_metodo" || que == "mako_factor" || que == "mako_nitidez" || que == "mako_render") {
@@ -2240,7 +2284,7 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
   } else if (que == "render" || que == "salida") {
     const auto &rs = integ::resoluciones();
     if (sub < 0 || (size_t)sub >= rs.size()) return false;   /* la que venia en su linea: ya esta puesta */
-    nuevo = rs[(size_t)sub].medida;
+    nuevo = medidaA(rs[(size_t)sub].medida, es1610(ef.at("render")) || es1610(ef.at("salida")));   /* (v1.18) */
   } else if (que == "juego_tarjeta") {   /* (v1.18) la predeterminada (donde lo pone Proton) es vacio */
     const std::vector<integ::TarjetaJuego> &tjs = integ::tarjetasParaJuego();
     if (sub < 0 || (size_t)sub >= tjs.size()) return false;
@@ -2718,6 +2762,7 @@ float fabricaDe(const std::string &efecto, const efectos::Control &c, int comp) 
   return c.defecto[std::clamp(comp, 0, 3)];
 }
 std::string nombreDeJuego(const std::vector<Juego> &juegos, const std::string &app) {
+  if (app == efectos::kVideos) return idioma::tr("Vídeos");   /* (v1.18) los efectos de los videos, aparte */
   for (const Juego &j : juegos)
     if (j.id == app) return j.nombre;
   return app;
@@ -2873,13 +2918,22 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
   if (!app.empty()) {   /* los de un juego: su nombre y volver a los de todos (o a Juegos, si se vino de su caratula) */
     Hud::ItemPanel b;
     b.tipo = Hud::ItemPanel::Boton, b.rotulo = nombre;
-    b.nota = idioma::tr(a.propio ? "Este juego tiene los suyos" : "Como todos los juegos: lo que cambies aquí será solo de este");
+    b.nota = app == efectos::kVideos ? std::string(idioma::tr("Los vídeos llevan los suyos, aparte de los juegos"))
+                                     : std::string(idioma::tr(a.propio ? "Este juego tiene los suyos" : "Como todos los juegos: lo que cambies aquí será solo de este"));
     b.valorTexto = idioma::tr("Atrás"), b.valor = true;
     pon(b, "efx:volver");
   } else {
     Hud::ItemPanel n0;
     n0.tipo = Hud::ItemPanel::Nota, n0.rotulo = idioma::tr("Los de cada juego que no tenga los suyos");
     pon(n0, "");
+    /* (v1.18) y los de los videos, que van aparte: siempre a mano */
+    {
+      Hud::ItemPanel jv;
+      jv.tipo = Hud::ItemPanel::Boton, jv.rotulo = idioma::tr("Efectos de los vídeos");
+      jv.nota = idioma::tr("Los vídeos llevan los suyos, aparte de los juegos");
+      jv.valorTexto = idioma::tr("Efectos"), jv.valor = true;
+      pon(jv, std::string("efx:abrir:") + efectos::kVideos);
+    }
     /* sobre un juego: un boton a los suyos */
     if (!g_juegoDelPanel.empty()) {
       const efectos::Ajustes suyos = efectos::cargar(g_juegoDelPanel);
@@ -2890,7 +2944,7 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
       pon(j, "efx:abrir:" + g_juegoDelPanel);
     }
   }
-  if (!app.empty() && a.propio) {
+  if (!app.empty() && a.propio && app != efectos::kVideos) {
     Hud::ItemPanel t;
     t.tipo = Hud::ItemPanel::Boton, t.rotulo = idioma::tr("Volver a los de todos los juegos");
     t.nota = idioma::tr("Se borran los de este juego");

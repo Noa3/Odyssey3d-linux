@@ -2,7 +2,8 @@
    de mentira de 518 x 518 (un video dividido con paralaje, la barra del reproductor abajo de lado a lado, y una
    miniatura encima de ella). Mira que la miniatura se encuentra en la mitad izquierda, en la derecha y a caballo del
    centro; que sin miniatura no se encuentra nada (ni con la barra puesta, ni con un objeto de mucho paralaje); que
-   tras limpiar() las dos mitades vuelven a casar ahi; y cuanto cuesta.
+   tras limpiar() las dos mitades vuelven a casar ahi; y cuanto cuesta. Con cuadros crudos (RGBA de 518 x 518, la copia
+   chica de una captura de verdad) como argumentos, dice que encuentra en cada uno.
 
    compilacion y uso:
      g++ -O2 -std=c++17 -Isrc tools/prueba_recuadro.cpp -o /tmp/prueba_recuadro && /tmp/prueba_recuadro
@@ -60,7 +61,9 @@ struct Cuadro {
     for (int y = ya; y < yb; y++)
       for (int x = xa; x < xb; x++) {
         const bool borde = x == xa || x == xb - 1 || y == ya || y == yb - 1;   /* el reborde claro de la miniatura */
-        pon(x, y, borde ? 250.0f : 0.6f * t[(size_t)y * S + x]);
+        /* (segunda vuelta) la miniatura de un video dividido es ella misma un dividido: sus dos mitades, iguales */
+        const int medio = (xb - xa) / 2, xt = xa + (x - xa) % std::max(1, medio);
+        pon(x, y, borde ? 250.0f : 0.6f * t[(size_t)y * S + xt]);
       }
     return *this;
   }
@@ -75,7 +78,20 @@ static bool cerca(const Recuadro &r, float x0, float y0, float x1, float y1, flo
   return r.hay && std::fabs(r.x0 - x0) < tol && std::fabs(r.x1 - x1) < tol && std::fabs(r.y0 - y0) < tol && std::fabs(r.y1 - y1) < tol;
 }
 
-int main() {
+int main(int argc, char **argv) {
+  if (argc > 1) {   /* cuadros crudos de capturas de verdad */
+    for (int k = 1; k < argc; k++) {
+      FILE *f = std::fopen(argv[k], "rb");
+      if (!f) continue;
+      std::vector<uint8_t> px((size_t)S * S * 4);
+      const size_t n = std::fread(px.data(), 1, px.size(), f);
+      std::fclose(f);
+      if (n != px.size()) continue;
+      const Recuadro r = DetectorRecuadro::buscar(px.data(), S);
+      std::printf("%s: %s %.3f..%.3f x %.3f..%.3f\n", argv[k], r.hay ? "hay" : "no hay", r.x0, r.x1, r.y0, r.y1);
+    }
+    return 0;
+  }
   {
     Cuadro c(1);
     c.barra(0.90f).miniatura(0.24f, 0.75f, 0.365f, 0.875f);
@@ -119,12 +135,15 @@ int main() {
     dice(!DetectorRecuadro::buscar(c.px.data(), S).hay, "un objeto con mucho paralaje no pasa por recuadro");
   }
   {
-    /* con memoria: aparece a la primera y se quita a la segunda falta */
+    /* con memoria: aparece a la primera y aguanta tres faltas (se mueve con el raton y alguna se escapa); a la cuarta, fuera */
     DetectorRecuadro d;
     Cuadro con(7), sin(7);
     con.barra(0.90f).miniatura(0.24f, 0.75f, 0.365f, 0.875f), sin.barra(0.90f);
-    const bool a = d.analizar(con.px.data(), S).hay, b = d.analizar(sin.px.data(), S).hay, c2 = d.analizar(sin.px.data(), S).hay;
-    dice(a && b && !c2, "aparece a la primera y se quita a la segunda vez que falta");
+    const bool a = d.analizar(con.px.data(), S).hay;
+    bool b = true;
+    for (int k = 0; k < 3; k++) b = b && d.analizar(sin.px.data(), S).hay;
+    const bool c2 = d.analizar(sin.px.data(), S).hay;
+    dice(a && b && !c2, "aparece a la primera, aguanta tres faltas y se quita a la cuarta");
   }
   {
     Cuadro c(8);

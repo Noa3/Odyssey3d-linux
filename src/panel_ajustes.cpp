@@ -286,7 +286,10 @@ int cmdAjustes(int argc, char **argv) {
         if (w.uuid == ven->second && !appDe(w.appId).empty()) juegoUuid = w.uuid, juegoApp = w.appId;
     if (!juegoActual.empty()) std::printf("[ajustes] dentro del juego %s: Integraciones en gris y en Juegos solo el suyo\n", juegoActual.c_str());
     prefs::juegoDelPanel(juegoActual);   /* (v1.18) la pestana de efectos ofrece los suyos */
-    st.vistaEnVivo = haySesion && !juegoActual.empty();   /* (v1.18) el visor, debajo, pinta la vista de los efectos */
+    /* (v1.18) el visor, debajo, pinta la vista de los efectos: sobre un juego y, ahora, sobre un video (que lleva los
+       suyos: la pestana Efectos se abre entonces en los de los videos) */
+    st.vistaEnVivo = haySesion;
+    if (haySesion && juegoActual.empty()) prefs::efectosDe(efectos::kVideos);
   }
   if (!juegoUuid.empty() || haySesion) {
     sinIntegraciones = true;   /* (v1.16) la ventana activa es un juego, o hay una sesion 3D */

@@ -42,28 +42,38 @@ struct Cadencia {
     while (!llegadas.empty() && ahora - llegadas.front() > kVentana) llegadas.pop_front();
     fps = 0.0, alPaso = 0.0;
     if (llegadas.size() >= 40 && llegadas.back() - llegadas.front() >= 3.0) {
-      std::vector<double> d;
-      for (size_t i = 1; i < llegadas.size(); i++) d.push_back(llegadas[i] - llegadas[i - 1]);
-      std::vector<double> o(d);
-      std::nth_element(o.begin(), o.begin() + o.size() / 2, o.end());
-      const double m = o[o.size() / 2];
-      /* un cuadro a su paso tarda entre 0,55 y 1,7 medianas (a 60 Hz una pelicula alterna dos y tres refrescos: 1 y
-         1,5); el que llega antes es uno de mas (se junta con el siguiente); el que tarda mas, uno o dos perdidos */
-      double cuadros = 0.0, tiempo = 0.0, sumaPaso = 0.0, resto = 0.0;
-      size_t buenos = 0, vistos = 0;
-      for (double x : d) {
-        x += resto, resto = 0.0;
-        if (x < 0.55 * m) {
-          resto = x;
-          continue;
+      /* (v1.18, segunda vuelta, con Movie Mode a paso fijo) Las llegadas se ajustan a un PEINE de periodo fijo: cada
+         una cae en el diente mas cercano (el siguiente, o dos o tres mas alla si se perdieron cuadros; en el mismo, si
+         es un cuadro de mas, que no cuenta), y el peine se corrige un 30 % hacia cada llegada. El periodo sale del
+         propio ajuste (primero el tramo medio, y dos vueltas mas con el afinado). Mas de cuatro dientes es un paron: se
+         empieza de nuevo y ese rato no cuenta. «A su paso»: las llegadas a menos de 0,35 periodos de su diente.
+         Antes se contaba tramo a tramo desde la mediana, con «un cuadro» hasta 1,7 medianas: con las llegadas a saltos
+         de una captura de verdad, dos cuadros muy juntos (20 y 45 ms) contaban como uno. MEDIDO en el compositor aparte
+         con saltos de +-12 ms: un video de 23,976 salia a ratos como de 23,4 o de 22,6, el boton se iba y el reloj de
+         paso fijo se quedaba lento (114 cuadros de 120 cada 5 s). Contando por tramos no tiene arreglo (se probo con
+         otros topes: o rompia la pelicula a 59,94 Hz, o contaba de mas o de menos): contra el peine cada llegada se
+         aparta solo su propio salto, no la suma de dos */
+      double per = (llegadas.back() - llegadas.front()) / (double)(llegadas.size() - 1);
+      double cuadros = 0.0, tiempo = 0.0;
+      double buenos = 0.0, vistos = 0.0;
+      for (int vuelta = 0; vuelta < 3 && per > 0.0; vuelta++) {
+        cuadros = tiempo = buenos = vistos = 0.0;
+        double e = llegadas.front(), ini = e;   /* el diente en el que va, y donde empezo el tramo sin parones */
+        for (size_t k = 1; k < llegadas.size(); k++) {
+          const double n = std::round((llegadas[k] - e) / per);
+          if (n < 1.0) continue;
+          if (n > 4.0) {
+            tiempo += e - ini;
+            ini = e = llegadas[k];
+            continue;
+          }
+          const double diente = e + n * per, error = llegadas[k] - diente;
+          cuadros += n, vistos += 1.0;
+          if (std::fabs(error) <= 0.35 * per) buenos += 1.0;
+          e = diente + 0.3 * error;
         }
-        vistos++;
-        if (x <= 1.7 * m) {
-          cuadros += 1.0, tiempo += x, sumaPaso += x, buenos++;
-        } else {
-          const double paso = buenos ? sumaPaso / (double)buenos : m, n = std::round(x / paso);
-          if (n >= 2.0 && n <= 4.0) cuadros += n, tiempo += x;   /* mas que eso es un paron: no cuenta */
-        }
+        tiempo += e - ini;
+        if (cuadros > 0.0 && tiempo > 0.0) per = tiempo / cuadros;
       }
       if (tiempo > 0.0 && vistos > 0) fps = cuadros / tiempo, alPaso = (double)buenos / (double)vistos;
     }

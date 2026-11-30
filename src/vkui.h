@@ -155,6 +155,7 @@ public:
     /* (v1.18) «Movie Mode»: el boton sale solo cuando el video va al ritmo de una pelicula (`peliVisible`, lo dice el
        visor: cadencia.h) y `peli` dice si esta puesto (el visor dibuja al ritmo de la pelicula) */
     bool peliVisible = false, peli = false;
+    int peliHz = 0;   /* (v1.18) Movie Mode puso el monitor a esos hercios (120): lo dice el boton */
     /* ---- el panel de ajustes flotante (v0.84) ---- */
     bool panel = false;
     int pestana = 0;

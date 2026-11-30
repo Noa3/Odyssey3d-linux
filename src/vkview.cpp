@@ -31,6 +31,7 @@
 #include "depth.h"
 #include "tipovideo.h"   /* (v1.18) el tipo de video: ya no se mira una sola vez */
 #include "apretado.h"    /* (v1.18) el dividido sin apretar: por el titulo, por la imagen o a mano */
+#include "paso.h"        /* (v1.18) Movie Mode: los cuadros de la pelicula, a paso fijo */
 #include "proporcion.h"  /* (v1.18) el dividido completo, a su proporcion */
 #include "recuadro.h"    /* (v1.18) la miniatura del reproductor al pasar por la barra de tiempos */
 #include "cadencia.h"    /* (v1.18) el ritmo del video: «Movie Mode» */
@@ -159,6 +160,7 @@ struct VkUi {
   int modoPedido = 0;        /* los botones de icono: 1 normal · 2 dividido · 3 dividido suavizado (0 = nada) */
   int proporcionMano = 0;    /* (v1.18) picando otra vez en «Dividido»: 0 automatica · 1 sin apretar · 2 apretado */
   bool modoTocado = false;   /* (v1.18) el modo se eligio con un boton o una tecla: el detector del tipo de video ya no opina */
+  bool peliHz = false;       /* (v1.18) «Movie Mode · 120 Hz»: ademas, el monitor a un multiplo del ritmo de la pelicula */
   bool peli = false;         /* (v1.18) «Movie Mode»: el visor dibuja al ritmo de la pelicula (ver el bucle) */
   int preajustePedido = -1;  /* un preajuste del modo rendimiento (pastilla u orden `preajuste`): 0..2 */
   int focoPedido = 0;        /* el menu del chip «AI»: 1 = Auto, 2 = Manual (lo atiende el bucle) */
@@ -255,6 +257,49 @@ static double g_fpsVisto = 0.0, g_mapaMs = 0.0;   /* para el `estado`: lo ensena
 /* (v1.16) y para la vista de depuracion del panel: los mapas hechos (de ahi, los mapas por segundo) y lo de la red sola */
 static long long g_mapasHechos = 0;
 static Cadencia g_cadencia;   /* (v1.18) el ritmo del video que llega: «Movie Mode» */
+static PasoFijo g_paso;       /* (v1.18) y su reloj: los cuadros de la pelicula, a paso fijo (paso.h) */
+/* (v1.18) «Movie Mode · 120 Hz». Rodolfo: «quiero que la pantalla muestre 24», y a las dos maneras (repartir a paso fijo,
+   o poner ademas el monitor a 119,88 Hz): «probar ambos». MEDIDO: a 164,98 Hz un cuadro de pelicula dura 7 refrescos el
+   88 % de las veces y 6 el 12 %; a 119,88, siempre 5. Aqui se cambia SOLO el modo de esa salida (Panel::soloModo) y se
+   apunta el de antes para devolverlo: al quitar Movie Mode y antes de cada rig.shutDown() (en el equipo de Rodolfo el 3D
+   no cambia modo ni escala, asi que la sesion, al salir, no lo devolveria) */
+struct PeliHz {
+  bool puesto = false;
+  std::string salida;
+  int modoAntes = -1;    /* -1: ya estaba en ese modo, no hay nada que devolver */
+  double hz = 0.0, hzAntes = 0.0;
+};
+static PeliHz g_peliHz;
+static bool peliHzPoner(const std::string &salidaPedida, double fps, std::string &dicho) {
+  if (const char *e = entornoOdyssey("ODYSSEYVK_PELI_HZ"); e && (e[0] == '0' || e[0] == 'n')) return dicho = "apagado con ODYSSEYVK_PELI_HZ", false;
+  const std::string salida = salidaPedida.empty() ? Panel::resolveOutput("") : salidaPedida;
+  PanelState st;
+  std::string err;
+  if (salida.empty() || !Panel::query(salida, st, &err)) return dicho = "no se pudo leer el monitor" + (err.empty() ? std::string() : ": " + err), false;
+  double hz = 0.0;
+  const int modo = paso::modoParaPelicula(st.modes, st.modeRes, fps, &hz);
+  if (modo < 0) return dicho = "el monitor no tiene un modo con un numero entero de refrescos por cuadro (esta en " + st.modeRes + ")", false;
+  const size_t arroba = st.modeRes.find('@');
+  g_peliHz = PeliHz{};
+  g_peliHz.salida = salida, g_peliHz.hz = hz, g_peliHz.hzAntes = arroba == std::string::npos ? 0.0 : std::atof(st.modeRes.c_str() + arroba + 1);
+  if (modo != st.modeIndex) {
+    if (!Panel::soloModo(salida, modo, &err)) return dicho = "kscreen-doctor no quiso cambiar el modo: " + err, false;
+    g_peliHz.modoAntes = st.modeIndex;
+  }
+  g_peliHz.puesto = true;
+  dicho = salida + " de " + st.modeRes + " a " + Panel::modeName(st, modo) + (modo == st.modeIndex ? " (ya estaba)" : "");
+  return true;
+}
+static void peliHzQuitar() {
+  if (!g_peliHz.puesto) return;
+  if (g_peliHz.modoAntes >= 0) {
+    std::string err;
+    const bool bien = Panel::soloModo(g_peliHz.salida, g_peliHz.modoAntes, &err);
+    std::printf("[pelicula] el monitor %s vuelve a %.2f Hz%s\n", g_peliHz.salida.c_str(), g_peliHz.hzAntes, bien ? "" : (": NO se pudo (" + err + ")").c_str());
+    std::fflush(stdout);
+  }
+  g_peliHz = PeliHz{};
+}
 static double g_redMs = 0.0;
 static std::string g_modeloEnUso;   /* el .onnx que tiene abierto el conversor, para los avisos */
 /* (v1.13) la profundidad de DLSS, para el `estado` (la ventana de ajustes) y el cuadrito junto a la pastilla: los
@@ -1175,10 +1220,16 @@ void applyHit(VkUi &ui, Hud::Hit hit) {
       break;
     case Hud::HitPeli:
       /* (v1.18) «Movie Mode»: se pone o se quita; lo que hace esta en el bucle del visor, donde se dibuja */
-      ui.peli = !ui.peli;
-      ui.extraInfo = ui.peli ? idioma::tr("Movie Mode: el visor dibuja al ritmo de la película") : idioma::tr("Movie Mode quitado: el visor vuelve a su ritmo");
+      /* (v1.18, «probar ambos») tres pasos: puesto (los cuadros a paso fijo, el monitor como este) → puesto con el monitor
+         a 119,88 Hz (lo cambia el bucle; si no hay tal modo, lo dice y se queda en el primero) → quitado */
+      if (!ui.peli) ui.peli = true, ui.peliHz = false;
+      else if (!ui.peliHz && !(entornoOdyssey("ODYSSEYVK_PELI_HZ") && entornoOdyssey("ODYSSEYVK_PELI_HZ")[0] == '0')) ui.peliHz = true;
+      else ui.peli = false, ui.peliHz = false;
+      ui.extraInfo = !ui.peli ? idioma::tr("Movie Mode quitado: el visor vuelve a su ritmo")
+                              : ui.peliHz ? idioma::tr("Movie Mode: el monitor, al ritmo de la película") : idioma::tr("Movie Mode: el visor dibuja al ritmo de la película");
       ui.extraHasta = glfwGetTime() + 5.0;
-      std::printf("[pelicula] Movie Mode %s\n", ui.peli ? "puesto: el visor dibuja al ritmo del video" : "quitado");
+      std::printf("[pelicula] Movie Mode %s\n", !ui.peli ? "quitado" : ui.peliHz ? "puesto, y el monitor a un multiplo del ritmo de la pelicula"
+                                                                                 : "puesto: el visor dibuja al ritmo del video, a paso fijo");
       std::fflush(stdout);
       break;
     case Hud::HitModoRed:
@@ -1413,12 +1464,14 @@ static void atajoHub(VkUi &ui, const std::string &accion, const char *origen) {
      su pestana; el visor lo nota en medio segundo y la pastilla lo dice */
   else if (accion == "efectos") {
     static const char *forzado = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO");   /* las pruebas, como en el bucle */
-    if (!forzado && ui.esJuego != 1) {
-      std::printf("[efectos] atajo: sin juego debajo (%s)\n", origen);
+    if (!forzado && ui.esJuego < 0) {
+      std::printf("[efectos] atajo: aun no se sabe que hay debajo (%s)\n", origen);
       std::fflush(stdout);
       return;
     }
-    const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado)) : ui.appJuego;
+    /* (v1.18) sobre un video, los de los videos (efectos::kVideos) */
+    const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado))
+                                    : (ui.esJuego == 1 ? ui.appJuego : std::string(efectos::kVideos));
     efectos::Ajustes a = efectos::cargar(app);
     a.puestos = !a.puestos;
     std::string err;
@@ -2221,7 +2274,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   GLFWmonitor *mon = pickMonitor(opts.output.empty() ? rig.output : opts.output);
   if (!mon) {
     std::fprintf(stderr, "[error] no hay ninguna salida de pantalla\n");
-    rig.shutDown();
+    peliHzQuitar(), rig.shutDown();
     glfwTerminate();
     return 1;
   }
@@ -2246,7 +2299,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     const char *desc = nullptr;
     int code = glfwGetError(&desc);
     std::fprintf(stderr, "[error] no se pudo crear la ventana (glfw %d): %s\n", code, desc ? desc : "?");
-    rig.shutDown();
+    peliHzQuitar(), rig.shutDown();
     glfwTerminate();
     return 1;
   }
@@ -2399,7 +2452,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   if (!dev.init(instExts, &err)) {
     std::fprintf(stderr, "[error] Vulkan: %s\n", err.c_str());
     glfwDestroyWindow(win);
-    rig.shutDown();
+    peliHzQuitar(), rig.shutDown();
     glfwTerminate();
     return 1;
   }
@@ -2407,7 +2460,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   if (glfwCreateWindowSurface(dev.instance(), win, nullptr, &surface) != VK_SUCCESS) {
     std::fprintf(stderr, "[error] GLFW no pudo crear la superficie Vulkan de la ventana\n");
     glfwDestroyWindow(win);
-    rig.shutDown();
+    peliHzQuitar(), rig.shutDown();
     glfwTerminate();
     return 1;
   }
@@ -2428,7 +2481,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     std::fprintf(stderr, "[error] dispositivo Vulkan: %s\n", err.c_str());
     vkDestroySurfaceKHR(dev.instance(), surface, nullptr);
     glfwDestroyWindow(win);
-    rig.shutDown();
+    peliHzQuitar(), rig.shutDown();
     glfwTerminate();
     return 1;
   }
@@ -2490,7 +2543,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     vkDestroySurfaceKHR(dev.instance(), surface, nullptr);
     glfwDestroyWindow(win);
     dev.destroy();
-    rig.shutDown();
+    peliHzQuitar(), rig.shutDown();
     glfwTerminate();
     return 1;
   }  marcaArranque("vulkan");
@@ -3282,7 +3335,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       vkDestroySurfaceKHR(dev.instance(), surface, nullptr);
       glfwDestroyWindow(win);
       dev.destroy();
-      rig.shutDown();
+      peliHzQuitar(), rig.shutDown();
       glfwTerminate();
       return 1;
     }
@@ -3491,7 +3544,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       }
     }
     /* (v1.18) los efectos de ReShade del juego de debajo (efectos.h): los suyos o los de todos, mirados cada medio segundo
-       (el panel los escribe y aqui se recogen sin reabrir nada). Sobre lo que no es un juego, ninguno */
+       (el panel los escribe y aqui se recogen sin reabrir nada). Sobre un video, los de los videos, que van aparte
+       (Rodolfo: «los efectos no sirven en videos», «tampoco hay preview effect en videos», «que los efectos para videos
+       sean recordados de forma independiente»): antes, sobre lo que no era un juego, ninguno */
     {
       static double tEf = -1.0;
       static long long firmaEf = -1;
@@ -3503,8 +3558,10 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         if (ui.esJuego < 0) sobreJuego(ui);
         /* ODYSSEYVK_EFECTOS_JUEGO=APPID (o «todos»): para las pruebas, como si la fuente fuera ese juego */
         static const char *forzado = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO");
-        const bool esJuego = forzado || ui.esJuego == 1;
-        const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado)) : ui.appJuego;
+        const bool esVideoEf = !forzado && ui.esJuego == 0;
+        const bool esJuego = forzado || ui.esJuego == 1 || esVideoEf;   /* «hay de quien cargar efectos» */
+        const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado))
+                                        : (esVideoEf ? std::string(efectos::kVideos) : ui.appJuego);
         const long long f = esJuego ? efectos::firma(app) : 0;
         /* (v1.18) el modo rendimiento de ShaderHub, que se puede cambiar en marcha (su boton, o Ajustes) */
         static int rendEf = -1;
@@ -3529,7 +3586,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             std::string lista;
             for (const efectos::Efecto &e : aj.lista)
               if (e.activo) lista += (lista.empty() ? "" : ", ") + e.nombre;
-            std::printf("[efectos] %s (%s): %s\n", aj.puestos ? "puestos" : "apagados", aj.propio ? "los del juego" : "los de todos",
+            std::printf("[efectos] %s (%s): %s\n", aj.puestos ? "puestos" : "apagados", esVideoEf ? "los de los videos" : aj.propio ? "los del juego" : "los de todos",
                         lista.empty() ? "ninguno" : lista.c_str());
             std::fflush(stdout);
           }
@@ -3544,7 +3601,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         tVista = glfwGetTime();
         float vx = 0, vy = 0, vw = 0, vh = 0, vc = 0;
         static const bool forzado = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO") != nullptr;
-        const bool hayVista = (ui.esJuego == 1 || forzado) && efectos::vistaPedida(&vx, &vy, &vw, &vh, &vc);
+        const bool hayVista = (ui.esJuego == 1 || ui.esJuego == 0 || forzado) && efectos::vistaPedida(&vx, &vy, &vw, &vh, &vc);   /* (v1.18) y sobre un video */
         if (hayVista) wv.ponerVista(vx, vy, vw, vh, vc);
         else wv.ponerVista(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         /* (v1.18) dicho al ponerse y al quitarse: se ve en el registro si la vista del panel le llego al visor */
@@ -4262,7 +4319,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       ui.entregar = false;
       ui.entregada = true;
       escribirEntregada();
-      rig.shutDown();
+      peliHzQuitar(), rig.shutDown();
       glfwIconifyWindow(win);
       std::printf("[pantalla] entregada: el panel vuelve a su modo normal y esta ventana se minimiza."
                   "  Vuelve a ella con Meta+Alt+Tab (el cambio de ventanas que tambien muestra las minimizadas)"
@@ -4398,7 +4455,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
            minimizados, que es el caso en que nadie nos va a devolver. */
         if (!panelApagado && !elHubDiceOculto && now - desdeApartado > 2.0) {
           panelApagado = true;
-          rig.shutDown(); /* sin hub y sin ventana propia: el panel, a 2D */
+          peliHzQuitar(), rig.shutDown(); /* sin hub y sin ventana propia: el panel, a 2D */
         }
         glfwWaitEventsTimeout(0.15);
         continue;
@@ -4560,11 +4617,29 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           haveTest = !cuadros.empty(), testAnim = false;
         }
 #endif
-        if (!cuadros.empty() && now >= proximo) {
-          proximo = proximo <= 0.0 ? now + 1.0 / kFps : proximo + 1.0 / kFps;
-          if (proximo < now) proximo = now + 1.0 / kFps;
-          newSource = wv.sourceFromRgba(cuadros[cual].data(), cw, ch, true, &err);
+        /* (v1.18, taller) ODYSSEYVK_FUENTE_TEMBLOR=ms: cada cuadro llega hasta eso antes o despues de su hora, como los de
+           una captura de verdad; para probar Movie Mode a paso fijo (paso.h) */
+        static const double kTemblor = [] {
+          const char *e = entornoOdyssey("ODYSSEYVK_FUENTE_TEMBLOR");
+          return e ? std::max(0.0, std::atof(e)) / 1000.0 : 0.0;
+        }();
+        static double base = 0.0;
+        static long pendiente = -1;
+        static uint32_t azar = 12345u;
+        if (!cuadros.empty() && now >= proximo) {   /* llega un cuadro */
+          base = base <= 0.0 ? now + 1.0 / kFps : base + 1.0 / kFps;
+          if (base < now) base = now + 1.0 / kFps;
+          azar = azar * 1664525u + 1013904223u;
+          proximo = std::max(now + 0.001, base + kTemblor * ((double)(azar >> 8) / 8388608.0 - 1.0));
+          pendiente = (long)cual;
           cual = (cual + 1) % cuadros.size();
+          if (g_paso.activo) g_cadencia.cuadro(now), g_paso.llegada(now);
+        }
+        /* a paso fijo, el cuadro que llego se toma cuando toca (paso.h); sin el, en cuanto llega */
+        const bool tocaPaso = g_paso.activo ? g_paso.toca(now) : true;
+        if (pendiente >= 0 && tocaPaso) {
+          newSource = wv.sourceFromRgba(cuadros[(size_t)pendiente].data(), cw, ch, true, &err);
+          pendiente = -1;
           if (newSource) fgVideoReal(VK_FORMAT_R8G8B8A8_UNORM);
         }
       }
@@ -4585,7 +4660,14 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       cap.pump();
       /* (v1.18) con ShaderBeam, el cuadro nuevo del juego se toma solo al empezar un refresco del CRT: si entra a media
          pasada, el haz pinta arriba uno y abajo otro (un corte que se ve al moverse). Lo de ShaderBeam */
-      if (cap.frameCount() != lastFrameCount && wv.hazTomaCuadro()) {
+      /* (v1.18) y en Movie Mode, a paso fijo: el cuadro que llega se apunta y se toma cuando toca su reloj (paso.h) */
+      static uint64_t llegadaVista = 0;
+      if (g_paso.activo && cap.frameCount() != lastFrameCount && cap.frameCount() != llegadaVista) {
+        llegadaVista = cap.frameCount();
+        g_cadencia.cuadro(now), g_paso.llegada(now);
+      }
+      const bool tocaPaso = g_paso.activo ? g_paso.toca(now) : true;
+      if (cap.frameCount() != lastFrameCount && wv.hazTomaCuadro() && tocaPaso) {
         if (lastFrameCount == 0) marcaArranque("primer cuadro capturado");
         lastFrameCount = cap.frameCount();
         ultimoNuevo = now;
@@ -4853,7 +4935,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       tirFuenteUlt = tirTrabajo0;
       tirFuenteN++;
       cuentaFuente++;
-      g_cadencia.cuadro(now);   /* (v1.18) el ritmo del video: «Movie Mode» */
+      if (!g_paso.activo) g_cadencia.cuadro(now);   /* (v1.18) el ritmo del video: «Movie Mode» (a paso fijo se apunta al llegar, no al tomarlo) */
       if (ev.fase == EvalTarjeta::Midiendo) ev.fuente++;   /* (v1.18) la medida de la tarjeta de la red */
     }
 
@@ -5082,11 +5164,14 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           if (kRecuadro) {
             const Recuadro rc = recuadro.analizar(chica.data(), lado);
             if (rc.hay) {
-              /* un punto mas por cada lado, y por abajo sitio para la hora que lleva debajo */
+              /* un punto mas por cada lado; por abajo, sitio para la hora que lleva debajo, y por arriba para el
+                 renglon que YouTube pone ahora encima («Arrastra hacia arriba para una busqueda mas precisa»; MEDIDO
+                 el 29-nov: texto y hora caben en un 2,7 % del alto a cada lado y no se salen del ancho de la miniatura).
+                 Sin ese sitio, las filas del texto pasaban por barra y la franja en 2D subia hasta ahi */
               const float m = 1.0f / (float)lado;
-              wv.setRecuadro(rc.x0 - m, rc.y0 - m, rc.x1 + m, rc.y1 + 0.032f);
+              wv.setRecuadro(rc.x0 - m, rc.y0 - 0.034f, rc.x1 + m, rc.y1 + 0.034f);
               Recuadro borrar = rc;
-              borrar.y1 += 0.032f;
+              borrar.y0 -= 0.034f, borrar.y1 += 0.034f;
               DetectorRecuadro::limpiar(chica, lado, borrar);
             } else {
               wv.setRecuadro(0.0f, 0.0f, 0.0f, 0.0f);
@@ -6395,6 +6480,41 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       }
       sp.peliVisible = (g_cadencia.pelicula || ui.peli) && !sobreJuego(ui);
       sp.peli = ui.peli;
+      /* (v1.18) el monitor a un multiplo del ritmo de la pelicula: se pone al pedirlo y se devuelve al quitarlo */
+      if (ui.peliHz && ui.peli && !g_peliHz.puesto) {
+        std::string dicho;
+        static int hzDeSiempre = 0;
+        hzDeSiempre = hz;
+        if (peliHzPoner(opts.output.empty() ? rig.output : opts.output, g_cadencia.fps > 1.0 ? g_cadencia.fps : 23.976, dicho)) {
+          hz = (int)std::lround(g_peliHz.hz);
+          std::printf("[pelicula] el monitor, al ritmo de la pelicula: %s\n", dicho.c_str());
+        } else {
+          ui.peliHz = false;   /* se queda en Movie Mode a secas */
+          ui.extraInfo = idioma::tr("Este monitor no tiene un modo a la medida de la película");
+          ui.extraHasta = now + 5.0;
+          std::printf("[pelicula] el monitor se queda como esta: %s\n", dicho.c_str());
+        }
+        std::fflush(stdout);
+      } else if (g_peliHz.puesto && !(ui.peliHz && ui.peli)) {
+        if (g_peliHz.hzAntes > 1.0) hz = (int)std::lround(g_peliHz.hzAntes);
+        peliHzQuitar();
+      }
+      sp.peliHz = g_peliHz.puesto ? (int)std::lround(g_peliHz.hz) : 0;
+      /* (v1.18) y los cuadros, a paso fijo (paso.h): mientras el video lleve ritmo de pelicula. ODYSSEYVK_PELI_PASO=0 lo
+         deja como antes (cada cuadro, en cuanto llega) */
+      {
+        static const bool kPeliPaso = !(entornoOdyssey("ODYSSEYVK_PELI_PASO") && entornoOdyssey("ODYSSEYVK_PELI_PASO")[0] == '0');
+        const bool quiere = ui.peli && kPeliPaso && g_cadencia.pelicula && !wv.hazPuesto();
+        const bool antes = g_paso.activo, anclAntes = g_paso.anclado();
+        if (quiere) g_paso.poner(now, g_cadencia.fps, g_peliHz.puesto ? g_peliHz.hz : (double)hz);
+        else if (g_paso.activo) g_paso.quitar();
+        if (g_paso.activo != antes || g_paso.anclado() != anclAntes) {
+          if (!g_paso.activo) std::printf("[pelicula] paso fijo quitado: cada cuadro, en cuanto llega\n");
+          else if (g_paso.anclado()) std::printf("[pelicula] a paso fijo, anclado: cada cuadro, %d refrescos justos del monitor (%.2f ms)\n", g_paso.N, 1000.0 * g_paso.T);
+          else std::printf("[pelicula] a paso fijo: un cuadro cada %.2f ms, con su propio reloj (el monitor no da un numero entero de refrescos por cuadro)\n", 1000.0 * g_paso.T);
+          std::fflush(stdout);
+        }
+      }
       static EyePose ojoDibujado{};
       static double ultimoDibujo = -1.0;
       static bool peliAntes = false;
@@ -6404,8 +6524,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
         /* (un mapa de profundidad nuevo no dibuja por su cuenta: sale con el siguiente cuadro del video, a lo sumo 42 ms
            despues; MEDIDO en el compositor aparte con un video de 24: dibujando tambien con cada mapa salian 30 por
            segundo, y sin eso, los 24) */
+        /* (anclado a los refrescos del monitor se dibuja en todos: es lo que lleva la cuenta de las vueltas, paso.h) */
         dibujar = newSource || cabeza || sp.overlayOn || ui.hud.animando() || ui.inputChanged || ui.modoPedido || !peliAntes || ultimoDibujo < 0.0 ||
-                  now - ultimoDibujo >= 0.10;
+                  now - ultimoDibujo >= 0.10 || g_paso.anclado();
       }
       if (peliAntes != ui.peli) fgVideoMirado = -10.0;   /* que la generacion de cuadros de los videos se entere ya */
       peliAntes = ui.peli;
@@ -6426,6 +6547,41 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       if (trabajo > periodo) tirTrabajoLargos++;
     }
     const bool frameBien = wv.frame(&err);
+    /* (v1.18) Movie Mode: lo que dura en pantalla cada cuadro de la pelicula, dicho cada 5 s (medir antes de suponer) */
+    {
+      static std::vector<double> dur;
+      static double ult = -1.0, parte = -1.0;
+      static int resbAntes = 0;
+      if (!ui.peli) {
+        ult = -1.0, dur.clear();
+      } else {
+        const double t = glfwGetTime();
+        if (newSource && frameBien) {
+          if (ult > 0.0) dur.push_back(t - ult);
+          ult = t;
+        }
+        if (parte < 0.0) parte = t;
+        if (t - parte >= 5.0) {
+          if (dur.size() >= 20) {
+            double s1 = 0, s2 = 0, peor = 0;
+            for (double x : dur) s1 += x, s2 += x * x;
+            const double med = s1 / (double)dur.size();
+            for (double x : dur) peor = std::max(peor, std::fabs(x - med));
+            std::printf("[pelicula] %s: %zu cuadros en 5 s, cada uno %.2f ms en pantalla · baile %.2f ms · el que mas se aparta, %.1f ms%s\n",
+                        !g_paso.activo ? "sin paso fijo" : g_paso.anclado() ? "a paso fijo, anclado" : "a paso fijo", dur.size(), 1000.0 * med,
+                        1000.0 * std::sqrt(std::max(0.0, s2 / (double)dur.size() - med * med)), 1000.0 * peor,
+                        g_paso.anclado() && g_paso.resbalones != resbAntes ? " · un resbalon de un refresco para seguir al video" : "");
+            if (g_paso.activo)
+              std::printf("[pelicula]   su reloj: %d cuadros llegaron con otro aun sin tomar (ese se pierde) · %d toques sin cuadro · el toque que mas tarde se atendio, %.1f ms\n",
+                          g_paso.pisados, g_paso.vacios, 1000.0 * g_paso.tardeMax);
+            std::fflush(stdout);
+          }
+          g_paso.pisados = g_paso.vacios = 0, g_paso.tardeMax = 0.0;
+          resbAntes = g_paso.resbalones;
+          dur.clear(), parte = t;
+        }
+      }
+    }
     /* (v1.12) la linea del arranque: en el primer cuadro con relieve (o con imagen, sin conversor) */
     {
       static bool arranqueDicho = false;
@@ -6645,7 +6801,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   if (arrow) glfwDestroyCursor(arrow);
   glfwDestroyWindow(win);
   borrarEntregada();   /* si nos fuimos minimizados, el aviso ya no vale para nada */
-  rig.shutDown();
+  peliHzQuitar(), rig.shutDown();
   glfwTerminate();
   return hardwareListo ? 0 : 1;   /* (v1.16, PR #2) 1 si el scaler no confirmo el 3D */
 }

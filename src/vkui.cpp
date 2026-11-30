@@ -1695,7 +1695,8 @@ void Hud::begin(int w, int h, float altoLogico) {
     const bool modosEnPastilla = (hubNormal || st_.rendimiento) && !leg && st_.modoVisible;
     if (modosEnPastilla) pw += 2.0f * 44.0f + 6.0f + 12.0f;
     /* (v1.18) «Movie Mode», a la izquierda de esos botones (o del engranaje): solo con un video a ritmo de pelicula */
-    const char *nPeli = "Movie Mode";
+    const std::string nPeliTexto = st_.peliHz > 0 ? "Movie Mode · " + std::to_string(st_.peliHz) + " Hz" : std::string("Movie Mode");
+    const char *nPeli = nPeliTexto.c_str();
     const float anchoPeli = st_.peliVisible ? 14.0f + textWidth(nPeli, 13.0f) + 14.0f : 0.0f;
     if (anchoPeli > 0.0f) pw += 12.0f + anchoPeli;
     /* las teclas, en un renglon. Si la pastilla sale angosta, la letra se achica en vez de salirse. */

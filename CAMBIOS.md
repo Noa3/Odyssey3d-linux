@@ -50,6 +50,70 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## «Movie Mode» a paso fijo, y con el monitor a 119,88 Hz (v1.18)
+
+- Rodolfo: «quiero que la pantalla muestre 24»; a «¿reparto los cuadros a paso fijo, aunque retrase la imagen un
+  cuadro?», «Sí, a paso fijo»; y a las dos maneras (repartir a paso fijo, o además poner el monitor a 119,88 Hz):
+  «probar ambos». El botón de la pastilla tiene ahora tres pasos: **Movie Mode** → **Movie Mode · 120 Hz** → quitado.
+- **A paso fijo** (`src/paso.h`). Los cuadros de una captura no llegan a paso (MEDIDO en su registro: el hueco más
+  largo, 61 ms de mediana donde tocan 41,7). El visor lleva un reloj propio que da un toque por cuadro de película y
+  toma el cuadro nuevo cuando toca, no cuando llega; el reloj se pone a medio cuadro de las llegadas y las sigue.
+  Cuesta medio cuadro de retraso (21 ms) de media. Un cuadro que llega tarde sale en cuanto llega; si entre dos toques
+  llegan dos, sale el último. `ODYSSEYVK_PELI_PASO=0` lo deja como antes.
+- **Con el monitor a 119,88 Hz**. MEDIDO: a 164,98 Hz un cuadro de película dura 7 refrescos el 88 % de las veces y 6
+  el 12 %; a 119,88, siempre 5. En ese paso el visor cambia SOLO el modo de la salida (el de su misma resolución con un
+  número entero de refrescos por cuadro), dibuja en todos los refrescos y toma un cuadro cada cinco justos (el reloj
+  se ancla a las vueltas del visor). Al quitar Movie Mode, y antes de cerrar la sesión, devuelve el modo de antes. Si
+  el monitor no tiene tal modo, lo dice y se queda en el primer paso. `ODYSSEYVK_PELI_HZ=0` quita ese paso.
+- **El ritmo del vídeo, medido contra un peine** (`src/cadencia.h`). Contando tramo a tramo, dos cuadros muy juntos
+  (20 y 45 ms) pasaban por uno: con llegadas a saltos de ±12 ms un vídeo de 23,976 salía a ratos como de 23,4 o de
+  22,6, el botón se iba y el reloj de paso fijo se quedaba lento. Ahora cada llegada cae en el diente más cercano de
+  un peine de periodo fijo (PROBADO: con esos saltos, la medida no se aparta más de 0,17).
+- **Dicho cada 5 s en el registro**: cuántos cuadros, lo que dura cada uno en pantalla, el baile, y lo que hizo el
+  reloj (cuadros pisados, toques sin cuadro).
+- PROBADO en el compositor aparte (a 60 Hz) con un vídeo de 23,976 que llega con saltos de ±12 ms: sin paso fijo, las
+  duraciones bailan unos 10 ms; a paso fijo, 1,1 a 1,3 ms con los 120 cuadros en 6 de 8 tramos de 5 s; en los otros 2
+  se perdieron de 1 a 4 cuadros tras un tirón del propio visor. En la prueba suelta, anclado a 119,88 Hz: 7132 cuadros
+  de cinco refrescos justos y 2 resbalones en 5 minutos (los que tocan por la diferencia de relojes).
+- SIN PROBAR: el cambio de modo en su monitor de verdad (aquí dentro no hay monitor), que el 3D de la lente aguante
+  ese cambio a media sesión, y cómo se ve de verdad cada una de las dos maneras.
+
+## Los efectos, también en los vídeos, con los suyos aparte (v1.18)
+
+- Rodolfo: «los efectos no sirven en vídeos», «y tampoco hay preview effect en vídeos», «también que los efectos para
+  vídeos sean recordados de forma independiente». Los efectos solo se cargaban sobre un juego.
+- Ahora un vídeo lleva los de **los vídeos** (`~/.config/odysseyvk/effects/video.conf`), aparte de los de los juegos:
+  sin los suyos empiezan con los de fábrica, apagados. La vista previa vale también sobre un vídeo, la pestaña Efectos
+  se abre en los de los vídeos cuando el panel sale sobre uno, y en el escritorio hay un botón «Efectos de los vídeos».
+- PROBADO en el compositor aparte: con Sepia en `video.conf`, el vídeo sale con él («puestos (los de los vídeos):
+  Sepia», el rojo medio de 108 a 124) y un juego sigue con los de los juegos. SIN PROBAR con un vídeo de verdad en 3D.
+
+## La miniatura del reproductor, segunda vuelta: se busca por su marco (v1.18)
+
+- Rodolfo, con la primera ya instalada: «sigue esto medio roto». Su registro: el recuadro salía y «se fue» varias
+  veces por segundo, y la franja de la barra subía hasta tapar medio logo.
+- MEDIDO con cinco capturas del reproductor a su escala: el buscador de antes (lo que no casa entre las dos mitades)
+  acertaba 2 de 5 y en una se pasaba un 3,5 % por la izquierda; YouTube pone ahora un renglón encima de la miniatura
+  («Arrastra hacia arriba para una búsqueda más precisa») que quedaba fuera y pasaba por barra; y un vídeo con mucha
+  separación entre sus dos imágenes no casa en media pantalla con miniatura o sin ella.
+- **Ahora** (`src/recuadro.h`) se busca el MARCO de la miniatura (cuatro cantos rectos y cerrados, de su tamaño y
+  justo encima de la barra), que no esté también en la otra mitad y que por dentro sea un dividido en pequeño. Se le
+  da sitio al renglón de arriba y a la hora de abajo, y aguanta cuatro análisis sin verla antes de quitarla.
+- PROBADO: las cinco capturas nuevas y las dos de antes, en su sitio al ±0,5 %; 0 de 76 cuadros de vídeo dividido sin
+  rótulo; 0,9 ms por búsqueda. SIN VER en pantalla cómo queda compuesto por ojo con las capturas nuevas.
+- **Queda**: con ese vídeo («Edge of Space»), la franja de la barra sube del 9 al 25 % según la escena, con miniatura
+  o sin ella (sus dos imágenes se separan mucho): es del detector de la barra, no de la miniatura.
+
+## Gamescope en 16:10 para un monitor de 4:3 (v1.18)
+
+- Rodolfo: «en monitores con escala de CRT 4:3 también pon un botón para convertir resoluciones [de] juegos en 16:9 a
+  resolución 16:10», «lo obligo a hacer el output a 2560 x 1600, me gusta que se vea más largo pero dar stretch lo
+  alarga mucho en la pantalla, en fit lo deja con barritas negras más pequeñas».
+- En GAMESCOPE, con un monitor de 4:3 conectado, sale «Proporción: 16:9 | 16:10». En 16:10 las dos resoluciones pasan a
+  su versión más alta (el mismo ancho: 1920×1200, 2560×1600, 3840×2400…) y el escalado a «fit». No hay ajuste nuevo:
+  son las mismas `render` y `salida`, así que la línea de Steam se lee y se escribe como siempre.
+- PROBADO con una copia de sus ajustes: Raji queda en `-w 2560 -h 1600 -W 3840 -H 2400 -S fit`. SIN PROBAR con un juego.
+
 ## El panel: carátulas siempre, un pin para la pestaña de entrada, y el reescalado de MAKO atado a las resoluciones (v1.18)
 
 - **Las carátulas de Juegos.** Rodolfo: «parece ser que no tengo imágenes en juegos». En su disco estaban (la caché

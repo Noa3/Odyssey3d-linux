@@ -258,6 +258,16 @@ bool Panel::apply(const std::string &out, int modeIndex, double scale, int rotat
   return true;
 }
 
+bool Panel::soloModo(const std::string &out, int modeIndex, std::string *err) {
+  if (out.empty() || modeIndex < 0) return false;
+  const std::string r = ksd("output." + out + ".mode." + std::to_string(modeIndex));
+  if (r.find("Unable to parse") != std::string::npos || r.find("rror") != std::string::npos) {
+    if (err) *err = r;
+    return false;
+  }
+  return true;
+}
+
 bool Panel::restore(const PanelState &st, std::string *err, const std::vector<Placement> *otras, bool sinGeometria) {
   if (st.name.empty()) return true;
   std::ostringstream args;

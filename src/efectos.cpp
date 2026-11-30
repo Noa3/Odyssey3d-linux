@@ -253,6 +253,11 @@ Ajustes cargar(const std::string &appid) {
     a.propio = true;
     return a;
   }
+  if (appid == kVideos) {   /* (v1.18) los videos, aparte: sin los suyos, los de fabrica apagados (no los de los juegos) */
+    a = deFabrica();
+    a.puestos = false, a.propio = true;
+    return a;
+  }
   if (leerArchivo(rutaAjustes(""), a)) return a;
   return deFabrica();
 }

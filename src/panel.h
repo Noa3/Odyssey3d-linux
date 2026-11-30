@@ -68,6 +68,9 @@ public:
                     const std::vector<Placement> *movidas = nullptr, bool sinGeometria = false);
   /* `sinGeometria` (v0.76): no se manda modo, escala, rotacion ni sitios (ya estan como hacen falta);
      solo lo que no cambia el tamano del escritorio: HDR y sincronizacion adaptativa. */
+  /* (v1.18) Solo el modo (los hercios) de esa salida: ni escala, ni sitio, ni HDR, ni sincronizacion. «Movie Mode» pone
+     asi el monitor a 119,88 Hz y lo devuelve */
+  static bool soloModo(const std::string &out, int modeIndex, std::string *err = nullptr);
   static bool restore(const PanelState &st, std::string *err = nullptr,
                       const std::vector<Placement> *otras = nullptr, bool sinGeometria = false);
   /* Palabra que acepta kscreen-doctor; nullptr si el valor no se reconoce. */

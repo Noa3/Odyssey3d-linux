@@ -83,6 +83,22 @@ int main() {
     for (int k = 0; k < 200; k++) c.mirar(t += 0.1);
     dice(!c.pelicula && c.fps == 0.0, "sin cuadros no dice nada");
   }
+  {
+    /* (segunda vuelta) llegadas a saltos, como las de una captura: cada cuadro hasta 12 ms antes o despues de su hora */
+    Cadencia c;
+    std::mt19937 g(5);
+    std::uniform_real_distribution<double> u(-1.0, 1.0);
+    double peor = 0.0;
+    bool siempre = true;
+    for (int k = 0; k < 24 * 60; k++) {
+      const double t = 1.0 + k / 23.976 + 0.012 * u(g);
+      c.cuadro(t);
+      c.mirar(t);
+      if (k > 24 * 10) peor = std::max(peor, std::fabs(c.fps - 23.976)), siempre = siempre && c.pelicula;
+    }
+    std::printf("     23,976 con saltos de +-12 ms, un minuto: lo que mas se aparta la medida, %.2f\n", peor);
+    dice(siempre && peor < 0.3, "con las llegadas a saltos sigue midiendo 23,976 y sigue siendo pelicula");
+  }
   std::printf(fallos ? "%d fallos\n" : "todo bien\n", fallos);
   return fallos ? 1 : 0;
 }
