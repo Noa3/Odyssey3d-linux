@@ -128,8 +128,8 @@ Measured on an RTX 5080:
 
 | | Download | Time per depth map | GPU memory | For |
 |---|---|---|---|---|
-| Depth Anything V2 Small FP16 (recommended) | 50 MB | 4.3 ms | 640 MB | videos and games |
-| Depth Anything V2 Small FP32 | 99 MB | 7.3 ms | 1 GB | the CPU, where it's 5× faster than FP16 |
+| Depth Anything V2 Small FP32 (recommended) | 99 MB | 7.3 ms | 1 GB | videos and games, on any GPU; and the CPU, where it's 5× faster than FP16 |
+| Depth Anything V2 Small FP16 | 50 MB | 4.3 ms | 640 MB | faster when its GPU is already busy; much slower on a separate, idle GPU (see below) |
 | Video Depth Anything Small | 117 MB | 122 ms | 2.8 GB | videos only |
 
 | Video network at a scene cut | Before | Now |
@@ -174,14 +174,17 @@ monitor: it resets its internal hub and the lens, scaler and camera disappear un
 The first time the service starts without a depth network, the settings panel opens by itself on its 3D tab, which
 lists the networks with a checkbox each: Depth Anything V2 Small from
 [huggingface.co/onnx-community/depth-anything-v2-small](https://huggingface.co/onnx-community/depth-anything-v2-small)
-in **FP16** (recommended: the same map as the FP32, faster and lighter) or **FP32**. One that isn't downloaded yet is
+in **FP32** (recommended since 1.18) or **FP16** (the same map, half the size). Measured inside the viewer with a
+video (one map every three frames): with the network on the GPU that is already working, FP16 takes 5.5 ms and FP32
+10; with the network on a separate GPU that does nothing else and stays idle (an RTX 5080 in P5), FP16 takes 35 to
+65 ms per map and FP32 8.7. One that isn't downloaded yet is
 grey: clicking it downloads it and sets it; downloaded ones carry a blue tag, and the ticked one is the one in use.
 Any other `.onnx` depth network you put in `~/.local/share/odysseyvk/models` shows up in the same list. When the
 first download finishes the panel closes and the network loads. From a terminal it is:
 
 ```bash
-odysseyvk ctl net download        # FP16
-odysseyvk ctl net download fp32   # FP32
+odysseyvk ctl net download        # FP32
+odysseyvk ctl net download fp16   # FP16
 ```
 
 When the network has to run on the processor (no GPU engine, or no room on any GPU), OdysseyVK uses the FP32 instead

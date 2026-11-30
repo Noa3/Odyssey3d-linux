@@ -52,7 +52,13 @@ public:
   bool hasSource() const { return gen_ > 0; }
   /* (v1.18) la generacion de cuadros de los videos (fgvideo.h): mientras haya una vista aqui, la trama dibuja esa (un
      cuadro generado, en GENERAL) en lugar de la fuente real; VK_NULL_HANDLE = la real. La vista es de quien la pone */
-  void setFuenteGenerada(VkImageView v) { fuenteGenerada_ = v; }
+  /* `img`, `w`, `h` (v1.18): su imagen (en GENERAL) y su tamano, para pasarle los efectos como al cuadro de verdad.
+     Rodolfo: «los videos parpadean si se usa efecto con framegen»: los efectos solo corrian sobre el cuadro real, y los
+     generados (tres de cada cuatro con x4) iban a la pantalla sin ellos */
+  void setFuenteGenerada(VkImageView v, VkImage img = VK_NULL_HANDLE, int w = 0, int h = 0) {
+    fuenteGenerada_ = v, fuenteGeneradaImg_ = v ? img : VK_NULL_HANDLE, fuenteGeneradaW_ = w, fuenteGeneradaH_ = h;
+  }
+  long efectosEnGenerados() const { return efectosEnGenerados_; }   /* para el registro */
   /* (v1.18) los efectos de ReShade sobre la fuente, antes de la trama (efectos_vk.h): el visor le da los ajustes del juego */
   CadenaEfectos &efectos() { return efectos_; }
   /* (v1.18) los efectos en la trama, o solo en la vista de los efectos (la pestana Efectos abierta con ellos apagados) */
@@ -281,6 +287,10 @@ private:
   uint64_t gen_ = 0;
   VkImg next_{};           /* fuente nueva pendiente de entrar */
   VkImageView fuenteGenerada_ = VK_NULL_HANDLE;   /* (v1.18) */
+  VkImage fuenteGeneradaImg_ = VK_NULL_HANDLE;
+  int fuenteGeneradaW_ = 0, fuenteGeneradaH_ = 0;
+  VkImageView efectosDeGenerada_ = VK_NULL_HANDLE;   /* el generado que paso por los efectos la ultima vez (nulo: fue el real) */
+  long efectosEnGenerados_ = 0;
   CadenaEfectos efectos_;                          /* (v1.18) */
   int efectosGen_ = -1;                            /* la fuente que ya paso por los efectos */
   uint64_t efectosMapaGen_ = ~0ull;                 /* (v1.18) el mapa con el que corrio la cadena la ultima vez */

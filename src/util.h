@@ -49,7 +49,7 @@ void grabarRedPreferida(int red);
    Samsung son mde_... o Disp_...; la nuestra se llama depth_anything_v2_small.onnx. */
 int slotRed(const std::string &ruta);
 std::string rutaRedNuestra();
-/* las dos versiones de la abierta: la ligera (fp16, la de fabrica) y la de siempre (fp32) */
+/* las dos versiones de la abierta: la de siempre (fp32; desde la 1.18, la de fabrica y la recomendada) y la ligera (fp16) */
 /* (v1.16) ~/.local/share/odysseyvk/models/ (con la barra al final): las redes de profundidad; antes `modelos` */
 std::string carpetaRedes();
 std::string rutaRedLigera();

@@ -559,7 +559,7 @@ std::string recogerRedBajada() {
   return r;
 }
 
-bool descargar(std::string *err) { return descargar(0, err); }
+bool descargar(std::string *err) { return descargar(1, err); }   /* (v1.18) la de fabrica es la FP32 */
 
 bool descargar(int cual, std::string *err) {
   if (g_descarga.pid > 0) return true;
@@ -639,8 +639,9 @@ std::string redPuesta(const Valores &v) {
 
 std::vector<RedDisco> redesDelDisco(const Valores &v) {
   std::vector<RedDisco> r;
-  r.push_back({rutaRedLigera(), "Depth Anything V2 pequeña · FP16", 1, redLigeraPresente(), kBytesRedAbierta});
+  /* (v1.18) la recomendada, la primera: ahora la FP32 (ver rutaRedNuestra) */
   r.push_back({rutaRedVieja(), "Depth Anything V2 pequeña · FP32", 2, redFp32Presente(), kBytesRedVieja});
+  r.push_back({rutaRedLigera(), "Depth Anything V2 pequeña · FP16", 1, redLigeraPresente(), kBytesRedAbierta});
   /* cualquier otra .onnx de la carpeta (Rodolfo: «pueden colocar cualquier red en la carpeta ... y la herramienta la
      empezara a listar»), salvo el detector de caras del seguimiento de la cabeza */
   std::vector<RedDisco> otras;
@@ -949,7 +950,7 @@ bool lanzarActualizacion(std::string *err) { return lanzarAparte("actualizar", e
 bool lanzarDesinstalacion(std::string *err) { return lanzarAparte("desinstalar", err); }
 
 namespace {
-/* La red de profundidad (v1.16): la FP16 (la recomendada), la FP32 y cualquier .onnx que se ponga en la carpeta, cada
+/* La red de profundidad (v1.16): la FP32 (la recomendada desde la 1.18), la FP16 y cualquier .onnx que se ponga en la carpeta, cada
    una con su casilla: la puesta va marcada (una sola). La que no esta bajada sale en gris con «Descargar · 50 MB», y
    picarla la baja y la pone; las que estan, con «Descargada» (o «En la carpeta») en azul (Rodolfo: «activalas con un
    toggle, en gris la no descargada y en azul la que si»). Sin ninguna, arriba del todo y con el aviso de para que
@@ -978,15 +979,15 @@ void filasDeLaRed(Hud::State &st, const Valores &v, std::vector<std::string> &id
     ids.push_back(id);
   };
   auto nombreDe = [](const RedDisco &r) {
-    return r.conocida == 1   ? std::string(idioma::tr("Depth Anything V2 pequeña · FP16 (recomendada)"))
-           : r.conocida == 2 ? std::string(idioma::tr("Depth Anything V2 pequeña · FP32"))
+    return r.conocida == 1   ? std::string(idioma::tr("Depth Anything V2 pequeña · FP16"))
+           : r.conocida == 2 ? std::string(idioma::tr("Depth Anything V2 pequeña · FP32 (recomendada)"))
            : r.conocida == 3 ? std::string(idioma::tr("Video Depth Anything pequeña"))
                              : r.nombre;
   };
   /* las notas, cortas: caben en media fila */
   auto notaDe = [](const RedDisco &r) {
-    if (r.conocida == 1) return std::string(idioma::tr("Igual de buena, un 35 % más deprisa y con 260 MB menos."));
-    if (r.conocida == 2) return std::string(idioma::tr("Más lenta en la tarjeta, pero 5 veces más rápida por la CPU."));
+    if (r.conocida == 1) return std::string(idioma::tr("La mitad de grande y más rápida con su tarjeta despierta; en una tarjeta aparte y en reposo, mucho más lenta."));
+    if (r.conocida == 2) return std::string(idioma::tr("Va a su paso en cualquier tarjeta; y por la CPU, 5 veces más rápida que la FP16."));
     if (r.conocida == 3) return std::string(idioma::tr("ONNX de la comunidad (no hay una oficial) · 117 MB · Apache-2.0"));
     return idioma::trf("{} · {} MB", {r.ruta.rfind(carpetaRedes(), 0) == 0 ? r.ruta.substr(carpetaRedes().size()) : r.ruta,
                                       std::to_string(std::max(1L, r.bytes / 1000000))});
@@ -1116,7 +1117,7 @@ void filasDeLaRed(Hud::State &st, const Valores &v, std::vector<std::string> &id
     Hud::ItemPanel i;
     i.tipo = Hud::ItemPanel::Info, i.lado = ladoRed;
     i.rotulo = idioma::tr("Sin ella no hay datos de profundidad: el vídeo normal no se puede pasar a 3D (el dividido sí).");
-    i.nota = idioma::tr("Depth Anything V2 pequeña (huggingface.co/onnx-community): la FP16 es la recomendada.");
+    i.nota = idioma::tr("Depth Anything V2 pequeña (huggingface.co/onnx-community): la FP32 es la recomendada.");
     pon(i, "");
   }
   if (redes.size() > 2 && st.marco) {
@@ -4448,7 +4449,7 @@ bool aplicar(const std::string &id, int sub, float frac, bool soltado, const std
       if (aviso) *aviso = e;
       return false;
     }
-    if (aviso) *aviso = idioma::tr("bajando la red abierta (50 MB)…");
+    if (aviso) *aviso = idioma::tr("bajando la red abierta (99 MB)…");
     return true;
   }
   if (id.rfind("auto:", 0) == 0) {

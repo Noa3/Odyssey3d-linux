@@ -53,11 +53,11 @@ player. `Tab` hands the screen back to the browser; clicking the taskbar returns
 
 - Network: Depth Anything V2 Small (open, from Hugging Face `onnx-community/depth-anything-v2-small`) in
   `~/.local/share/odysseyvk/models/` (until 1.15 `modelos/`; 1.16 renames it on first start and updates the paths
-  in `serve.conf`). The panel's 3D tab lists the networks with a checkbox each: the FP16 (`model_fp16.onnx`,
-  50 MB, recommended), the FP32 (`model.onnx`, 99 MB) and any other `.onnx` placed in that folder. One not
-  downloaded yet is grey with «Download · 50 MB» and clicking it downloads it and sets it; downloaded ones show a
+  in `serve.conf`). The panel's 3D tab lists the networks with a checkbox each: the FP32 (`model.onnx`,
+  99 MB, recommended since 1.18), the FP16 (`model_fp16.onnx`, 50 MB) and any other `.onnx` placed in that folder. One
+  not downloaded yet is grey with its size and clicking it downloads it and sets it; downloaded ones show a
   blue tag. The ticked one goes to `modelo =` in `serve.conf` and a running viewer switches to it at once. From the
-  terminal: `odysseyvk ctl net download` (FP16) or `odysseyvk ctl net download fp32`. If the Odyssey 3D Hub's own
+  terminal: `odysseyvk ctl net download` (FP32) or `odysseyvk ctl net download fp16`. If the Odyssey 3D Hub's own
   `mde_large.onnx` is in that folder it is used when nothing is ticked (key `1`/`2` switches).
 - Videos only (since 1.17, experimental): Video Depth Anything Small (`video_depth_anything_small_fp32.onnx`, a
   community ONNX export of the Apache-2.0 model; any `.onnx` with «video» in its name counts too) looks at a window of

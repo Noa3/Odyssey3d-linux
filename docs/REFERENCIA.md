@@ -132,8 +132,8 @@ Medido en una RTX 5080:
 
 | | Descarga | Tiempo por mapa de profundidad | Memoria en la tarjeta | Para |
 |---|---|---|---|---|
-| Depth Anything V2 pequeña FP16 (la recomendada) | 50 MB | 4,3 ms | 640 MB | vídeos y juegos |
-| Depth Anything V2 pequeña FP32 | 99 MB | 7,3 ms | 1 GB | la CPU, donde va 5 veces más rápida que la FP16 |
+| Depth Anything V2 pequeña FP32 (la recomendada) | 99 MB | 7,3 ms | 1 GB | vídeos y juegos, en cualquier tarjeta; y la CPU, donde va 5 veces más rápida que la FP16 |
+| Depth Anything V2 pequeña FP16 | 50 MB | 4,3 ms | 640 MB | más rápida si su tarjeta ya está trabajando; en una tarjeta aparte y en reposo, mucho más lenta (ver abajo) |
 | Video Depth Anything pequeña | 117 MB | 122 ms | 2,8 GB | solo vídeos |
 
 | Red de vídeo en un cambio de plano | Antes | Ahora |
@@ -179,14 +179,17 @@ el monitor: reinicia su hub interno y la lente, el scaler y la cámara desaparec
 La primera vez que el servicio arranca sin red de profundidad, el panel de ajustes se abre solo en su pestaña 3D,
 que lista las redes con su casilla: Depth Anything V2 pequeña, de
 [huggingface.co/onnx-community/depth-anything-v2-small](https://huggingface.co/onnx-community/depth-anything-v2-small),
-en **FP16** (la recomendada: el mismo mapa que la FP32, más rápida y más ligera) o **FP32**. La que aún no está bajada
+en **FP32** (la recomendada desde la 1.18) o **FP16** (el mismo mapa, la mitad de grande). Medido dentro del visor
+con un vídeo (un mapa cada tres cuadros): con la red en la tarjeta que ya trabaja, la FP16 tarda 5,5 ms y la FP32 10;
+con la red en una tarjeta aparte que solo hace eso y se queda en reposo (una RTX 5080 en P5), la FP16 tarda de 35 a
+65 ms por mapa y la FP32 8,7. La que aún no está bajada
 sale en gris: al picarla se baja y queda puesta; las bajadas llevan una etiqueta azul, y la marcada es la que se usa.
 Cualquier otra red de profundidad `.onnx` que pongas en `~/.local/share/odysseyvk/models` sale en la misma lista. Al
 acabar la primera descarga el panel se cierra y la red se carga. Desde la terminal es:
 
 ```bash
-odysseyvk ctl net download        # FP16
-odysseyvk ctl net download fp32   # FP32
+odysseyvk ctl net download        # FP32
+odysseyvk ctl net download fp16   # FP16
 ```
 
 Cuando la red tiene que ir por el procesador (sin motor para la tarjeta, o sin sitio en ninguna), OdysseyVK usa la

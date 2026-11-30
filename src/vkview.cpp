@@ -4905,16 +4905,19 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       }
       if (fgVideo.abierto()) {
         bool cambio = false;
-        wv.setFuenteGenerada(fgVideo.vista(now, &cambio));
+        /* (v1.18) con su imagen: los efectos pasan tambien por los generados (ver setFuenteGenerada) */
+        const VkImageView vg = fgVideo.vista(now, &cambio);
+        wv.setFuenteGenerada(vg, fgVideo.imagenDe(vg), fgVideo.ancho(), fgVideo.alto());
         if (cambio) algoNuevo = true;
         static double tCuenta = 0.0;
-        static long r0 = 0, g0 = 0;
+        static long r0 = 0, g0 = 0, e0 = 0;
         if (now - tCuenta >= 5.0) {
           if (tCuenta > 0.0)
-            std::printf("[fg-video] x%d · %.1f reales y %.1f generados por segundo en pantalla\n", fgVideo.multiplicador(),
-                        (double)(fgVideo.reales() - r0) / (now - tCuenta), (double)(fgVideo.generados() - g0) / (now - tCuenta));
+            std::printf("[fg-video] x%d · %.1f reales y %.1f generados por segundo en pantalla · los efectos pasaron por %.1f generados por segundo\n",
+                        fgVideo.multiplicador(), (double)(fgVideo.reales() - r0) / (now - tCuenta), (double)(fgVideo.generados() - g0) / (now - tCuenta),
+                        (double)(wv.efectosEnGenerados() - e0) / (now - tCuenta));
           std::fflush(stdout);
-          tCuenta = now, r0 = fgVideo.reales(), g0 = fgVideo.generados();
+          tCuenta = now, r0 = fgVideo.reales(), g0 = fgVideo.generados(), e0 = wv.efectosEnGenerados();
         }
       }
     }

@@ -50,6 +50,39 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## La red FP32, recomendada y descarga de fábrica (v1.18)
+
+- Rodolfo: «make fp32 the reccommended and default download unless you find a way for fp16 to work best, in the case
+  of neural models». Su registro del día: con la FP16, cada mapa de profundidad tarda de 42 a 44 ms (24 muestras).
+- MEDIDO en el visor, con un vídeo (un mapa cada tres cuadros), el tiempo de la red sola:
+  | dónde va la red | FP16 | FP32 |
+  |---|---|---|
+  | la tarjeta del visor, que ya trabaja (RTX 4090, P0) | 5,3 a 5,7 ms | 9,7 a 10,9 ms |
+  | una tarjeta aparte que solo hace eso (RTX 5080, en reposo: P5, 1117 MHz) | 34,9 a 64,7 ms | 8,7 ms |
+  | esa misma tarjeta, seguida y sin esperas (`odysseyvk mapa`) | 4,4 a 4,8 ms | 8,7 ms |
+  No es la red: es la tarjeta dormida entre mapa y mapa, y con la FP16 no despierta. Con el procesador ocupado las dos
+  se alargan igual (no es cosa de la CPU). Desde el programa no tiene un arreglo limpio (sería tener la tarjeta
+  despierta a propósito), así que se hace lo pedido.
+- **Ahora**: la que se usa de fábrica es la FP32 si está (antes la FP16); el botón de descarga del panel y `odysseyvk
+  ctl net download` bajan la FP32 (`... download fp16` la ligera); en la lista de redes la FP32 va primero y lleva el
+  «(recomendada)», con una nota en cada una que dice cuándo conviene. Quien tenga `modelo =` puesto no nota nada.
+- `ODYSSEYVK_MAPA_ESPERA_MS` (taller): una espera antes de cada foto en `odysseyvk mapa`, para medir al ritmo de un vídeo.
+
+## Los efectos, también en los cuadros generados del vídeo (v1.18)
+
+- Rodolfo: «los vídeos parpadean si se usa efecto con framegen». Los efectos solo pasaban por el cuadro de verdad;
+  los generados (tres de cada cuatro con ×4) iban a la pantalla sin ellos, y lo mismo la vista previa.
+- Ahora la cadena de efectos pasa también por cada cuadro generado, y la vista previa vale con ellos delante.
+  PROBADO en el compositor aparte con Sepia y la generación en ×4: «los efectos pasaron por 35,2 generados por
+  segundo» de 35,2 enseñados (antes, ninguno). SIN VER en pantalla.
+
+## La pastilla de ShaderHub para los vídeos, en cualquier pantalla sin 3D (v1.18)
+
+- Rodolfo: «poner un vídeo a pantalla completa en el segundo monitor no muestra su pill». Con los efectos y la
+  generación de cuadros valiendo para los vídeos, la sesión de ShaderHub se abre ya para cualquier ventana a pantalla
+  completa en una pantalla sin 3D (antes, solo juegos; y los vídeos solo en el monitor 3D marcado «sin soporte»).
+  Lo apuntado como 2D plano para esa aplicación se deja en paz. SIN PROBAR en su escritorio.
+
 ## «Movie Mode» a paso fijo, y con el monitor a 119,88 Hz (v1.18)
 
 - Rodolfo: «quiero que la pantalla muestre 24»; a «¿reparto los cuadros a paso fijo, aunque retrase la imagen un

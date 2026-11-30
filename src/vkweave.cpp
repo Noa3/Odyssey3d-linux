@@ -1210,16 +1210,21 @@ bool VkWeave::frame(std::string *err) {
   for (const Keep &k : keep_)
     if (k.gen == useGen) srcView = k.img.view, fuenteImg = &k.img;
   if (fuenteGenerada_) srcView = fuenteGenerada_;   /* (v1.18) un cuadro generado del video */
-  /* (v1.18) los efectos de ReShade del juego: la trama lee su salida. Se pasan con cada cuadro nuevo de la fuente, o si
-     cambio un ajuste o un efecto lleva tiempo (los de video, con fuenteGenerada_, no: son solo de juegos) */
+  /* (v1.18) los efectos de ReShade: la trama lee su salida. Se pasan con cada cuadro nuevo de la fuente, o si cambio un
+     ajuste o un efecto lleva tiempo. Y tambien por los cuadros generados del video (antes no: «son solo de juegos», y con
+     efectos en los videos el real salia con ellos y los generados sin ellos: parpadeaba) */
   bool correrEfectos = false;
-  if (!fuenteGenerada_ && fuenteImg && fuenteImg->valid()) {
+  const bool genConImg = fuenteGenerada_ && fuenteGeneradaImg_ && fuenteGeneradaW_ > 0 && fuenteGeneradaH_ > 0;
+  const int efW = genConImg ? fuenteGeneradaW_ : (fuenteImg ? fuenteImg->w : 0), efH = genConImg ? fuenteGeneradaH_ : (fuenteImg ? fuenteImg->h : 0);
+  if (genConImg || (!fuenteGenerada_ && fuenteImg && fuenteImg->valid())) {
     VkImageView salidaEf = VK_NULL_HANDLE;
-    if (efectos_.preparar(fuenteImg->w, fuenteImg->h, &salidaEf)) {
+    if (efectos_.preparar(efW, efH, &salidaEf)) {
       /* (v1.18) y con un mapa nuevo si algun efecto lee la profundidad: MEDIDO el 28-nov con una foto de fuente, la cadena
          corria una vez, antes del primer mapa, y DisplayDepth se quedaba «sin profundidad del 3D» para siempre (lo mismo
          un juego en pausa) */
-      correrEfectos = useGen != efectosGen_ || efectos_.sucia() || (efectos_.conProfundidad() && depthUsable_ && mapaGen_ != efectosMapaGen_);
+      /* (lo ultimo que paso por la cadena tiene que ser lo que se va a ensenar: este generado, o el real y no un generado) */
+      correrEfectos = (genConImg ? fuenteGenerada_ != efectosDeGenerada_ : (useGen != efectosGen_ || efectosDeGenerada_ != VK_NULL_HANDLE)) ||
+                      efectos_.sucia() || (efectos_.conProfundidad() && depthUsable_ && mapaGen_ != efectosMapaGen_);
       if (efectosEnPantalla_) srcView = salidaEf;   /* (v1.18) si no, solo para la vista de los efectos */
     } else {
       efectosGen_ = -1;
@@ -1296,13 +1301,14 @@ bool VkWeave::frame(std::string *err) {
        la imagen y en dos bytes; la de este cuadro se pinta despues, abajo) y la fuente llena la pantalla (el afinado va a
        tamano de pantalla); si no, el mapa. MEDIDO el 28-nov con el mapa solo: alrededor del arma de Cyberpunk la oclusion
        (qUINT_mxao) dejaba manchas en la calle, porque el canto del mapa no cae en el del arma */
-    const bool conFino = finoEnUso_ && finoPintado_ && fino_.valid() && depthUsable_ && fuenteImg->w == finoW_ && fuenteImg->h == finoH_;
+    const VkImage efEntrada = genConImg ? fuenteGeneradaImg_ : fuenteImg->img;   /* (v1.18) el generado, o el real */
+    const bool conFino = finoEnUso_ && finoPintado_ && fino_.valid() && depthUsable_ && efW == finoW_ && efH == finoH_;
     if (conFino)
-      efectos_.grabar(cb, fuenteImg->img, fuenteImg->w, fuenteImg->h, fino_.img, finoW_, finoH_, true);
+      efectos_.grabar(cb, efEntrada, efW, efH, fino_.img, finoW_, finoH_, true);
     else
-      efectos_.grabar(cb, fuenteImg->img, fuenteImg->w, fuenteImg->h, depthUsable_ && depth_.valid() ? depth_.img : VK_NULL_HANDLE,
-                      depthW_, depthH_);
-    efectosGen_ = useGen;
+      efectos_.grabar(cb, efEntrada, efW, efH, depthUsable_ && depth_.valid() ? depth_.img : VK_NULL_HANDLE, depthW_, depthH_);
+    if (genConImg) efectosDeGenerada_ = fuenteGenerada_, efectosEnGenerados_++;
+    else efectosGen_ = useGen, efectosDeGenerada_ = VK_NULL_HANDLE;
     efectosMapaGen_ = mapaGen_;
   }
 
@@ -1327,7 +1333,9 @@ bool VkWeave::frame(std::string *err) {
 
   /* (v1.18) la vista previa de los efectos: encima de la trama y debajo de la interfaz; si tapa la pantalla entera, la trama
      no se pinta (no se renderiza dos veces) */
-  const bool conVista = swapCopiable_ && vista_[2] > 0.0f && vista_[3] > 0.0f && !fuenteGenerada_ && fuenteImg && fuenteImg->valid();
+  /* (v1.18) tambien con un cuadro generado del video delante (antes no: con la generacion de cuadros la vista solo salia
+     en el cuadro real, uno de cada cuatro) */
+  const bool conVista = swapCopiable_ && vista_[2] > 0.0f && vista_[3] > 0.0f && (genConImg || (!fuenteGenerada_ && fuenteImg && fuenteImg->valid()));
   const bool vistaTapa = conVista && vista_[0] <= 0.001f && vista_[1] <= 0.001f && vista_[0] + vista_[2] >= 0.999f && vista_[1] + vista_[3] >= 0.999f;
 
   /* pasada 1: la trama, un triángulo a pantalla completa */
@@ -1339,8 +1347,11 @@ bool VkWeave::frame(std::string *err) {
   }
   vkCmdEndRendering(cb);
 
-  if (conVista)
-    pintarVista(cb, imgs_[idx], ext_, *fuenteImg, efectos_.vistaSalida() ? efectos_.imagenSalida() : VK_NULL_HANDLE);
+  if (conVista) {
+    VkImg generado;   /* el cuadro generado, como fuente de la vista: su imagen y su tamano */
+    generado.img = fuenteGeneradaImg_, generado.w = fuenteGeneradaW_, generado.h = fuenteGeneradaH_;
+    pintarVista(cb, imgs_[idx], ext_, genConImg ? generado : *fuenteImg, efectos_.vistaSalida() ? efectos_.imagenSalida() : VK_NULL_HANDLE);
+  }
 
   /* pasada 2: la interfaz encima, conservando lo dibujado */
   if (!hud_.empty() && atlas_.valid()) {

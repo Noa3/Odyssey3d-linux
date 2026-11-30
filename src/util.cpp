@@ -422,10 +422,16 @@ std::string resumenArranque() {
   }
   return s + " (ms desde que arranca el proceso)";
 }
+/* (v1.18) La FP32 antes que la FP16. Rodolfo: «make fp32 the reccommended and default download unless you find a way for
+   fp16 to work best». MEDIDO el 29-nov en el visor, con un video (un mapa cada tres cuadros): con la red en la tarjeta
+   que ya trabaja (la del visor, despierta) la FP16 tarda 5,5 ms y la FP32 10; pero en una tarjeta aparte que solo hace
+   eso (su RTX 5080, que se queda en reposo: P5, 1117 MHz) la FP16 tarda de 35 a 65 ms por mapa y la FP32 8,7. En su
+   registro de ese dia, lo mismo: 42 a 44 ms con la FP16. Seguida y sin esperas la FP16 gana en las dos (4,8 contra 8,7):
+   no es la red, es la tarjeta dormida, y desde el programa no se arregla bien. La FP32 va a su paso en todas */
 std::string rutaRedNuestra() {
-  if (fileExists(rutaRedLigera())) return rutaRedLigera();
   if (fileExists(rutaRedVieja())) return rutaRedVieja();
-  return rutaRedLigera();
+  if (fileExists(rutaRedLigera())) return rutaRedLigera();
+  return rutaRedVieja();
 }
 
 int slotRed(const std::string &ruta) {

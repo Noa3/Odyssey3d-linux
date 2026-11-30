@@ -2559,6 +2559,10 @@ static int cmdMapa(int argc, char **argv) {
     }
     std::vector<uint8_t> m;
     if (sueltas) net.olvidar();
+    /* (v1.18, taller) ODYSSEYVK_MAPA_ESPERA_MS: esa espera antes de cada foto, para medir la red al ritmo de un video
+       (un mapa cada 125 ms) y no a toda prisa: MEDIDO el 29-nov, la FP16 da 10 ms seguida y 35 ms con esperas */
+    if (const char *es = entornoOdyssey("ODYSSEYVK_MAPA_ESPERA_MS"); es && std::atoi(es) > 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(es)));
     if (!net.estimate(rgba.data(), w, h, m, &err)) {
       std::fprintf(stderr, "%s: %s\n", ruta.c_str(), err.c_str());
       return 1;
@@ -7059,7 +7063,7 @@ static int cmdServe(int argc, char **argv) {
         /* y con la de siempre puesta, en cuanto baja la ligera (fp16) se cambia a ella (rama experimental) */
         if (!redActiva.empty() && cfg.nuestra.empty() && (cfg.modelo.empty() || slotRed(cfg.modelo) == 1) &&
             redActiva != rutaRedNuestra() && redOtra != rutaRedNuestra() && fileExists(rutaRedNuestra())) {
-          std::printf("[serve] la red ligera (fp16) ya esta en su carpeta: el siguiente visor la usa\n");
+          std::printf("[serve] la red recomendada ya esta en su carpeta (%s): el siguiente visor la usa\n", rutaRedNuestra().c_str());
           elegirRedes();
         }
         if (marca != marcaConf) {
@@ -7324,11 +7328,15 @@ static int cmdServe(int argc, char **argv) {
       if (sin3D && !ignoredApp(w, cfg.ignore) && now >= enfriadoHasta &&
           (!esJuego(w.appId) || (fullVisto.count(w.uuid) && now - fullVisto[w.uuid] >= 4.0)) && !freno.frenada(w.uuid, now)) {
         preguntadas.insert(w.uuid);
-        /* (v1.18) en el monitor 3D marcado «sin soporte», tambien los videos: el interruptor dice que TODO pasa a
-           ShaderHub, y sin esto un video a pantalla completa se quedaba sin pastilla ninguna (Rodolfo: «pressing monitor
-           without 3d support spatialhub makes the pill not show anymore»; su registro: «zen esta a pantalla completa
-           en DP-4, que no tiene 3D: no se ofrece el 3D»). En las pantallas que nunca tuvieron 3D, como antes: solo juegos */
-        if ((esJuego(w.appId) || forzadaEn) && cfg.shaderHub && !dry && !salidaSin3D.empty()) {
+        /* (v1.18) y tambien los videos, en cualquier pantalla sin 3D: los efectos y la generacion de cuadros valen para
+           ellos. Primero fue solo en el monitor 3D marcado «sin soporte» (Rodolfo: «pressing monitor without 3d support
+           spatialhub makes the pill not show anymore»; su registro: «zen esta a pantalla completa en DP-4, que no tiene
+           3D: no se ofrece el 3D») y despues en todas: «poner un video a pantalla completa en el segundo monitor no
+           muestra su pill». Lo que esta apuntado como 2D plano (`flat`) para esa aplicacion se deja en paz */
+        const auto fijaSin3D = cfg.porApp.find(strLower(w.appId));
+        const bool planoSin3D = !esJuego(w.appId) && fijaSin3D != cfg.porApp.end() && fijaSin3D->second == "flat";
+        (void)forzadaEn;
+        if (!planoSin3D && cfg.shaderHub && !dry && !salidaSin3D.empty()) {
           g_sesionSin3D = true;
           sesionSalida = salidaSin3D;
           hijo = spawnViewer(exe, w.uuid, "conv", cfg.red, cfg.cada, redActiva, salidaSin3D, redOtra, false, cfg.suavizado, &cfg, false,
@@ -7341,7 +7349,8 @@ static int cmdServe(int argc, char **argv) {
         } else {
           std::printf("[serve] %s esta a pantalla completa en %s, que no tiene 3D: no se ofrece el 3D%s\n", w.appId.c_str(),
                       salidaSin3D.empty() ? "una pantalla" : salidaSin3D.c_str(),
-                      esJuego(w.appId) && !cfg.shaderHub ? " (y la pastilla de ShaderHub esta apagada: shaderhub = no)" : "");
+                      planoSin3D ? " (y esa aplicacion esta apuntada como 2D plano: tampoco la pastilla de ShaderHub)"
+                                 : !cfg.shaderHub ? " (y la pastilla de ShaderHub esta apagada: shaderhub = no)" : "");
         }
         std::fflush(stdout);
         if (hijo > 0 && unaVez) break;
@@ -7623,13 +7632,14 @@ int main(int argc, char **argv) {
       if (que == "download") que = "descargar";
       const bool hay = prefs::redAbiertaPresente();
       if (que != "descargar") {
-        std::printf("red abierta (Depth Anything V2 pequena%s): %s\n  %s\n", prefs::redLigeraPresente() ? ", fp16" : "",
+        /* (v1.18) la que se usa de fabrica es la FP32 si esta; si no, la FP16 */
+        std::printf("red abierta (Depth Anything V2 pequena%s): %s\n  %s\n", prefs::redFp32Presente() ? ", fp32" : (prefs::redLigeraPresente() ? ", fp16" : ""),
                     hay ? "en su sitio" : "FALTA", rutaRedNuestra().c_str());
-        std::printf("se baja de %s\n", prefs::kUrlRedAbierta);
-        if (!prefs::redLigeraPresente())
-          std::printf("  odysseyvk ctl net download   deja ahi la ligera (fp16, 50 MB)\n");
+        std::printf("se baja de %s\n", prefs::kUrlRedFp32);
         if (!prefs::redFp32Presente())
-          std::printf("  odysseyvk ctl net download fp32   y la de precision completa (99 MB, la que va por la CPU)\n");
+          std::printf("  odysseyvk ctl net download   deja ahi la recomendada (fp32, 99 MB)\n");
+        if (!prefs::redLigeraPresente())
+          std::printf("  odysseyvk ctl net download fp16   y la ligera (50 MB: mas rapida con su tarjeta despierta)\n");
         /* (v1.16) la de video */
         const prefs::Valores vv = prefs::leer();
         std::printf("red para videos: %s\n", vv.modeloVideo.empty() ? (prefs::redVideoPresente() ? "bajada, sin poner" : "ninguna")
@@ -7639,7 +7649,7 @@ int main(int argc, char **argv) {
         return hay ? 0 : 1;
       }
       /* (v1.16) `ctl red descargar fp32`: la de precision completa (99 MB); otra cosa, el uso (de la PR #2 de Noa3) */
-      const std::string precision = argc > 4 ? strLower(argv[4]) : std::string("fp16");
+      const std::string precision = argc > 4 ? strLower(argv[4]) : std::string("fp32");   /* (v1.18) la de fabrica, la FP32 */
       if (argc > 5 || (precision != "fp16" && precision != "fp32" && precision != "video")) {
         std::fprintf(stderr, "uso: odysseyvk ctl net download [fp16|fp32|video]\n");
         return 2;

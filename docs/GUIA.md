@@ -188,7 +188,7 @@ odysseyvk capture3d --uuid '<id>' --conver --red auto # (desde la 1.18) lo pesad
   tecla `C` o con la tesela «Vídeo normal» de la tarjeta.
 * La red de profundidad es la abierta, *Depth Anything V2 Small* en ONNX (95 MB), en
   `~/.local/share/odysseyvk/models/` (hasta la 1.15, `modelos/`: la 1.16 le cambia el nombre al arrancar). Desde la
-  1.16 la pestaña 3D lista las redes con su casilla: la FP16 (50 MB, la recomendada), la FP32 (99 MB, las dos de
+  1.16 la pestaña 3D lista las redes con su casilla: la FP32 (99 MB, la recomendada desde la 1.18), la FP16 (50 MB, las dos de
   Hugging Face) y cualquier `.onnx` que se ponga en esa carpeta; desde la 1.17, aparte, *Solo para vídeos* (experimental): Video
   Depth Anything pequeña, que mira los últimos 32 cuadros (solo con vídeos, solo en la tarjeta). Las dos listas van lado
   a lado y un lado con más de dos redes es un desplegable; la casilla *Vista de depuración*, encima, deja solo las listas

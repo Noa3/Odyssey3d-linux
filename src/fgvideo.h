@@ -45,6 +45,14 @@ public:
   bool nuevoReal(const VkImg &src, double ahora, std::string *err);
   /* lo que hay que dibujar ahora: la vista de un generado, o VK_NULL_HANDLE (el real). `cambio` = otra que la anterior */
   VkImageView vista(double ahora, bool *cambio);
+  /* (v1.18) la imagen de esa vista (en GENERAL) y su tamano: los efectos de ReShade pasan tambien por los generados */
+  VkImage imagenDe(VkImageView v) const {
+    for (const Img &im : anillo_)
+      if (im.view == v && v != VK_NULL_HANDLE) return im.img;
+    return VK_NULL_HANDLE;
+  }
+  int ancho() const { return w_; }
+  int alto() const { return h_; }
   /* cuantos se han ensenado (para el registro y el estado) */
   long reales() const { return reales_; }
   long generados() const { return generadosVistos_; }
