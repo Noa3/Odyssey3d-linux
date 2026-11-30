@@ -29,7 +29,7 @@
    v0.67: decimo vec4 (tun9, el paralaje de movimiento): 336 -> 352.
    v0.83: tun10 (video dividido suavizado): 352 -> 368. v0.90: tun11 (la franja de la barra): 368 -> 384.
    v1.18: tun12 y tun13 (ShaderBeam, haz.h): 384 -> 416. */
-constexpr size_t kUboBytes = 432;
+constexpr size_t kUboBytes = 448;
 
 class VkWeave {
 public:
@@ -138,7 +138,12 @@ public:
   /* (v1.18) unos recortes de la fuente tal cual, pixel a pixel (sin escalar ni pasar por la trama), para medirla en la CPU
      (reescala.h): `n` recortes de `lado` x `lado` con su esquina en x0[k], y0[k]; salen uno tras otro en `rgba` (RGBA8).
      Y lo que mide la fuente de ahora (0 si no hay) */
-  bool leerRecortes(std::vector<uint8_t> &rgba, const int *x0, const int *y0, int n, int lado, std::string *err);
+  /* (v1.24) Sin parar la tarjeta. Rodolfo: «noto pequeños stutters en el video, casi no se sienten»; su registro: «leer 2.2
+     ms, cuentas 2.7 ms» en cada medida y «adquirir max» de 9 a 12 ms cada 5 s (un refresco a 165 Hz son 6). Antes se
+     esperaba a la tarjeta (vkDeviceWaitIdle), se copiaba y se leia, todo en el hilo que dibuja. Ahora se PIDEN: la copia
+     va en la orden del cuadro siguiente, como una cosa mas, y se RECOGEN unos cuadros despues, cuando esa orden ya paso */
+  bool pedirRecortes(const int *x0, const int *y0, int n, int lado, std::string *err);
+  bool tomarRecortes(std::vector<uint8_t> &rgba);   /* cierto cuando ya estan (y se los lleva) */
   int fuenteAncho() const;
   int fuenteAlto() const;
   /* (v1.18) `anchoEntero` > 0: la copia sale SIN deformar, como si el cuadro entero midiera eso de ancho (el alto es
@@ -194,6 +199,9 @@ public:
   const haz::Ajustes &hazAjustes() const { return haz_; }
   double hazHzPanel() const { return hazHzPanel_; }   /* los Hz del panel con que se hicieron las cuentas */
   bool hazDepura() const { return hazPuesto() && haz_.depura; }   /* la vista de depuracion (haz.h) */
+  /* (v1.25) donde va esa vista: el hueco del panel y la raya (haz::Zona). Sin el panel, la pantalla entera y en medio */
+  void ponerZonaHaz(const haz::Zona &z) { hazZona_ = z; }
+  const haz::Zona &zonaHaz() const { return hazZona_; }
   /* el proximo `frame` empieza un refresco del CRT: es cuando el visor toma el cuadro nuevo del juego (asi el haz no
      pinta medio cuadro de uno y medio de otro; el NewInputRequired de ShaderBeam). Sin el haz, siempre */
   bool hazTomaCuadro() const { return !hazPuesto() || haz::fase(hazCuenta_, hazN_).cicloNuevo; }
@@ -313,6 +321,7 @@ private:
   haz::Ajustes haz_;                               /* (v1.18) ShaderBeam */
   float hazN_ = 1.0f;                              /* refrescos del panel por refresco del CRT, con el desliz del LCD */
   double hazHzPanel_ = 0.0;
+  haz::Zona hazZona_;                              /* (v1.25) la vista de depuracion: el hueco y la raya */
   uint64_t hazCuenta_ = 0;                         /* refrescos presentados con el haz desde que se encendio */
   long long hazFijo_ = -1;                         /* (la medida) el refresco que se pinta, -1 = hazCuenta_ */
   void hazAlUbo(uint8_t *dst) const;
@@ -328,6 +337,10 @@ private:
   VkImg recorte_{};                        /* (v1.18) los recortes de la fuente, en fila (leerRecortes) */
   VkBuffer recorteStage_ = VK_NULL_HANDLE;
   VkDeviceMemory recorteStageMem_ = VK_NULL_HANDLE;
+  int recEstado_ = 0, recN_ = 0, recLado_ = 0;   /* (v1.24) 0 = nada · 1 = pedidos · 2 = su copia va en un cuadro ya mandado */
+  std::vector<int> recX_, recY_;
+  uint64_t cuadro_ = 0, recCuadro_ = 0;          /* los cuadros grabados, y en cual fue la copia */
+  void grabarRecortes(VkCommandBuffer cb, const VkImg &fuente);
   VkDeviceMemory smallStageMem_ = VK_NULL_HANDLE;
   VkBuffer smallUbo_ = VK_NULL_HANDLE;     /* parametros fijos del pase pequeno */
   VkDeviceMemory smallUboMem_ = VK_NULL_HANDLE;

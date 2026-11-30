@@ -211,6 +211,9 @@ std::string firmaIntegraciones();
 void fuentesSolas(bool si);
 /* (v1.18) lo de las fuentes publicas de efectos (lo que se comprueba o se baja aparte) */
 std::string firmaEfectos();
+/* (v1.25) la pestana Efectos esta en «Otros efectos» con ShaderBeam y su vista de depuracion puestos (segun lo ultimo que
+   se relleno): el panel se va a su columna y deja ver el visor con la raya y las barras */
+bool hazALaVista();
 /* para ctl hud: como si se estuviera escribiendo `texto` en el campo `clave` */
 void probarEdicion(const std::string &clave, const std::string &texto);
 

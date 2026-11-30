@@ -2933,6 +2933,7 @@ bool g_efectosDesdeJuegos = false;     /* se abrio desde una caratula: Volver ll
    ReShade (la lista, añadir y las fuentes publicas) · 1 = los otros efectos, que no son shaders (ShaderBeam). Antes
    ShaderBeam iba entre «Añadir un efecto» y las fuentes, y no se encontraba */
 int g_efectosPagina = 0;
+bool g_hazALaVista = false;            /* (v1.25) ver hazALaVista() en preferencias.h: lo apunta filasEfectos */
 /* (v1.18) el efecto recien quitado de la lista con su aspa (Rodolfo: «que la lista de shaders deje borrarlos con un
    tachesito y confirme luego del mismo tache si desea borrar el archivo»): en su sitio queda un renglon con el aspa en
    rojo, y picarla otra vez manda su archivo a la papelera de los efectos. Dura 20 s y no vale antes de 0,6 (un doble
@@ -3002,6 +3003,15 @@ static std::vector<std::string> nombresBarrido() {
   return {idioma::tr("Ninguno (todo a la vez)"), idioma::tr("De arriba abajo"), idioma::tr("De abajo arriba"),
           idioma::tr("De izquierda a derecha"), idioma::tr("De derecha a izquierda")};
 }
+/* (v1.25) los Hz del monitor que corre el visor (los apunta en su `estado`): hasta ahi llega el deslizador de los Hz del
+   CRT (Rodolfo: «eleva los frames maximos del beam a los del monitor que lo corra»). Sin visor, 0 (el tope queda en 120) */
+static double hzPanelDelVisor() {
+  const auto e = ajuste::leerEstado();
+  const auto it = e.find("hz_panel");
+  const double v = it == e.end() ? 0.0 : std::atof(it->second.c_str());
+  return v >= 30.0 && v <= 1000.0 ? v : 0.0;
+}
+bool hazALaVista() { return g_hazALaVista; }
 template <class Pon> static void filasHaz(const haz::Ajustes &h, Pon &&pon) {
   Hud::ItemPanel s;
   s.tipo = Hud::ItemPanel::Seccion, s.rotulo = idioma::tr("SHADERBEAM · NITIDEZ EN MOVIMIENTO"), s.talCual = true;
@@ -3020,17 +3030,24 @@ template <class Pon> static void filasHaz(const haz::Ajustes &h, Pon &&pon) {
   pon(m, "haz:modo");
   Hud::ItemPanel z;
   z.tipo = Hud::ItemPanel::Deslizador, z.rotulo = idioma::tr("Hz del CRT");
-  z.frac = (h.hz - haz::kHzMin) / (haz::kHzMax - haz::kHzMin);
-  z.fracDefecto = (60.0f - haz::kHzMin) / (haz::kHzMax - haz::kHzMin);
+  /* (v1.25) hasta los Hz del monitor; y en el BFI se dice a cuantos va de verdad (un divisor entero de los del monitor) */
+  const double hzPanel = hzPanelDelVisor();
+  const float tope = haz::hzTope(hzPanel);
+  z.frac = std::clamp((h.hz - haz::kHzMin) / (tope - haz::kHzMin), 0.0f, 1.0f);
+  z.fracDefecto = (60.0f - haz::kHzMin) / (tope - haz::kHzMin);
   z.valorTexto = numeroHaz(h.hz, 0) + " Hz";
-  z.ayuda = idioma::tr("Los cuadros por segundo del juego: pon el juego fijo a esos cuadros. A 165 Hz, 60 son 2,75 refrescos por cuadro y 55 son 3.");
+  if (h.modo == haz::BfiSimple && hzPanel > 0.0) {
+    const float n = haz::refrescosDe(haz::BfiSimple, hzPanel, h.hz);
+    z.valorTexto = numeroHaz((float)haz::hzReales(hzPanel, n), 1) + " Hz";
+  }
+  z.ayuda = idioma::tr("Los cuadros por segundo del juego o del vídeo: iguálalos. Llega hasta los Hz del monitor; con 2 o más refrescos por cuadro (a 165 Hz, 82 o menos) es cuando más estela quita. El BFI simple va siempre a un divisor entero de los Hz del monitor.");
   pon(z, "haz:hz");
   /* (v1.18) la vista de depuracion (haz.h; Rodolfo: «crea un modo de vista de depuracion de shaderbeam en su seccion, que
      haga mas claro si funciona o no, en todos los modos») */
   Hud::ItemPanel dv;
   dv.tipo = Hud::ItemPanel::Interruptor, dv.rotulo = idioma::tr("Vista de depuración"), dv.valor = h.depura;
-  dv.nota = idioma::tr("Media pantalla sin ShaderBeam y media con él, barras en movimiento y un cuadro que dice si funciona");
-  dv.ayuda = idioma::tr("Sigue las barras con la vista: a la izquierda (sin ShaderBeam) se ven corridas y a la derecha finas. Abajo a la izquierda, las cuentas del haz y si está funcionando con este monitor. Vale en 3D, en ShaderHub, con juegos y con vídeos; se queda puesta hasta que la quites.");
+  dv.nota = idioma::tr("A un lado de la raya sin ShaderBeam y al otro con él, barras en movimiento y un cuadro que dice si funciona");
+  dv.ayuda = idioma::tr("Sigue las barras con la vista: a la izquierda de la raya (sin ShaderBeam) se ven corridas y a la derecha finas. La raya se arrastra. Abajo, las cuentas del haz, los refrescos que se pierden y si está funcionando con este monitor. Vale en 3D, en ShaderHub, con juegos y con vídeos; se queda puesta hasta que la quites.");
   pon(dv, "haz:depura");
   if (h.modo == haz::BfiSimple) return;
   Hud::ItemPanel g;
@@ -3078,7 +3095,7 @@ static bool aplicarHaz(const std::string &que, int sub, float frac, std::string 
     h.modo = sub == 1 ? haz::BfiSimple : haz::Crt;
     dicho = idioma::tr(sub == 1 ? "ShaderBeam: BFI simple" : "ShaderBeam: haz del CRT");
   } else if (que == "hz") {
-    h.hz = std::round(haz::kHzMin + f * (haz::kHzMax - haz::kHzMin));
+    h.hz = std::round(haz::kHzMin + f * (haz::hzTope(hzPanelDelVisor()) - haz::kHzMin));   /* (v1.25) hasta los del monitor */
     dicho = std::string(idioma::tr("Hz del CRT")) + " " + numeroHaz(h.hz, 0);
   } else if (que == "ganancia") {
     h.ganancia = std::round((haz::kGananciaMin + f * (haz::kGananciaMax - haz::kGananciaMin)) * 100.0f) / 100.0f;
@@ -3109,7 +3126,11 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
      fuentes publicas. Con la vista previa palomeada, todo en la columna de la izquierda (sin las notas ni las fuentes) */
   const bool previa = st.vistaEfectos && st.marco;
   int lado = 0;
+  /* (v1.25) con la vista de depuracion de ShaderBeam a la vista (`vistaHaz`), la columna solo lleva lo de ShaderBeam (y el
+     selector de la pagina, para salir): lo demas de la pestana se calla */
+  bool callar = previa && st.vistaHaz && g_efectosPagina == 1;
   auto pon = [&](Hud::ItemPanel it, const std::string &id) {
+    if (callar) return;
     if (st.marco && !previa) it.lado = lado;
     st.items.push_back(std::move(it));
     ids.push_back(id);
@@ -3128,7 +3149,7 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     Hud::ItemPanel d;
     d.tipo = Hud::ItemPanel::Interruptor;
     d.rotulo = idioma::tr("Vista previa");
-    d.valor = previa && !st.vistaProfundidad;
+    d.valor = previa && !st.vistaProfundidad && !st.vistaHaz;
     d.centrado = !previa;
     d.apagado = !st.vistaEnVivo && !previa;
     if (previa && !st.vistaProfundidad) d.nota = idioma::tr("El juego con sus efectos, a pantalla completa");
@@ -3159,6 +3180,7 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
   const std::string nombre = app.empty() ? std::string() : nombreDeJuego(juegos, app);
   const efectos::Ajustes a = efectos::cargar(app);
   st.efectosPuestos = a.puestos;   /* (v1.18) la vista previa dice si estan apagados */
+  g_hazALaVista = g_efectosPagina == 1 && a.haz.puesto && a.haz.depura;   /* (v1.25) */
   const auto disp = efectos::disponibles();
   const std::string carpeta = efectos::carpeta();
   Hud::ItemPanel s;
@@ -3235,6 +3257,7 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     pon(in, "");
   }
   /* (v1.18) las dos paginas */
+  callar = false;
   {
     Hud::ItemPanel pg;
     pg.tipo = Hud::ItemPanel::Opciones, pg.rotulo = idioma::tr("Tipo de efecto");

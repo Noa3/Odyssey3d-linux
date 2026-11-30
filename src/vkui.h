@@ -200,18 +200,29 @@ public:
     /* (v1.23) la raya de las vistas previas se arrastra (Rodolfo: «si dejas linea divisoria dejame arrastrarla para
        acomodarla a mi gusto», «hazlo con todas las vistas previas»): por donde va, de 0 a 1 de lo que deja ver la columna,
        para la de efectos (0), la de profundidad (1) y la del reescalado (2); y si se esta arrastrando ahora */
-    float vistaRaya[3] = {0.5f, 0.5f, 0.5f};
+    /* (v1.25) y la de la vista de depuracion de ShaderBeam (3), que ahora tambien se abre desde el panel (`vistaHaz`): el
+       panel en su columna y, en lo demas, el visor tal cual con la raya, las barras y su cuadro (Rodolfo: «dentro del menu
+       la que abre tampoco es muy funcional»: el panel la tapaba, y la vista previa de los efectos no lleva el haz) */
+    float vistaRaya[4] = {0.5f, 0.5f, 0.5f, 0.5f};
+    bool vistaHaz = false;
     bool arrastrandoRaya = false;
     /* (v1.18) el interruptor general de los efectos que se ven: apagado, la vista previa lo dice */
     bool efectosPuestos = true;
     /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): el cuadro de abajo a la izquierda con sus cuentas y el
        veredicto (`nivel`: 0 funciona, 1 funciona pero, 2 no), y los dos letreros de las mitades de la pantalla. Lo
        rellena el visor; sin filas, no sale */
+    /* (v1.25) `titular`: el veredicto en dos palabras, en grande · `zona` y `raya`: el hueco que deja el panel y por donde
+       va la raya (haz::Zona), en partes de la pantalla · `banda`: de donde a donde van las barras */
     struct HazDepura {
       std::vector<std::pair<std::string, std::string>> filas;
-      std::string veredicto;
+      std::string veredicto, titular;
       int nivel = 0;
-      bool operator==(const HazDepura &o) const { return filas == o.filas && veredicto == o.veredicto && nivel == o.nivel; }
+      float zona[4] = {0.0f, 0.0f, 1.0f, 1.0f}, raya = 0.5f, banda[2] = {0.60f, 0.655f};
+      bool operator==(const HazDepura &o) const {
+        return filas == o.filas && veredicto == o.veredicto && titular == o.titular && nivel == o.nivel && zona[0] == o.zona[0] &&
+               zona[1] == o.zona[1] && zona[2] == o.zona[2] && zona[3] == o.zona[3] && raya == o.raya && banda[0] == o.banda[0] &&
+               banda[1] == o.banda[1];
+      }
     };
     HazDepura hazDepura;
     /* (v1.18) la pastilla de una pantalla sin 3D (Rodolfo: «ya sin el modo 3d tambien escrube un pill hub para operar
@@ -530,7 +541,9 @@ public:
   /* (v1.23) la zona de la raya de la vista previa (en pixeles de verdad), para la region de entrada; la clase de vista que
      hay puesta (0 efectos, 1 profundidad, 2 reescalado; -1 ninguna); y llevar la raya a donde esta el raton */
   bool rayaBounds(float *x, float *y, float *w, float *h) const;
-  int vistaClase() const { return !(st_.vistaEfectos && st_.vistaEnVivo) ? -1 : st_.vistaReescalado ? 2 : st_.vistaProfundidad ? 1 : 0; }
+  int vistaClase() const { return !(st_.vistaEfectos && st_.vistaEnVivo) ? -1 : st_.vistaHaz ? 3 : st_.vistaReescalado ? 2 : st_.vistaProfundidad ? 1 : 0; }
+  /* (v1.25) la orilla derecha de la columna del panel con una vista previa puesta, en partes del lienzo */
+  float vistaOrilla() const { return lienzoW_ > 0.0f ? rayaIzq_ / lienzoW_ : 0.0f; }
   void arrastraRaya(float mxa);
   bool flotanteBounds(float *x, float *y, float *w, float *h) const {
     return st_.panel ? panelBounds(x, y, w, h) : askBounds(x, y, w, h);

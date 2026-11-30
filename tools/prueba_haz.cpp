@@ -95,19 +95,51 @@ int main() {
   }
   /* (v1.18) el veredicto de la vista de depuracion y las barras de prueba */
   {
-    struct Caso { const char *que; double hzPanel, hzCrt, pintados, fuente; int espera; };
+    /* (v1.25) con los refrescos perdidos, el «a medias» de 1 a 2 refrescos por cuadro y los Hz del CRT hasta los del monitor */
+    struct Caso { const char *que; int modo; double hzPanel, hzCrt, pintados, fuente, perdidos; int espera; };
     const Caso casos[] = {
-        {"165 Hz, CRT 60, el visor pinta 164 y llegan 60: bien", 165, 60, 164, 60, haz::Bien},
-        {"75 Hz (el segundo monitor), CRT 60: no hay refrescos de sobra", 75, 60, 75, 60, haz::PocosRefrescos},
-        {"75 Hz, CRT 37: 2,03 refrescos, bien", 75, 37, 75, 37, haz::Bien},
-        {"165 Hz, CRT 60, el visor solo pinta 97: no va fino", 165, 60, 97, 60, haz::VisorLento},
-        {"165 Hz, CRT 60, llegan 30 cuadros (un video): funciona, pero doble", 165, 60, 165, 30, haz::FuenteDistinta},
-        {"recien puesta (aun sin medidas): bien", 165, 60, 0, 0, haz::Bien},
+        {"165 Hz, CRT 60, el visor pinta 164 y llegan 60: bien", haz::Crt, 165, 60, 164, 60, 0, haz::Bien},
+        {"75 Hz (el segundo monitor), CRT 60: 1,25 refrescos, a medias", haz::Crt, 75, 60, 75, 60, 0, haz::Parcial},
+        {"75 Hz, CRT 37: 2,03 refrescos, bien", haz::Crt, 75, 37, 75, 37, 0, haz::Bien},
+        {"165 Hz, CRT 60, el visor solo pinta 97: no va fino", haz::Crt, 165, 60, 97, 60, 0, haz::VisorLento},
+        {"165 Hz, CRT 60, llegan 30 cuadros (un video): funciona, pero doble", haz::Crt, 165, 60, 165, 30, 0, haz::FuenteDistinta},
+        {"165 Hz, CRT 60, llegan 96 cuadros (el video con cuadros generados): se saltan", haz::Crt, 165, 60, 165, 96, 0, haz::FuenteDistinta},
+        {"recien puesta (aun sin medidas): bien", haz::Crt, 165, 60, 0, 0, 0, haz::Bien},
+        {"165 Hz, CRT 96 (el video x4): 1,72 refrescos, a medias", haz::Crt, 165, 96, 165, 96, 0, haz::Parcial},
+        {"165 Hz, CRT 165: no hace nada", haz::Crt, 165, 165, 165, 165, 0, haz::SinEfecto},
+        {"165 Hz, CRT 82: bien", haz::Crt, 165, 82, 165, 82, 0, haz::Bien},
+        {"165 Hz, CRT 60, pinta 161 pero pierde 4 refrescos por segundo: destellos", haz::Crt, 165, 60, 161, 60, 4, haz::PierdeRefrescos},
+        {"165 Hz, BFI pedido a 84: va a 82,5 (1 de cada 2), bien", haz::BfiSimple, 165, 84, 165, 82, 0, haz::Bien},
+        {"165 Hz, BFI pedido a 120: va a 82,5 tambien", haz::BfiSimple, 165, 120, 165, 82, 0, haz::Bien},
+        {"165 Hz, BFI pedido a 165: 82,5, que el BFI no baja de 2 refrescos", haz::BfiSimple, 165, 165, 165, 82, 0, haz::Bien},
     };
     for (const Caso &c : casos) {
-      const int v = haz::veredicto(haz::refrescosPorCrt(c.hzPanel, c.hzCrt), c.hzPanel, c.pintados, c.hzCrt, c.fuente);
-      std::printf("%s veredicto: %s\n", v == c.espera ? "bien " : "FALLA", c.que);
+      const float n = haz::refrescosDe(c.modo, c.hzPanel, c.hzCrt);
+      const int v = haz::veredicto(n, c.hzPanel, c.pintados, haz::hzReales(c.hzPanel, n), c.fuente, c.perdidos);
+      std::printf("%s veredicto: %s (%.3f refrescos por cuadro, %.1f Hz)\n", v == c.espera ? "bien " : "FALLA", c.que, (double)n,
+                  haz::hzReales(c.hzPanel, n));
       if (v != c.espera) fallos++;
+    }
+    /* el BFI simple: siempre un numero entero de refrescos (con el desliz del LCD si es par), y en 2000 refrescos nunca
+       dos encendidos seguidos (que es el destello que se veia a 84 Hz sobre 165) */
+    for (double hzCrt : {30.0, 41.0, 55.0, 60.0, 84.0, 90.0, 120.0, 165.0}) {
+      const float n = haz::refrescosDe(haz::BfiSimple, 165.0, hzCrt);
+      int seguidos = 0, encendidos = 0;
+      bool antes = false;
+      for (uint64_t k = 0; k < 2000; k++) {
+        const bool e = haz::fase(k, n).cicloNuevo;
+        if (e && antes) seguidos++;
+        encendidos += e ? 1 : 0, antes = e;
+      }
+      const bool bien = seguidos == 0 && n >= 2.0f && std::fabs(n - std::floor(n + 0.5f)) < 0.002f;
+      std::printf("%s BFI pedido a %.0f Hz sobre 165: %.3f refrescos por cuadro, %d encendidos de 2000 y %d veces dos seguidos\n",
+                  bien ? "bien " : "FALLA", hzCrt, (double)n, encendidos, seguidos);
+      if (!bien) fallos++;
+    }
+    {   /* el tope del deslizador: los Hz del monitor */
+      const bool bien = haz::hzTope(165.0) == 165.0f && haz::hzTope(74.97) == 75.0f && haz::hzTope(0.0) == 120.0f && haz::hzTope(239.76) == 240.0f;
+      std::printf("%s el tope de los Hz del CRT: 165 a 165 Hz, 75 a 74,97, 240 a 239,76 y 120 sin saber el monitor\n", bien ? "bien " : "FALLA");
+      if (!bien) fallos++;
     }
     /* las barras avanzan un paso por ciclo y dan la vuelta sin salto (8 barras a lo ancho: 1/8 de pantalla es una vuelta) */
     const float a = haz::corrimientoBarras(249.0), b2 = haz::corrimientoBarras(250.0);

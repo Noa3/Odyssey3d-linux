@@ -27,11 +27,11 @@ constexpr size_t kMaxHudVerts = 65536;
 constexpr size_t kOffV2 = 0, kOffV3 = 64, kOffV4 = 128, kOffRes = 192, kOffTun1 = 208, kOffTun2 = 224,
                  kOffTun3 = 240, kOffTun4 = 256, kOffTun5 = 272, kOffTun6 = 288, kOffTun7 = 304,
                  kOffTun8 = 320, kOffTun9 = 336, kOffTun10 = 352, kOffTun11 = 368, kOffTun12 = 384, kOffTun13 = 400,
-                 kOffTun14 = 416;
+                 kOffTun14 = 416, kOffTun15 = 432;
 /* kUboBytes esta declarado en vkweave.h para que el almacen en CPU use el mismo numero. Si se
    anade otro vec4 al sombreador, hay que subir kUboBytes de 16 en 16 Y anadir su kOff... aqui:
    este aviso salta en la compilacion si los desfases se salen del bloque. */
-static_assert(kOffTun14 + 16 == kUboBytes, "el ultimo bloque del UBO no cuadra con kUboBytes");
+static_assert(kOffTun15 + 16 == kUboBytes, "el ultimo bloque del UBO no cuadra con kUboBytes");
 
 /* esquinas del campo en el mismo orden que la ruta OpenGL: TL, TR, BL, BR */
 const double kNdc[4][2] = {{-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}, {1.0, 1.0}};
@@ -580,6 +580,7 @@ void VkWeave::destroy() {
   if (smallStage_) vkDestroyBuffer(dev_->device(), smallStage_, nullptr);
   if (smallStageMem_) vkFreeMemory(dev_->device(), smallStageMem_, nullptr);
   if (recorte_.valid()) dev_->destroyImg(recorte_);   /* (v1.18) */
+  recEstado_ = 0;
   if (recorteStage_) vkDestroyBuffer(dev_->device(), recorteStage_, nullptr);
   if (recorteStageMem_) vkFreeMemory(dev_->device(), recorteStageMem_, nullptr);
   recorteStage_ = VK_NULL_HANDLE, recorteStageMem_ = VK_NULL_HANDLE;
@@ -1060,7 +1061,7 @@ void VkWeave::fillUbo(uint8_t *dst) {
   {
     static const char *kMiembro[] = {"campo v2", "campo v3", "rampa v4", "res",      "tun1",
                                      "tun2",      "tun3",       "tun4",       "tun5", "tun6",
-                                     "tun7",      "tun8",       "tun9", "tun10", "tun11", "tun12", "tun13"};   /* uno por vec4: si falta, un NaN ahi leia fuera */
+                                     "tun7",      "tun8",       "tun9", "tun10", "tun11", "tun12", "tun13", "tun14", "tun15"};   /* uno por vec4: si falta, un NaN ahi leia fuera */
     const float *fl = (float *)dst;
     int malos = 0, primero = -1;
     for (int i = 0; i < (int)(kUboBytes / 4); i++)
@@ -1310,6 +1311,10 @@ bool VkWeave::frame(std::string *err) {
   barrier(cb, imgs_[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
           VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 
+  /* (v1.24) los recortes de la fuente que se pidieron (el reescalado mide con ellos): su copia, en esta misma orden */
+  cuadro_++;
+  if (recEstado_ == 1 && fuenteImg && fuenteImg->valid() && recorte_.valid()) grabarRecortes(cb, *fuenteImg);
+
   /* (v1.18) los efectos, antes que nada que lea la fuente */
   if (correrEfectos) {
     /* (v1.18) la profundidad de los efectos: la afinada del cuadro anterior si la hay (con el canto del mapa en el canto de
@@ -1490,7 +1495,7 @@ void VkWeave::uboDelAfinado(uint8_t *dst) const {
 
 /* (v1.18) ShaderBeam (haz.h) */
 void VkWeave::ponerHaz(const haz::Ajustes &a, double hzPanel) {
-  const float n = haz::refrescosPorCrt(hzPanel, a.hz);
+  const float n = haz::refrescosDe(a.modo, hzPanel, a.hz);   /* (v1.25) el BFI, en refrescos enteros */
   const bool antes = hazPuesto();
   if (a == haz_ && n == hazN_) return;
   haz_ = a;
@@ -1500,8 +1505,9 @@ void VkWeave::ponerHaz(const haz::Ajustes &a, double hzPanel) {
   if (hazPuesto())
     std::printf("[shaderbeam] %s: CRT a %.1f Hz sobre el panel a %.0f Hz = %.3f refrescos por cuadro%s · ganancia %.2f · "
                 "gamma %.2f · barrido %d\n",
-                haz_.modo == haz::BfiSimple ? "BFI simple" : "haz del CRT", (double)haz_.hz, hzPanel, (double)hazN_,
-                std::fabs(hzPanel / haz_.hz - hazN_) > 1e-4 ? " (con el desliz contra la retencion del LCD)" : "",
+                haz_.modo == haz::BfiSimple ? "BFI simple" : "haz del CRT", haz::hzReales(hzPanel, hazN_), hzPanel, (double)hazN_,
+                std::fabs(hazN_ - std::floor(hazN_ + 0.5f)) > 1e-4f && std::fabs(hazN_ - std::floor(hazN_ + 0.5f)) < 0.002f
+                    ? " (con el desliz contra la retencion del LCD)" : "",
                 (double)haz_.ganancia, (double)haz_.gamma, haz_.barrido);
   else if (antes)
     std::printf("[shaderbeam] apagado\n");
@@ -1509,9 +1515,10 @@ void VkWeave::ponerHaz(const haz::Ajustes &a, double hzPanel) {
 }
 
 void VkWeave::hazAlUbo(uint8_t *dst) const {
-  float *t12 = (float *)(dst + kOffTun12), *t13 = (float *)(dst + kOffTun13);
+  float *t12 = (float *)(dst + kOffTun12), *t13 = (float *)(dst + kOffTun13), *t15 = (float *)(dst + kOffTun15);
   t12[0] = t12[1] = t12[2] = t12[3] = 0.0f;
   t13[0] = t13[1] = t13[2] = t13[3] = 0.0f;
+  t15[0] = t15[1] = t15[2] = t15[3] = 0.0f;
   if (!hazPuesto()) return;
   const uint64_t k = hazFijo_ >= 0 ? (uint64_t)hazFijo_ : hazCuenta_;
   const haz::Fase f = haz::fase(k, hazN_);
@@ -1524,6 +1531,8 @@ void VkWeave::hazAlUbo(uint8_t *dst) const {
   t13[2] = f.cicloNuevo ? 1.0f : 0.0f;   /* BFI simple: el primer refresco de cada cuadro, encendido */
   /* la vista de depuracion: 1 + por donde van las barras de prueba (un paso por refresco del CRT) */
   t13[3] = haz_.depura ? 1.0f + haz::corrimientoBarras(f.ciclo) : 0.0f;
+  /* (v1.25) y donde va: la raya, la banda de las barras y desde donde se pintan (el hueco del panel) */
+  t15[0] = hazZona_.raya, t15[1] = hazZona_.bandaY0(), t15[2] = hazZona_.bandaY1(), t15[3] = hazZona_.x;
 }
 
 void VkWeave::pasoFino(VkCommandBuffer cb, VkDescriptorSet set) {
@@ -1795,47 +1804,55 @@ int VkWeave::fuenteAlto() const {
 }
 
 /* (v1.18) cada recorte se copia de la fuente (que esta en GENERAL) a su sitio de una imagen RGBA8 propia, sin filtro y a su
-   tamano (la copia convierte el formato: de BGRA o de 10 bits sale RGBA8), y de ahi baja a la CPU */
-bool VkWeave::leerRecortes(std::vector<uint8_t> &rgba, const int *x0, const int *y0, int n, int lado, std::string *err) {
-  const VkImg *fuente = next_.valid() ? &next_ : (!keep_.empty() ? &keep_.back().img : nullptr);
-  if (!dev_ || n <= 0 || lado <= 0 || !fuente || !fuente->valid() || fuente->w < lado || fuente->h < lado) {
-    if (err) *err = "no hay fuente de la que recortar";
-    return false;
-  }
+   tamano (la copia convierte el formato: de BGRA o de 10 bits sale RGBA8), y de ahi baja a la CPU.
+   (v1.24) En tres tiempos y sin esperar a la tarjeta: pedirRecortes apunta cuales; frame() graba la copia en la orden de
+   ese cuadro (grabarRecortes); tomarRecortes los lee cuando esa orden ya paso (los huecos de cuadro son pocos y antes de
+   volver a usar uno se espera a su valla: pasados tantos cuadros como huecos mas uno, esta hecha) */
+bool VkWeave::pedirRecortes(const int *x0, const int *y0, int n, int lado, std::string *err) {
+  if (!dev_ || n <= 0 || lado <= 0 || recEstado_ != 0) return false;
   const int aw = lado * n, ah = lado;
-  const VkDeviceSize bytes = (VkDeviceSize)aw * (VkDeviceSize)ah * 4u;
-  waitIdle();
   if (!recorte_.valid() || recorte_.w != aw || recorte_.h != ah) {
+    waitIdle();   /* solo la primera vez (o si cambia el tamano): se crean la imagen y el buffer */
     if (recorte_.valid()) dev_->destroyImg(recorte_);
     if (recorteStage_) vkDestroyBuffer(dev_->device(), recorteStage_, nullptr);
     if (recorteStageMem_) vkFreeMemory(dev_->device(), recorteStageMem_, nullptr);
     recorteStage_ = VK_NULL_HANDLE, recorteStageMem_ = VK_NULL_HANDLE;
     if (!dev_->createImage(aw, ah, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT, recorte_, err)) return false;
-    if (!crearBufferDeLectura(dev_, bytes, recorteStage_, recorteStageMem_, err)) return false;
+    if (!crearBufferDeLectura(dev_, (VkDeviceSize)aw * (VkDeviceSize)ah * 4u, recorteStage_, recorteStageMem_, err)) return false;
   }
-  VkCommandBuffer cb = dev_->beginOneTime(err);
-  if (!cb) return false;
+  recX_.assign(x0, x0 + n), recY_.assign(y0, y0 + n);
+  recN_ = n, recLado_ = lado, recEstado_ = 1;
+  return true;
+}
+
+void VkWeave::grabarRecortes(VkCommandBuffer cb, const VkImg &fuente) {
+  const int lado = recLado_, aw = lado * recN_;
+  if (fuente.w < lado || fuente.h < lado) return;
   barrier(cb, recorte_.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
-  for (int k = 0; k < n; k++) {
-    const int x = std::max(0, std::min(fuente->w - lado, x0[k])), y = std::max(0, std::min(fuente->h - lado, y0[k]));
+  for (int k = 0; k < recN_; k++) {
+    const int x = std::max(0, std::min(fuente.w - lado, recX_[(size_t)k])), y = std::max(0, std::min(fuente.h - lado, recY_[(size_t)k]));
     VkImageBlit bl{};
     bl.srcSubresource = bl.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     bl.srcOffsets[0] = {x, y, 0}, bl.srcOffsets[1] = {x + lado, y + lado, 1};
     bl.dstOffsets[0] = {k * lado, 0, 0}, bl.dstOffsets[1] = {(k + 1) * lado, lado, 1};
-    vkCmdBlitImage(cb, fuente->img, VK_IMAGE_LAYOUT_GENERAL, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_NEAREST);
+    vkCmdBlitImage(cb, fuente.img, VK_IMAGE_LAYOUT_GENERAL, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_NEAREST);
   }
   barrier(cb, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
           VK_ACCESS_TRANSFER_READ_BIT);
   VkBufferImageCopy cp{};
   cp.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  cp.imageExtent = {(uint32_t)aw, (uint32_t)ah, 1};
+  cp.imageExtent = {(uint32_t)aw, (uint32_t)lado, 1};
   vkCmdCopyImageToBuffer(cb, recorte_.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, recorteStage_, 1, &cp);
-  if (!dev_->endOneTime(cb, err)) return false;
+  recEstado_ = 2, recCuadro_ = cuadro_;
+}
+
+bool VkWeave::tomarRecortes(std::vector<uint8_t> &rgba) {
+  if (recEstado_ != 2 || cuadro_ < recCuadro_ + (uint64_t)slots_.size() + 1) return false;
+  const int lado = recLado_, n = recN_, aw = lado * n;
+  const VkDeviceSize bytes = (VkDeviceSize)aw * (VkDeviceSize)lado * 4u;
+  recEstado_ = 0;
   void *p = nullptr;
-  if (vkMapMemory(dev_->device(), recorteStageMem_, 0, bytes, 0, &p) != VK_SUCCESS) {
-    if (err) *err = "no se pudieron leer los recortes";
-    return false;
-  }
+  if (vkMapMemory(dev_->device(), recorteStageMem_, 0, bytes, 0, &p) != VK_SUCCESS) return false;
   /* de la fila de recortes a uno tras otro */
   rgba.resize((size_t)bytes);
   const uint8_t *src = (const uint8_t *)p;

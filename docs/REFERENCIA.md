@@ -26,7 +26,19 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.24
+## Lo nuevo de la 1.25
+
+- **ShaderBeam llega a los Hz del monitor**: el deslizador de los *Hz del CRT* ya no para en 120 (con un vídeo a 96
+  cuadros por la generación de cuadros, o un juego a más de 120, el CRT puede ir a los cuadros que llegan). El *BFI
+  simple* va siempre a un divisor entero de los Hz del monitor (a 165 Hz: 82,5, 55, 41…): sin destellos sueltos.
+- **La vista de depuración de ShaderBeam, rehecha**: al encenderla desde el panel, el panel se queda en una columna con
+  lo de ShaderBeam y lo demás es la imagen de verdad; la raya se arrastra, y el cuadro dice en grande si funciona,
+  cuánta estela queda, cuántos refrescos se pierden por segundo (y si son del visor o del compositor) y lo que le
+  cuesta a la tarjeta.
+- **El reescalado de los vídeos ya no da tirones al medir**, y sube a 6K u 8K también un vídeo que ya llega a la
+  resolución de la pantalla.
+
+### Lo nuevo de la 1.24
 
 - **El reescalado sigue los cambios de resolución** del vídeo a medias (la calidad automática del reproductor) en unos
   segundos, y arranca antes con vídeos suaves.

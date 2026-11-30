@@ -68,6 +68,9 @@ layout(set = 0, binding = 3) uniform WeaveParams {
     vec4 tun14;    /* (v1.18) el recuadro que el reproductor pinto sobre el video dividido (la miniatura al pasar por
                       la barra de tiempos; src/recuadro.h): x0, y0, x1, y1 en la ventana, de 0 a 1 y con la y desde
                       arriba. Sin recuadro, x1 <= x0 */
+    vec4 tun15;    /* (v1.25) la vista de depuracion de ShaderBeam (haz.h, Zona): x la raya (a su izquierda sin el haz,
+                      a su derecha con el) · y, z de donde a donde va la banda de las barras · w desde que x se pintan
+                      (la orilla del hueco que deja el panel). Todo en partes de la pantalla */
 } P;
 
 layout(location = 0) in vec2 fuv;
@@ -1195,21 +1198,24 @@ vec3 haz(vec3 c)
 void main()
 {
     tramar();
-    /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): la mitad izquierda sin el haz y la derecha con el, y por las
-       dos una banda de barras blancas que avanzan un paso por refresco del CRT. Seguidas con la vista, a la izquierda
-       salen corridas (muestra y retencion) y a la derecha finas: si se ven igual, no esta funcionando */
+    /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): a la izquierda de la raya sin el haz y a la derecha con el, y
+       por las dos una banda de barras blancas que avanzan un paso por refresco del CRT. Seguidas con la vista, a la
+       izquierda salen corridas (muestra y retencion) y a la derecha finas: si se ven igual, no esta funcionando */
+    /* (v1.25) la raya ya no va clavada en medio (se arrastra desde el panel, tun15.x) y la banda es mas fina y va abajo
+       (tun15.y a tun15.z), con un filo arriba y abajo para que no parezca un corte de la imagen */
     bool conHaz = true;
     const bool depura = P.tun13.w >= 1.0;
     if (depura) {
-        if (fuv.y > 0.60 && fuv.y < 0.68) {
+        if (fuv.y > P.tun15.y && fuv.y < P.tun15.z && fuv.x >= P.tun15.w) {
             const float u = fract((fuv.x - (P.tun13.w - 1.0)) * 8.0);
-            o.rgb = vec3(u < 0.10 ? 1.0 : 0.0);
+            const float filo = min(fuv.y - P.tun15.y, P.tun15.z - fuv.y);
+            o.rgb = filo < 0.0012 ? vec3(0.16) : vec3(u < 0.10 ? 1.0 : 0.0);
         }
-        conHaz = fuv.x >= 0.5;
+        conHaz = fuv.x >= P.tun15.x;
     }
     if (conHaz) {
         if (P.tun12.x == 1.0) o.rgb = haz(o.rgb);
         else if (P.tun12.x == 2.0 && P.tun13.z == 0.0) o.rgb = vec3(0.0);   /* BFI simple: un refresco encendido y el resto negro */
     }
-    if (depura && abs(fuv.x - 0.5) < 0.0009) o.rgb = vec3(1.0, 0.55, 0.0);   /* la raya entre las dos mitades */
+    if (depura && abs(fuv.x - P.tun15.x) < 0.0009) o.rgb = vec3(1.0, 0.55, 0.0);   /* la raya entre las dos partes */
 }

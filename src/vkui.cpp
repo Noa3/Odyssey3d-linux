@@ -1359,25 +1359,31 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
   flechaDelCuadroFps(orilla, ink);
 }
 
-/* (v1.18) la vista de depuracion de ShaderBeam: abajo a la izquierda, el cuadro con las cuentas y el veredicto (en verde,
-   ambar o rojo); y debajo de la banda de barras, a cada lado de la raya, que mitad es cual. La interfaz se pinta despues
-   del haz: esto no parpadea */
+/* (v1.18) la vista de depuracion de ShaderBeam: el cuadro con las cuentas y el veredicto, y a cada lado de la raya, que
+   parte es cual. La interfaz se pinta despues del haz: esto no parpadea */
+/* (v1.25) Rodolfo: «la vista de depuracion en shaderbeam se ve mal». Rehecha: el cuadro en dos columnas (a la izquierda
+   las cuentas, a la derecha el veredicto con su titular en grande y en su color), con la letra mas grande, y todo dentro
+   de lo que deja ver el panel (`zona`) y siguiendo a la raya, que ahora se arrastra */
 void Hud::dibujaDepuraHaz(int vw, int vh, const float ink[4], const float dim[4]) {
   const State::HazDepura &d = st_.hazDepura;
   const float fr = Hud::canal(pal_.barra, 0), fg = Hud::canal(pal_.barra, 1), fb = Hud::canal(pal_.barra, 2);
-  const float tamT = 10.0f, tamR = 12.0f, tamN = 13.0f, tamV = 12.5f, borde = 14.0f, paso = 19.0f;
+  const bool hayZona = d.zona[2] > 0.01f && d.zona[3] > 0.01f;
+  const float zx = hayZona ? d.zona[0] * (float)vw : 0.0f, zy = hayZona ? d.zona[1] * (float)vh : 0.0f;
+  const float zw = hayZona ? d.zona[2] * (float)vw : (float)vw, zh = hayZona ? d.zona[3] * (float)vh : (float)vh;
+  const float tamT = 11.0f, tamR = 13.0f, tamN = 14.0f, tamV = 13.5f, tamG = 17.0f, borde = 16.0f, paso = 22.0f, pasoV = 19.0f;
   const std::string titulo = idioma::tr("SHADERBEAM · DEPURACIÓN");
   float wRot = 0.0f, wVal = 0.0f;
   for (const auto &f : d.filas) wRot = std::max(wRot, textWidth(f.first, tamR)), wVal = std::max(wVal, textWidth(f.second, tamN));
-  /* el veredicto, partido en renglones que quepan en un cuadro de ancho razonable */
-  const float anchoTexto = std::max(std::max(wRot + 18.0f + wVal, textWidth(titulo, tamT)), 300.0f);
+  const float anchoIzq = std::max(wRot + 22.0f + wVal, textWidth(titulo, tamT));
+  /* el veredicto, partido en renglones que quepan en su columna */
+  const float anchoDer = std::max(260.0f, std::min(360.0f, zw - 32.0f - anchoIzq - 3.0f * borde));
   std::vector<std::string> ver;
   {
     std::string renglon, palabra;
     auto cierra = [&] {
       if (palabra.empty()) return;
       const std::string prueba = renglon.empty() ? palabra : renglon + " " + palabra;
-      if (!renglon.empty() && textWidth(prueba, tamV) > anchoTexto) ver.push_back(renglon), renglon = palabra;
+      if (!renglon.empty() && textWidth(prueba, tamV) > anchoDer) ver.push_back(renglon), renglon = palabra;
       else renglon = prueba;
       palabra.clear();
     };
@@ -1388,32 +1394,46 @@ void Hud::dibujaDepuraHaz(int vw, int vh, const float ink[4], const float dim[4]
     cierra();
     if (!renglon.empty()) ver.push_back(renglon);
   }
-  const float bw = borde + anchoTexto + borde;
-  const float alto = 26.0f + paso * (float)d.filas.size() + 8.0f + 17.0f * (float)ver.size() + 10.0f;
-  const float bx = 16.0f, by = (float)vh - alto - 16.0f;
-  mask9({bx, by, bw, alto}, 1, 8.0f, fr, fg, fb, 0.94f);
-  text(titulo, bx + borde, by + 9.0f, tamT, 1.0f, 0.62f, 0.20f, 1.0f);
-  float y = by + 26.0f;
-  for (const auto &f : d.filas) {
-    text(f.first, bx + borde, y + 1.0f, tamR, dim[0], dim[1], dim[2], dim[3]);
-    text(f.second, bx + bw - borde - textWidth(f.second, tamN), y, tamN, ink[0], ink[1], ink[2], ink[3]);
-    y += paso;
-  }
-  y += 6.0f;
   const float cv[3][3] = {{0.45f, 0.86f, 0.52f}, {0.98f, 0.76f, 0.30f}, {1.0f, 0.42f, 0.38f}};
   const float *c = cv[std::clamp(d.nivel, 0, 2)];
-  for (const std::string &r : ver) {
-    text(r, bx + borde, y, tamV, c[0], c[1], c[2], 1.0f);
-    y += 17.0f;
+  const float altoIzq = 30.0f + paso * (float)d.filas.size(), altoDer = 40.0f + pasoV * (float)ver.size();
+  const float bw = borde + anchoIzq + borde + borde + anchoDer + borde, alto = 12.0f + std::max(altoIzq, altoDer) + 12.0f;
+  const float bx = zx + 16.0f, by = zy + zh - alto - 16.0f;
+  mask9({bx, by, bw, alto}, 1, 10.0f, fr, fg, fb, 0.95f);
+  /* a la izquierda, las cuentas */
+  text(titulo, bx + borde, by + 14.0f, tamT, 1.0f, 0.62f, 0.20f, 1.0f);
+  float y = by + 12.0f + 30.0f;
+  for (const auto &f : d.filas) {
+    text(f.first, bx + borde, y + 1.0f, tamR, dim[0], dim[1], dim[2], dim[3]);
+    text(f.second, bx + borde + anchoIzq - textWidth(f.second, tamN), y, tamN, ink[0], ink[1], ink[2], ink[3]);
+    y += paso;
   }
-  /* los letreros de las mitades, bajo la banda de barras (que va del 60 al 68 % del alto) */
+  /* a la derecha, el veredicto: su titular en una pastilla de su color y debajo lo que pasa y que hacer */
+  const float dx = bx + borde + anchoIzq + borde;
+  mask9({dx, by + 12.0f, 1.0f, alto - 24.0f}, 1, 0.0f, dim[0], dim[1], dim[2], 0.25f);
+  const float tx = dx + borde;
+  if (!d.titular.empty()) {
+    const float wt = textWidth(d.titular, tamG) + 26.0f;
+    mask9({tx, by + 12.0f, wt, 30.0f}, 1, 15.0f, c[0], c[1], c[2], 0.20f);
+    text(d.titular, tx + 13.0f, by + 12.0f + (30.0f - tamG) * 0.5f, tamG, c[0], c[1], c[2], 1.0f);
+  }
+  y = by + 12.0f + 40.0f;
+  for (const std::string &r : ver) {
+    text(r, tx, y, tamV, ink[0], ink[1], ink[2], 0.92f);
+    y += pasoV;
+  }
+  /* los letreros de cada lado de la raya, debajo de la banda de las barras: si no caben en su lado, no salen */
   const std::string sin = idioma::tr("sin ShaderBeam"), con = idioma::tr("con ShaderBeam");
-  const float tamL = 13.0f, ly = (float)vh * 0.69f, cx = (float)vw * 0.5f, hl = 26.0f;
-  const float ws = textWidth(sin, tamL) + 20.0f, wc = textWidth(con, tamL) + 20.0f;
-  mask9({cx - 10.0f - ws, ly, ws, hl}, 1, 8.0f, fr, fg, fb, 0.94f);
-  text(sin, cx - 10.0f - ws + 10.0f, ly + 6.0f, tamL, dim[0], dim[1], dim[2], 1.0f);
-  mask9({cx + 10.0f, ly, wc, hl}, 1, 8.0f, fr, fg, fb, 0.94f);
-  text(con, cx + 20.0f, ly + 6.0f, tamL, 1.0f, 0.62f, 0.20f, 1.0f);
+  const float tamL = 14.0f, hl = 28.0f, ly = d.banda[1] * (float)vh + 8.0f, cx = d.raya * (float)vw;
+  const float ws = textWidth(sin, tamL) + 24.0f, wc = textWidth(con, tamL) + 24.0f;
+  if (cx - 10.0f - ws > zx + 4.0f) {
+    mask9({cx - 10.0f - ws, ly, ws, hl}, 1, 14.0f, fr, fg, fb, 0.94f);
+    text(sin, cx - 10.0f - ws + 12.0f, ly + (hl - tamL) * 0.5f, tamL, dim[0], dim[1], dim[2], 1.0f);
+  }
+  if (cx + 10.0f + wc < zx + zw - 4.0f) {
+    mask9({cx + 10.0f, ly, wc, hl}, 1, 14.0f, fr, fg, fb, 0.94f);
+    text(con, cx + 22.0f, ly + (hl - tamL) * 0.5f, tamL, 1.0f, 0.62f, 0.20f, 1.0f);
+  }
 }
 
 /* (v1.18) el menu de la generacion de cuadros, debajo del cuadrito de los FPS y con su orilla derecha: como el de vkDaedalus,
@@ -2649,7 +2669,7 @@ void Hud::dibujaPanel(int vw, int vh) {
          puede coger, y debajo, a cada lado, lo que es */
       if (st_.vistaEfectos && st_.vistaEnVivo) {
         const int clase = vistaClase();
-        const float x0 = col.x + col.w, frac = std::max(0.04f, std::min(0.96f, st_.vistaRaya[std::max(0, std::min(2, clase))]));
+        const float x0 = col.x + col.w, frac = std::max(0.04f, std::min(0.96f, st_.vistaRaya[std::max(0, std::min(3, clase))]));
         const float cx = std::floor(x0 + frac * ((float)vw - x0));
         vistaRect_ = {0.0f, 0.0f, (float)vw, (float)vh};
         corteVista_ = cx;
@@ -2663,11 +2683,12 @@ void Hud::dibujaPanel(int vw, int vh) {
         const bool cogida = st_.arrastrandoRaya || rayaZona_.inside(mx_, my_);
         mask9({cx - 5.0f * s, (float)vh * 0.5f - 34.0f * s, 10.0f * s, 68.0f * s}, 0, 5.0f * s, cogida ? accent[0] : 0.96f, cogida ? accent[1] : 0.96f,
               cogida ? accent[2] : 0.98f, 0.95f);
-        if (cx - 10.0f * s - wi > x0 + 4.0f * s) {
+        /* (v1.25) en la de ShaderBeam los letreros los pone el visor, junto a sus barras */
+        if (clase != 3 && cx - 10.0f * s - wi > x0 + 4.0f * s) {
           relleno({cx - 10.0f * s - wi, y, wi, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
           text(ti, cx - 10.0f * s - wi * 0.5f, y + (alto - tam) * 0.5f, tam, dim[0], dim[1], dim[2], 1.0f, true);
         }
-        if (cx + 10.0f * s + wd < (float)vw - 4.0f * s) {
+        if (clase != 3 && cx + 10.0f * s + wd < (float)vw - 4.0f * s) {
           relleno({cx + 10.0f * s, y, wd, alto}, 14.0f * s, pal_.tarjeta, 0.88f);
           text(td, cx + 10.0f * s + wd * 0.5f, y + (alto - tam) * 0.5f, tam, ink[0], ink[1], ink[2], 1.0f, true);
         }

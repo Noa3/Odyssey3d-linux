@@ -704,16 +704,16 @@ long long horaNs(const std::string &ruta) {
 }
 }  // namespace
 
-void pedirVista(float x, float y, float w, float h, float corte, bool soloIzquierda) {
+void pedirVista(float x, float y, float w, float h, float corte, int modo) {
   const std::string r = rutaRun("odysseyvk-efectos-vista-pide");
   if (FILE *f = std::fopen((r + ".nuevo").c_str(), "we")) {
-    std::fprintf(f, "%.5f %.5f %.5f %.5f %.5f %d\n", x, y, w, h, corte, soloIzquierda ? 1 : 0);
+    std::fprintf(f, "%.5f %.5f %.5f %.5f %.5f %d\n", x, y, w, h, corte, modo);
     std::fclose(f);
     std::rename((r + ".nuevo").c_str(), r.c_str());
   }
 }
 void soltarVista() { ::unlink(rutaRun("odysseyvk-efectos-vista-pide").c_str()); }
-bool vistaPedida(float *x, float *y, float *w, float *h, float *corte, bool *soloIzquierda) {
+bool vistaPedida(float *x, float *y, float *w, float *h, float *corte, bool *soloIzquierda, int *modo) {
   const std::string r = rutaRun("odysseyvk-efectos-vista-pide");
   const long long hora = horaNs(r);
   struct timespec ahora{};
@@ -727,7 +727,9 @@ bool vistaPedida(float *x, float *y, float *w, float *h, float *corte, bool *sol
   if (n < 4 || v[2] <= 0.0f || v[3] <= 0.0f) return false;
   *x = v[0], *y = v[1], *w = v[2], *h = v[3];
   *corte = n >= 5 ? v[4] : v[0] + v[2] * 0.5f;   /* sin raya: en medio */
-  if (soloIzquierda) *soloIzquierda = n >= 6 && v[5] > 0.5f;
+  const int m = n >= 6 ? (int)(v[5] + 0.5f) : 0;
+  if (soloIzquierda) *soloIzquierda = m == 1;
+  if (modo) *modo = m;
   return true;
 }
 

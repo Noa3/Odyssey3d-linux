@@ -177,9 +177,9 @@ int cmdAjustes(int argc, char **argv) {
   /* (v1.23) por donde se dejo la raya de cada vista previa */
   {
     std::string t;
-    float r[3] = {0.5f, 0.5f, 0.5f};
-    if (readSmallFile(rutaAjusteOdyssey("panel-raya"), t) && std::sscanf(t.c_str(), "%f %f %f", &r[0], &r[1], &r[2]) == 3)
-      for (int k = 0; k < 3; k++) st.vistaRaya[k] = std::max(0.04f, std::min(0.96f, r[k]));
+    float r[4] = {0.5f, 0.5f, 0.5f, 0.5f};   /* (v1.25) y la de ShaderBeam (el archivo de antes trae tres) */
+    if (readSmallFile(rutaAjusteOdyssey("panel-raya"), t) && std::sscanf(t.c_str(), "%f %f %f %f", &r[0], &r[1], &r[2], &r[3]) >= 3)
+      for (int k = 0; k < 4; k++) st.vistaRaya[k] = std::max(0.04f, std::min(0.96f, r[k]));
   }
   st.pestana = enJuegos ? 1 : (haySesion ? 0 : st.pestanaInicio);
   st.version = std::string("OdysseyVK ") + ODYSSEYVK_VERSION;
@@ -680,7 +680,7 @@ int cmdAjustes(int argc, char **argv) {
       } else if (g.tipo == (int)Hud::HitPanelRaya) {
         /* (v1.23) se solto la raya de una vista previa: se recuerda donde quedo */
         if (FILE *fr = std::fopen(rutaConfigOdyssey("panel-raya").c_str(), "we")) {
-          std::fprintf(fr, "%.3f %.3f %.3f\n", st.vistaRaya[0], st.vistaRaya[1], st.vistaRaya[2]);
+          std::fprintf(fr, "%.3f %.3f %.3f %.3f\n", st.vistaRaya[0], st.vistaRaya[1], st.vistaRaya[2], st.vistaRaya[3]);
           std::fclose(fr);
         }
         repintar = true;
@@ -964,6 +964,36 @@ int cmdAjustes(int argc, char **argv) {
       rellenar();
       repintar = true;
     }
+    /* (v1.25) la vista de depuracion de ShaderBeam, desde el panel (Rodolfo: «dentro del menu la que abre tampoco es muy
+       funcional»: el panel entero la tapaba, y con la vista previa de los efectos tampoco se veia, que esa no lleva el
+       haz). En «Otros efectos», con ShaderBeam y su vista de depuracion puestos y una sesion debajo, el panel se va a su
+       columna (solo con lo de ShaderBeam) y lo demas es el visor tal cual, con la raya que se arrastra desde aqui. Al
+       quitarla, al cambiar de pagina o de pestana, vuelve el panel entero */
+    {
+      const bool quiere = st.pestana == 5 && st.marco && st.vistaEnVivo && prefs::hazALaVista();
+      if (quiere != st.vistaHaz) {
+        st.vistaHaz = quiere;
+        st.desplegado = -1;
+        st.corrida = 0.0f;
+        if (quiere) {
+          if (st.vistaProfundidad) {   /* estaba la de profundidad: se pasa a esta */
+            st.vistaProfundidad = false;
+            std::string e;
+            ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_profundidad", "0"}}, &e);
+          }
+          st.vistaEfectos = true;
+          ov.quitarVelo();
+          st.pie = idioma::tr("vista de depuración: a la izquierda de la raya sin ShaderBeam, a la derecha con él");
+        } else if (st.vistaEfectos) {
+          st.vistaEfectos = false;
+          if (quiereVelo && !st.fijado) ov.showPanel(grande, true);
+        }
+        std::printf("[ajustes] vista de depuracion de ShaderBeam %s\n", quiere ? "a la vista" : "quitada de la vista");
+        std::fflush(stdout);
+        rellenar();
+        repintar = true;
+      }
+    }
     /* (v1.18) la vista previa de los efectos: lo que dejo el ultimo dibujo (donde va el juego y la raya), al visor, al
        cambiar y cada segundo; sin palomearla, se suelta y el visor no corre nada para ella */
     {
@@ -974,11 +1004,16 @@ int cmdAjustes(int argc, char **argv) {
       /* (v1.23) y la de profundidad tambien, con su raya: a la izquierda la imagen (la copia el visor) y a la derecha el
          mapa, que es lo que pinta la trama */
       const bool hay = (st.pestana == 5 || (st.pestana == 2 && st.vistaReescalado)) && st.vistaEfectos && ov.hud().vistaPantalla(&x, &y, &w, &h, &c);
-      const bool soloIzq = hay && st.vistaProfundidad;
+      /* (v1.25) la de ShaderBeam (modo 2): no se copia nada; va lo que deja ver la columna, y la raya */
+      const int modoV = hay && st.vistaHaz ? 2 : hay && st.vistaProfundidad ? 1 : 0;
+      if (modoV == 2) {
+        const float orilla = std::max(0.0f, std::min(0.9f, ov.hud().vistaOrilla()));
+        x = orilla, w = 1.0f - orilla;
+      }
       char b[128] = "";
-      if (hay) std::snprintf(b, sizeof b, "%.4f %.4f %.4f %.4f %.4f %d", x, y, w, h, c, soloIzq ? 1 : 0);
+      if (hay) std::snprintf(b, sizeof b, "%.4f %.4f %.4f %.4f %.4f %d", x, y, w, h, c, modoV);
       if (b != publicado || (hay && reloj() - cuando >= 1.0)) {
-        if (hay) efectos::pedirVista(x, y, w, h, c, soloIzq);
+        if (hay) efectos::pedirVista(x, y, w, h, c, modoV);
         else if (!publicado.empty()) efectos::soltarVista();
         publicado = b, cuando = reloj();
       }

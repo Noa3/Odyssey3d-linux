@@ -26,13 +26,17 @@ uniform float Nitidez = 0.5;
 uniform float2 Fuente = float2(0.0, 0.0);      // lo que mide la captura (0 = lo que mide el fondo: no hay resolucion final mayor)
 
 #define TAM float2(BUFFER_WIDTH, BUFFER_HEIGHT)
-#define TAM_TEXELES float2(BUFFER_WIDTH / 2 + 64, BUFFER_HEIGHT / 2 + 64)
+// (v1.24) tres cuartos del fondo: con el paso 1 y el fondo a 6K, los texeles son los 3840 de la captura
+#define TAM_TEXELES float2(BUFFER_WIDTH * 3 / 4 + 64, BUFFER_HEIGHT * 3 / 4 + 64)
 #define PASO_MINIMO 1.15
 #define PASO_EXACTO 1.99
+// (v1.24) el paso 1: sin rejilla que recuperar (el video ya llega a la pantalla), cada pixel de la captura es un punto y
+// EASU lo sube a un fondo mayor (6K, 8K)
+#define SIN_PASO (Paso < PASO_MINIMO && (Paso < 0.99 || Paso > 1.01))
 
 texture OdvkColor : COLOR;
 sampler OdvkPunto { Texture = OdvkColor; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; AddressU = CLAMP; AddressV = CLAMP; };
-texture OdvkTexeles { Width = BUFFER_WIDTH / 2 + 64; Height = BUFFER_HEIGHT / 2 + 64; Format = RGBA16F; };
+texture OdvkTexeles { Width = BUFFER_WIDTH * 3 / 4 + 64; Height = BUFFER_HEIGHT * 3 / 4 + 64; Format = RGBA16F; };
 sampler OdvkTexel { Texture = OdvkTexeles; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; AddressU = CLAMP; AddressV = CLAMP; };
 
 void OdvkVS(in uint id : SV_VertexID, out float4 pos : SV_Position, out float2 uv : TEXCOORD)
@@ -84,7 +88,7 @@ float3 DesdeCelda(float2 p, float2 hacia, float2 d)
 
 float4 OdvkPS_Texeles(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-	if (Paso < PASO_MINIMO)
+	if (SIN_PASO)
 		return float4(0.0, 0.0, 0.0, 1.0);
 	float2 tf = TamFuente();
 	float2 k = floor(pos.xy) - Desfase();
@@ -163,7 +167,7 @@ float4 OdvkPS_Easu(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 	float2 tf = TamFuente();
 	float2 pc = pos.xy * tf / TAM;                 // este pixel del fondo, en pixeles de la captura
 	float3 llego = LeeLineal(pc);
-	if (Paso < PASO_MINIMO)
+	if (SIN_PASO)
 		return float4(llego, 1.0);
 	float2 pp = (pc - tf * 0.5) / Paso - 0.5;
 	float2 fp = floor(pp);

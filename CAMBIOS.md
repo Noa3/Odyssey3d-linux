@@ -29,6 +29,88 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## Versión 1.25: ShaderBeam hasta los Hz del monitor y con su vista de depuración rehecha, y el reescalado sin tirones (v1.25)
+
+- Lo que trae sobre la 1.24 (cada cosa en su entrada, abajo): los Hz del CRT de ShaderBeam llegan a los del monitor, el
+  BFI simple va en refrescos enteros, la vista de depuración está rehecha y se abre de verdad desde el panel, y el
+  reescalado de los vídeos mide sin parar el dibujo y sube a 6K y 8K también lo que ya llega a la pantalla.
+
+## ShaderBeam: los Hz del CRT hasta los del monitor, el BFI en refrescos enteros y la vista de depuración rehecha (v1.25)
+
+Rodolfo, con la 1.24 y un vídeo en el G90XF: «la vista de depuracion en shaderbeam se ve mal, y dentro del menu la que
+abre tampoco es muy funcional, arreglalas, tambien eleva los frames maximos del beam a los del monitor que lo corra,
+porque asi no fuunciona bien», «y ofrece enviarlo a otra gpu», «si conviene», y luego «el beam tambien se ve raro si
+muevo el cursor y esta en modo bfi».
+
+- **Lo que dice su registro** (21:26 a 21:42, panel a 165 Hz, ganancia 0,88, gamma 3,00): movió los Hz del CRT de 30 a
+  120 (el tope del deslizador) varias veces y los dejó en 84; el cuadro del visor cuesta en la 4090 de 1,3 a 1,9 ms de
+  media y 3,2 de máximo (de los 6,06 ms de un refresco); con el haz y sin tocar nada el visor pinta 164,5 a 165 de los
+  165 refrescos, y con el panel abierto encima y él moviendo cosas, de 138 a 160, con «presentar … (15 a 88 de más de
+  12.1)» y «adquirir max» de 13 a 20 ms por tramo de 5 s, y «vuelta … (0 de más de 6.1)»: el trabajo del visor no pasa
+  de un refresco; lo que se alarga es esperar a que el compositor dé imagen.
+- **Los Hz del CRT, hasta los del monitor.** El deslizador paraba en 120. Ahora el archivo admite hasta 500
+  (`haz::kHzMax`) y el deslizador llega a los Hz del monitor que corre el visor (`haz::hzTope`: el visor los apunta en
+  su `estado`, `hz_panel`, y el panel los lee; sin visor, 120).
+- **El BFI simple, en refrescos enteros** (`haz::refrescosDe`). Con un número de refrescos por cuadro que no es entero
+  la cuenta del BFI se escapa: a 84 Hz sobre 165 (1,964) salen dos refrescos encendidos seguidos cada 55, un destello
+  tres veces por segundo; a 120 Hz (1,375) la cadencia es encendido, negro, encendido, encendido. Eso se veía raro con
+  cursor o sin él. Ahora el BFI va siempre al divisor entero más cercano de los Hz del monitor, de 2 para arriba (a
+  165 Hz: 82,5, 55, 41,25…), y el deslizador y el cuadro dicen a cuántos va de verdad. `tools/prueba_haz.cpp`: pedido
+  a 30, 41, 55, 60, 84, 90, 120 y 165 Hz, en 2000 refrescos ninguna vez dos encendidos seguidos.
+- **El veredicto.** Decía «No funciona» con menos de 2 refrescos por cuadro, y con el haz del CRT no es verdad: de 1 a
+  2 quita estela, menos. Ahora eso es «A MEDIAS» (dice a cuánto baja la estela y con qué Hz baja a la mitad), y solo con
+  el CRT a los Hz del monitor «NO FUNCIONA» (no queda refresco que apagar). Y decía «Funciona» con el visor perdiendo
+  unos pocos refrescos por segundo (la regla era pintar menos del 93 %): ahora se cuentan los refrescos perdidos de
+  verdad (los cuadros de más de refresco y medio) y, de ellos, los que son del visor (su vuelta pasó de un refresco);
+  con 1,5 o más por segundo el veredicto lo dice, y dice de quién son. También avisa si llegan MÁS cuadros que los Hz
+  del CRT (se saltan), no solo menos.
+- **La vista de depuración, rehecha.** La raya ya no va clavada en medio: se arrastra (`haz::Zona`, `tun15` en el
+  sombreador). La banda de las barras es más fina (5,5 % del alto en vez de 8 %) y con filo. El cuadro va en dos
+  columnas: a la izquierda las cuentas (con filas nuevas: la estela que queda, de lo oscuro a lo claro; los refrescos
+  perdidos por segundo y cuántos son del visor; lo que cuesta el cuadro en la tarjeta frente a lo que dura un refresco),
+  a la derecha el veredicto con su titular en grande y en su color. La letra, más grande.
+- **Desde el panel.** Su interruptor solo decía «mira el juego o el vídeo» y el panel entero tapaba la pantalla; con la
+  vista previa de los efectos tampoco se veía, porque esa es una copia de la imagen que no pasa por el haz. Ahora, en
+  «Otros efectos», con ShaderBeam y su vista de depuración puestos y una sesión debajo, el panel se va a su columna solo
+  con lo de ShaderBeam y lo demás es el visor tal cual (el modo 2 de `efectos::pedirVista`: no se copia nada, solo se le
+  dice al visor qué deja ver la columna y por dónde va la raya). La raya se arrastra desde ahí y se recuerda
+  (`panel-raya`, ahora con cuatro números).
+- **«Ofrece enviarlo a otra gpu, si conviene»: no conviene, y no se ofrece.** Con lo medido arriba, a la tarjeta le sobra
+  (1,3 a 1,9 ms de 6,06) y los refrescos que se pierden son esperas al compositor, no trabajo del visor. El monitor
+  cuelga de la 4090: pintar el haz en la 5080 obligaría a pasar cada refresco de 4K de una tarjeta a la otra antes de
+  presentarlo (33 MB por refresco, 5,5 GB por segundo a 165 Hz), más caro que lo que ahorra. Una segunda tarjeta ayuda
+  cuando el monitor está enchufado a ella (así lo usa ShaderBeam en Windows), y eso es de cables. El cuadro de
+  depuración enseña ahora el tiempo de la tarjeta por refresco, para verlo.
+- **El cursor en el BFI: sin confirmar.** No puedo mover su ratón ni ver su monitor. Lo que sí está medido es lo de la
+  cadencia del BFI (arreglado) y que con el panel encima se pierden refrescos. Si mover el cursor hace perder refrescos
+  al compositor, ahora se ve en el cuadro («Refrescos perdidos por segundo», y cuántos son del visor) y queda en el
+  registro (`[fps]` y `[tirones]`).
+- **Probado**: `prueba_haz` entera; el visor en el compositor aparte con sus ajustes (84 Hz, 0,88, 3,00): salen la raya,
+  la banda, los letreros y el cuadro; el panel en un KWin aparte sobre una sesión de vídeo fingida: al encender la vista
+  pasa a la columna con lo de ShaderBeam, la raya se arrastra (0,500 → 0,699) y se guarda, y el deslizador llega a 165
+  (84 Hz queda al 40 %). Con la zona del panel (`ODYSSEYVK_VISTA_PRUEBA="0.403 0 0.597 1 0.82 2"`), el haz a 30 Hz
+  sobre 60: las barras, el cuadro y los letreros caen dentro de lo que deja ver la columna y siguen a la raya; y el BFI
+  pedido a 45 Hz sobre 60 va a 30,0 (2,001 refrescos por cuadro, con el desliz del LCD). **Sin probar**: nada de esto en
+  su monitor.
+
+## El reescalado mide sin parar el dibujo, y 6K y 8K también con el vídeo que ya llega a la pantalla (v1.25)
+
+- **Los tirones.** Rodolfo: «noto pequeños stutters en el video, casi no se sienten». Su registro (165 Hz, un refresco
+  cada 6 ms): cada medida, «leer 2.2 ms, cuentas 2.7 ms», y en casi todos los tramos de 5 s «adquirir max» de 9 a 12 ms.
+  La medida esperaba a la tarjeta (`vkDeviceWaitIdle`), copiaba los recortes, los leía y hacía las cuentas, todo en el
+  hilo que dibuja, cada 1 a 3 s: 4 o 5 ms de más en un cuadro, un refresco perdido. Ahora va en tres tiempos y no espera
+  a nadie: se piden los recortes (`VkWeave::pedirRecortes`), la trama los copia dentro de la orden del cuadro siguiente,
+  se recogen unos cuadros después (`tomarRecortes`: cuando esa orden ya pasó) y las cuentas van en otro hilo.
+- **6K y 8K con el vídeo que ya llega a la pantalla.** Rodolfo: «si el video llega a la resolucion de pantalla o casi, de
+  todos modos dejame ir a resoluciones superiores». Antes, sin rejilla que recuperar no se hacía nada. Ahora, con una
+  resolución final mayor que la pantalla, el paso es 1 (cada píxel de la captura, un punto) y FSR 1 lo sube de la
+  pantalla a ese tamaño; la trama lo reduce. La textura de puntos del sombreador pasa a tres cuartos del fondo (con el
+  paso 1 y el fondo a 6K son los 3840 de la captura).
+- **Probado** (compositor aparte, sin sesión abierta): fuera del visor, el paso 1 a 8K en 1,17 ms y a 6K en 0,73; en el
+  visor, un cuadro nítido de 4K con la resolución final en 8K: «2160p → 7680×4320 · FSR 1», y el cuadro entero del
+  visor cuesta 2,2 a 2,3 ms de media en la tarjeta (5,9 de máximo); con la medida en tres tiempos sigue viendo los
+  cambios de 1080p a 720p y vuelta. **Sin probar**: que los tirones se hayan ido a 165 Hz, que solo se ve en su monitor.
+
 ## Versión 1.24: el reescalado sigue los cambios de resolución (v1.24)
 
 - Lo que trae sobre la 1.23 (cada cosa en su entrada, abajo): el reescalado de los vídeos nota los cambios de resolución

@@ -17,6 +17,7 @@
 #include "shaderhub.h"   /* (v1.18) el modo rendimiento de ShaderHub */
 #include "fgauto.h"      /* (v1.18) el flujo y el modo rendimiento de la generacion de cuadros, probados solos */
 #include "reescala.h"    /* (v1.18) el reescalado de los videos */
+#include <future>
 #include "glutil.h"
 #ifdef HAVE_OPENCV
 #include "trackfeed.h"
@@ -257,6 +258,11 @@ static void abrirPanelDeAjustes() {
 }
 static bool g_cantosFinos = true;   /* v0.89: el mapa va tal cual y el sombreador busca la vista de cada ojo */
 static double g_fpsVisto = 0.0, g_mapaMs = 0.0;   /* para el `estado`: lo ensena la pestana de rendimiento */
+/* (v1.25) para ShaderBeam: los Hz del panel (el panel de ajustes lleva hasta ahi el deslizador de los Hz del CRT), los
+   cuadros del visor que tardaron mas de refresco y medio (cada uno es un refresco perdido: un destello con el haz) y lo
+   que tarda el cuadro del visor en la tarjeta (la media de los ultimos 5 s) */
+static double g_hzPanel = 0.0, g_tarjetaMs = 0.0;
+static uint64_t g_refrescosLentos = 0, g_vueltasLargas = 0;   /* y, de esos, los que son del visor: su vuelta paso de un refresco */
 /* (v1.16) y para la vista de depuracion del panel: los mapas hechos (de ahi, los mapas por segundo) y lo de la red sola */
 static long long g_mapasHechos = 0;
 static Cadencia g_cadencia;   /* (v1.18) el ritmo del video que llega: «Movie Mode» */
@@ -721,6 +727,8 @@ static std::string textoEstado(const VkUi &ui, const VkWeave &wv) {
     char num[64];
     std::snprintf(num, sizeof num, "%.1f", g_fpsVisto);
     s += std::string("fps = ") + num + "\n";
+    std::snprintf(num, sizeof num, "%.0f", g_hzPanel);
+    s += std::string("hz_panel = ") + num + "\n";   /* (v1.25) hasta donde llega el deslizador de los Hz de ShaderBeam */
     std::snprintf(num, sizeof num, "%.1f", g_mapaMs);
     s += std::string("mapa_ms = ") + num + "\n";
     /* (v1.16) los mapas que salen de verdad por segundo (contados entre una escritura y la siguiente) y lo que tarda la
@@ -1216,6 +1224,10 @@ struct Reescalado {
   double tAjustes = -10.0, tMedida = -10.0;
   int vuelta = 0, w = 0, h = 0;
   std::string firma, dicho;               /* lo que hay que darle a la cadena · lo ultimo que se apunto en el registro */
+  /* (v1.24) la medida en tres tiempos: los recortes pedidos a la trama (donde, y con que fuente) y las cuentas en su hilo */
+  bool pedido = false, contando = false;
+  int px[reescala::kRecortes] = {0}, py[reescala::kRecortes] = {0}, pw = 0, ph = 0;
+  std::future<std::pair<reescala::Votos, std::string>> cuenta;
 };
 static Reescalado g_reescala;
 
@@ -2316,6 +2328,7 @@ static void medirHaz(VkWeave &wv, const std::string &base, int fbW, int fbH, con
   haz::Ajustes aj = ajLeido;
   aj.depura = false;   /* la medida es del haz entero: con la vista de depuracion media pantalla va sin el */
   const float N = wv.hazRefrescos();
+  const double hzPanel = wv.hazHzPanel() > 0.0 ? wv.hazHzPanel() : (double)N * aj.hz;   /* (v1.25) */
   int ciclos = 1;
   double mejor = 1e9;
   for (int c = 1; c <= 8; c++) {
@@ -2352,7 +2365,7 @@ static void medirHaz(VkWeave &wv, const std::string &base, int fbW, int fbH, con
     return;
   }
   franjas(px, fSin);
-  wv.ponerHaz(aj, (double)N * aj.hz);
+  wv.ponerHaz(aj, hzPanel);
   std::printf("[shaderbeam] medida: %d refrescos (%d ciclos del CRT de %.3f), %d franjas de arriba abajo, luz lineal\n", K,
               ciclos, (double)N, B);
   for (int k = 0; k < K; k++) {
@@ -2483,6 +2496,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
   int W = opts.w > 0 ? opts.w : (vm ? vm->width : 3840);
   int H = opts.h > 0 ? opts.h : (vm ? vm->height : 2160);
   int hz = refreshOf(mon, opts.hz);
+  g_hzPanel = hz > 0 ? (double)hz : 0.0;
   std::printf("[pantalla] %s %dx%d@%d Hz\n", glfwGetMonitorName(mon), W, H, hz);
   g_pantallaVisor = glfwGetMonitorName(mon);
 
@@ -3782,30 +3796,42 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           std::string firma, dicho;
           if (puesto && fw >= 640 && fh >= 360) {
             if (fw != R.w || fh != R.h) R.w = fw, R.h = fh, R.historia.nueva(), R.tMedida = -10.0;
-            /* cada segundo mientras no vale ninguno o la ultima medida no cuadra con lo que vale (el video cambio de resolucion); si no, cada tres */
-            if (R.aj.origen == 0 && tAhora - R.tMedida >= (R.historia.estable() ? 3.0 : 1.0)) {
-              R.tMedida = tAhora;
-              int x0[reescala::kRecortes], y0[reescala::kRecortes];
-              reescala::sitios(fw, fh, R.vuelta++, x0, y0);
+            /* cada segundo mientras no vale ninguno o la ultima medida no cuadra con lo que vale (el video cambio de resolucion); si no, cada tres.
+               (v1.24) En tres tiempos, sin parar el dibujo: se piden los recortes (la trama los copia con el cuadro
+               siguiente), se recogen cuando ya estan y las cuentas van en otro hilo; lo que voten se apunta al acabar */
+            if (R.contando && R.cuenta.valid() && R.cuenta.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+              const std::pair<reescala::Votos, std::string> r = R.cuenta.get();
+              R.contando = false;
+              R.historia.apunta(r.first);
+              /* las primeras y, cada 5 s, las que no cuadran con lo que vale (para ver en el registro como va un cambio de
+                 resolucion): lo que voto */
+              static int dichas = 0;
+              static double tDichaRara = -10.0;
+              const bool rara = !R.historia.estable() && tAhora - tDichaRara >= 5.0;
+              if (rara) tDichaRara = tAhora;
+              if (dichas < 3 || rara) dichas++, std::printf("[reescalado] medida %d: %s\n", R.vuelta, r.second.c_str()), std::fflush(stdout);
+            }
+            if (R.pedido) {
               std::vector<uint8_t> rec;
-              std::string eR;
-              const double tM = glfwGetTime();
-              if (wv.leerRecortes(rec, x0, y0, reescala::kRecortes, reescala::kLado, &eR)) {
-                const double tL = glfwGetTime();
-                std::string cuenta;
-                R.historia.apunta(reescala::votar(rec.data(), x0, y0, fw, fh, &cuenta));
-                /* las primeras, las que tarden y, cada 5 s, las que no cuadran con lo que vale (para ver en el registro como
-                   va un cambio de resolucion): lo que voto y lo que cuesta medir */
-                static int dichas = 0;
-                static double tDichaRara = -10.0;
-                const double msL = (tL - tM) * 1000.0, msC = (glfwGetTime() - tL) * 1000.0;
-                const bool rara = !R.historia.estable() && tAhora - tDichaRara >= 5.0;
-                if (rara) tDichaRara = tAhora;
-                if (dichas < 3 || msL + msC > 12.0 || rara)
-                  dichas++, std::printf("[reescalado] medida %d: %s · leer %.1f ms, cuentas %.1f ms\n", R.vuelta, cuenta.c_str(), msL, msC), std::fflush(stdout);
-              } else if (R.vuelta == 1) {
-                std::printf("[reescalado] no se pudo leer la fuente para medirla: %s\n", eR.c_str()), std::fflush(stdout);
+              if (wv.tomarRecortes(rec)) {
+                R.pedido = false;
+                if (R.pw == fw && R.ph == fh && !R.contando) {   /* (si la fuente cambio de medidas entre tanto, no valen) */
+                  R.contando = true;
+                  std::vector<int> x0(R.px, R.px + reescala::kRecortes), y0(R.py, R.py + reescala::kRecortes);
+                  R.cuenta = std::async(std::launch::async, [rec = std::move(rec), x0, y0, fw, fh] {
+                    std::string cuenta;
+                    reescala::Votos v = reescala::votar(rec.data(), x0.data(), y0.data(), fw, fh, &cuenta);
+                    return std::make_pair(v, cuenta);
+                  });
+                }
+              } else if (tAhora - R.tMedida > 4.0) {
+                R.pedido = false;   /* no llegaron (la trama no dibujo): se piden otra vez */
               }
+            } else if (R.aj.origen == 0 && !R.contando && tAhora - R.tMedida >= (R.historia.estable() ? 3.0 : 1.0)) {
+              reescala::sitios(fw, fh, R.vuelta++, R.px, R.py);
+              std::string eR;
+              if (wv.pedirRecortes(R.px, R.py, reescala::kRecortes, reescala::kLado, &eR)) R.pedido = true, R.pw = fw, R.ph = fh, R.tMedida = tAhora;
+              else if (R.vuelta == 1) std::printf("[reescalado] no se pudo pedir la fuente para medirla: %s\n", eR.c_str()), std::fflush(stdout);
             }
             const double medido = R.aj.origen > 0 ? reescala::pasoDeAlto(fw, fh, R.aj.origen) : R.historia.paso();
             double paso = medido >= reescala::kPasoMinimo ? medido : 0.0;
@@ -3816,6 +3842,11 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
             R.paso = paso;
             /* (v1.23) y si se eligio una mayor que la pantalla (6K, 8K), el reescalado sale a ese tamano (con la proporcion
                de la captura) y la trama lo reduce a la pantalla */
+            /* (v1.24) y tambien con el video que ya llega a la pantalla, o casi (Rodolfo: «si el video llega a la resolucion
+               de pantalla o casi, de todos modos dejame ir a resoluciones superiores»): sin rejilla que recuperar, el paso
+               es 1 (cada pixel de la captura, un punto) y FSR 1 lo sube de la pantalla a ese tamano */
+            if (paso <= 0.0 && R.aj.final > fh) paso = 1.0;
+            R.paso = paso;
             R.salW = R.salH = 0;
             if (paso > 0.0 && R.aj.final > fh) {
               R.salH = R.aj.final;
@@ -3828,7 +3859,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
               char t[96];
               std::snprintf(t, sizeof t, "%.4f|%.2f|%dx%d", paso, (double)R.aj.nitidez, R.salW, R.salH);
               firma = t;
-              dicho = std::to_string(altoVideo) + "p → " + std::to_string(R.salW > 0 ? R.salW : fw) + "×" + std::to_string(R.salH > 0 ? R.salH : fh) + " · FSR 1";
+              dicho = std::to_string(paso == 1.0 ? fh : altoVideo) + "p → " + std::to_string(R.salW > 0 ? R.salW : fw) + "×" + std::to_string(R.salH > 0 ? R.salH : fh) + " · FSR 1";
             } else if (R.aj.origen == 0 && medido < 0.0) dicho = idioma::tr("midiendo el vídeo…");
             else if (medido >= reescala::kPasoMinimo) dicho = idioma::trf("el vídeo ya llega a {}p: se deja como llega", {std::to_string(final)});
             else dicho = idioma::tr("el vídeo ya va casi a la resolución de la pantalla: se deja como llega");
@@ -3908,18 +3939,33 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
        cerrarse; los efectos se ajustan arriba, cada medio segundo) */
     {
       static double tVista = -1.0;
-      if (glfwGetTime() - tVista >= 0.1) {
+      static bool vistaViva = false;   /* (v1.25) con una vista puesta se mira mas seguido: la raya se arrastra */
+      if (glfwGetTime() - tVista >= (vistaViva ? 0.03 : 0.1)) {
         tVista = glfwGetTime();
         float vx = 0, vy = 0, vw = 0, vh = 0, vc = 0;
         static const bool forzado = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO") != nullptr;
         bool vSoloIzq = false;   /* (v1.23) la de profundidad: a la derecha de la raya, lo que pinta la trama */
-        bool hayVista = (ui.esJuego == 1 || ui.esJuego == 0 || forzado) && efectos::vistaPedida(&vx, &vy, &vw, &vh, &vc, &vSoloIzq);   /* (v1.18) y sobre un video */
+        int vModo = 0;           /* (v1.25) 2: la vista de depuracion de ShaderBeam, desde el panel */
+        bool hayVista = (ui.esJuego == 1 || ui.esJuego == 0 || forzado) && efectos::vistaPedida(&vx, &vy, &vw, &vh, &vc, &vSoloIzq, &vModo);   /* (v1.18) y sobre un video */
         /* ODYSSEYVK_VISTA_PRUEBA="x y ancho alto raya solo" (taller, v1.23): la vista como si la pidiera el panel, sin su
            fichero (que es de la carpeta de ejecucion de verdad): para probarla en el compositor aparte */
         if (static const char *vp = entornoOdyssey("ODYSSEYVK_VISTA_PRUEBA"); vp) {
           int solo = 0;
           hayVista = std::sscanf(vp, "%f %f %f %f %f %d", &vx, &vy, &vw, &vh, &vc, &solo) >= 5;
-          vSoloIzq = solo != 0;
+          vSoloIzq = solo == 1, vModo = solo;
+        }
+        vistaViva = hayVista;
+        /* (v1.25) la vista de depuracion de ShaderBeam desde el panel (modo 2): no se copia nada encima de la trama (el haz
+           va en ella); solo se le dice donde queda el hueco y por donde va la raya. Sin el panel, la pantalla entera */
+        {
+          haz::Zona z;
+          if (hayVista && vModo == 2) {
+            z.x = std::clamp(vx, 0.0f, 0.9f), z.y = std::clamp(vy, 0.0f, 0.9f);
+            z.w = std::clamp(vw, 0.1f, 1.0f - z.x), z.h = std::clamp(vh, 0.1f, 1.0f - z.y);
+            z.raya = std::clamp(vc, z.x + 0.01f, z.x + z.w - 0.01f);
+            hayVista = false;
+          }
+          if (z != wv.zonaHaz()) wv.ponerZonaHaz(z), ui.inputChanged = true;
         }
         if (hayVista) wv.ponerVista(vx, vy, vw, vh, vc, vSoloIzq);
         else wv.ponerVista(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -4886,7 +4932,8 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           const double v = e ? std::atof(e) : 0.0;
           return (v >= 30.0 && v <= 1000.0) ? v : 0.0;
         }();
-        wv.ponerHaz(hazLeido, kHzPanelHaz > 0.0 ? kHzPanelHaz : (hz > 0 ? (double)hz : 60.0));
+        g_hzPanel = kHzPanelHaz > 0.0 ? kHzPanelHaz : (hz > 0 ? (double)hz : 60.0);
+        wv.ponerHaz(hazLeido, g_hzPanel);
       }
     }
 
@@ -6389,49 +6436,85 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       /* (v1.18) la vista de depuracion de ShaderBeam (haz.h): las cuentas del haz y si esta funcionando, dos veces por
          segundo. Los refrescos pintados son los que el visor presento de verdad con el haz (su cuenta) */
       {
-        static double tDep = 0.0, pintados = 0.0;
-        static uint64_t cuentaDep = 0;
+        static double tDep = 0.0, pintados = 0.0, perdidos = 0.0, delVisor = 0.0;
+        static uint64_t cuentaDep = 0, lentosDep = 0, vueltasDep = 0;
         static bool habia = false;
         Hud::State::HazDepura d;
         if (wv.hazDepura()) {
-          if (!habia) tDep = ahoraT, cuentaDep = wv.hazCuenta(), pintados = 0.0;
+          if (!habia) tDep = ahoraT, cuentaDep = wv.hazCuenta(), lentosDep = g_refrescosLentos, vueltasDep = g_vueltasLargas, pintados = 0.0, perdidos = 0.0, delVisor = 0.0;
           else if (ahoraT - tDep >= 1.0) {
             pintados = wv.hazCuenta() >= cuentaDep ? (double)(wv.hazCuenta() - cuentaDep) / (ahoraT - tDep) : 0.0;
-            tDep = ahoraT, cuentaDep = wv.hazCuenta();
+            /* (v1.25) los destellos, y cuantos son del visor (su vuelta paso de un refresco): el resto, del compositor */
+            perdidos = (double)(g_refrescosLentos - lentosDep) / (ahoraT - tDep);
+            delVisor = std::min(perdidos, (double)(g_vueltasLargas - vueltasDep) / (ahoraT - tDep));
+            tDep = ahoraT, cuentaDep = wv.hazCuenta(), lentosDep = g_refrescosLentos, vueltasDep = g_vueltasLargas;
           }
           const haz::Ajustes &ha = wv.hazAjustes();
-          const double hzP = wv.hazHzPanel(), llegan = (double)fuenteFps + (double)g_genVideoPorSeg;
+          const float n = wv.hazRefrescos();
+          const bool bfi = ha.modo == haz::BfiSimple;
+          /* (v1.25) los Hz a los que va de verdad: en el BFI, el divisor entero de los del panel (haz::refrescosDe) */
+          const double hzP = wv.hazHzPanel(), hzCrt = haz::hzReales(hzP, n), llegan = (double)fuenteFps + (double)g_genVideoPorSeg;
           auto num = [](double v, int dec) {
             char t[32];
             std::snprintf(t, sizeof t, "%.*f", dec, v);
             return std::string(t);
           };
-          d.filas.push_back({idioma::tr("Modo"), idioma::tr(ha.modo == haz::BfiSimple ? "BFI simple" : "Haz del CRT")});
-          d.filas.push_back({idioma::tr("Hz del CRT"), num(ha.hz, 0)});
+          /* lo que queda de estela frente a la de siempre: un punto dura encendido un refresco del panel como poco (1/n
+             del cuadro) y, con el haz, los claros hasta la ganancia entera */
+          const double estela = 100.0 * haz::estelaMinima(n), estelaClaros = bfi ? estela : std::min(100.0, std::max(estela, 100.0 * (double)ha.ganancia));
+          d.filas.push_back({idioma::tr("Modo"), idioma::tr(bfi ? "BFI simple" : "Haz del CRT")});
+          d.filas.push_back({idioma::tr("Hz del CRT"), bfi ? idioma::trf("{} · 1 de cada {} refrescos", {num(hzCrt, 1), num(std::floor((double)n + 0.5), 0)}) : num(ha.hz, 0)});
           d.filas.push_back({idioma::tr("Hz del monitor"), num(hzP, 0)});
-          d.filas.push_back({idioma::tr("Refrescos por cuadro"), num(wv.hazRefrescos(), 2)});
+          d.filas.push_back({idioma::tr("Refrescos por cuadro"), num(n, 2)});
+          d.filas.push_back({idioma::tr("Estela que queda"), estelaClaros - estela < 1.0 ? idioma::trf("{} %", {num(estela, 0)})
+                                                                                         : idioma::trf("del {} % (oscuros) al {} % (claros)", {num(estela, 0), num(estelaClaros, 0)})});
           d.filas.push_back({idioma::tr("Refrescos pintados por segundo"), pintados > 0.0 ? num(pintados, 0) : std::string("…")});
+          d.filas.push_back({idioma::tr("Refrescos perdidos por segundo"),
+                             !(pintados > 0.0) ? std::string("…")
+                             : perdidos > 0.0 ? idioma::trf("{} · {} del visor", {num(perdidos, perdidos < 10.0 ? 1 : 0), num(delVisor, delVisor < 10.0 ? 1 : 0)})
+                                              : std::string("0")});
           d.filas.push_back({idioma::tr("Cuadros tomados por segundo"), llegan > 0.5 ? num(llegan, 0) : std::string("…")});
-          switch (haz::veredicto(wv.hazRefrescos(), hzP, pintados, ha.hz, llegan)) {
-          case haz::PocosRefrescos:
-            d.nivel = 2;
-            d.veredicto = idioma::trf("No funciona: el monitor a {} Hz solo da {} refrescos por cada cuadro del CRT, y hacen falta 2 o más. Baja los Hz del CRT a {} o menos.",
-                                      {num(hzP, 0), num(wv.hazRefrescos(), 2), num(std::floor(hzP / 2.0), 0)});
+          if (g_tarjetaMs > 0.0 && hz > 0)   /* lo que le cuesta al visor el cuadro, contra lo que dura un refresco */
+            d.filas.push_back({idioma::tr("Tarjeta, por refresco"), idioma::trf("{} de {} ms", {num(g_tarjetaMs, 1), num(1000.0 / (double)hz, 1)})});
+          switch (haz::veredicto(n, hzP, pintados, hzCrt, llegan, perdidos)) {
+          case haz::SinEfecto:
+            d.nivel = 2, d.titular = idioma::tr("NO FUNCIONA");
+            d.veredicto = idioma::trf("No hace nada: el CRT va a los {} Hz del monitor y no queda ningún refresco que apagar. Baja los Hz del CRT: a {} ya quita la mitad de la estela.",
+                                      {num(hzP, 0), num(std::floor(hzP / 2.0), 0)});
             break;
           case haz::VisorLento:
-            d.nivel = 2;
+            d.nivel = 2, d.titular = idioma::tr("NO VA FINO");
             d.veredicto = idioma::trf("No va fino: el visor pinta {} de los {} refrescos del monitor por segundo, y el haz se salta franjas (parpadea a destiempo).",
                                       {num(pintados, 0), num(hzP, 0)});
             break;
+          case haz::PierdeRefrescos:
+            d.nivel = 1, d.titular = idioma::tr("PARPADEA A RATOS");
+            d.veredicto = delVisor >= 0.5 * perdidos
+                              ? idioma::trf("Parpadea a ratos: se pierden {} refrescos por segundo y cada uno es un destello. Es el visor, que tarda más de un refresco en preparar el cuadro.",
+                                            {num(perdidos, 1)})
+                              : idioma::trf("Parpadea a ratos: se pierden {} refrescos por segundo y cada uno es un destello. El visor va a tiempo: quien llega tarde es el compositor. Mira si pasa al mover el ratón o con otra ventana encima.",
+                                            {num(perdidos, 1)});
+            break;
+          case haz::Parcial:
+            d.nivel = 1, d.titular = idioma::tr("A MEDIAS");
+            d.veredicto = idioma::trf("Funciona a medias: con {} refrescos por cuadro la estela baja al {} % en lo oscuro, y en lo claro baja menos. Con los Hz del CRT a {} o menos baja a la mitad.",
+                                      {num(n, 2), num(estela, 0), num(std::floor(hzP / 2.0), 0)});
+            break;
           case haz::FuenteDistinta:
-            d.nivel = 1;
-            d.veredicto = idioma::trf("Funciona, pero llegan {} cuadros por segundo y el CRT va a {} Hz: cada cuadro se enciende más de una vez y lo que se mueve se ve doble. Iguala los Hz del CRT.",
-                                      {num(llegan, 0), num(ha.hz, 0)});
+            d.nivel = 1, d.titular = idioma::tr("FUNCIONA, CON UN PERO");
+            d.veredicto = llegan < hzCrt
+                              ? idioma::trf("Funciona, pero llegan {} cuadros por segundo y el CRT va a {} Hz: cada cuadro se enciende más de una vez y lo que se mueve se ve doble. Iguala los Hz del CRT.",
+                                            {num(llegan, 0), num(hzCrt, 0)})
+                              : idioma::trf("Funciona, pero llegan {} cuadros por segundo y el CRT va a {} Hz: se saltan cuadros y el movimiento va a tirones. Iguala los Hz del CRT.",
+                                            {num(llegan, 0), num(hzCrt, 0)});
             break;
           default:
-            d.nivel = 0;
+            d.nivel = 0, d.titular = idioma::tr("FUNCIONA");
             d.veredicto = idioma::tr("Funciona: el haz pinta todos los refrescos del monitor. Las barras de la derecha se tienen que ver más finas que las de la izquierda al seguirlas con la vista.");
           }
+          const haz::Zona &z = wv.zonaHaz();
+          d.zona[0] = z.x, d.zona[1] = z.y, d.zona[2] = z.w, d.zona[3] = z.h, d.raya = z.raya;
+          d.banda[0] = z.bandaY0(), d.banda[1] = z.bandaY1();
         }
         habia = !d.filas.empty();
         if (!(d == hs.hazDepura)) {
@@ -7047,7 +7130,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       const double periodo = 1.0 / (hz > 0 ? (double)hz : 120.0);
       const double trabajo = tirPresenta0 - tirTrabajo0;
       tirTrabajoMax = std::max(tirTrabajoMax, trabajo);
-      if (trabajo > periodo) tirTrabajoLargos++;
+      if (trabajo > periodo) tirTrabajoLargos++, g_vueltasLargas++;
     }
     const bool frameBien = wv.frame(&err);
     /* (v1.18) Movie Mode: lo que dura en pantalla cada cuadro de la pelicula, dicho cada 5 s (medir antes de suponer) */
@@ -7211,7 +7294,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       const double ahoraM = glfwGetTime();
       /* (v1.18) con «Movie Mode» entre un cuadro y otro pasan varios refrescos a proposito: no son refrescos perdidos */
       const bool lento = !ui.peli && medUltimo > 0.0 && ahoraM - medUltimo > 1.5 / (hz > 0 ? (double)hz : 120.0);
-      if (lento) medLentos++;
+      if (lento) medLentos++, g_refrescosLentos++;
       if (ev.fase == EvalTarjeta::Midiendo) ev.cuadros++, ev.lentos += lento ? 1 : 0;
       medUltimo = ahoraM;
     }
@@ -7245,6 +7328,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
                         hsF.fpsCuadro ? "" : " (oculto en los ajustes)");
         }
         const VkWeave::TiemposCuadro tc = wv.tomaTiempos();
+        g_tarjetaMs = tc.gpuN > 0 ? tc.gpuMedia : 0.0;
         std::printf("[tirones] valla max %.1f · adquirir max %.1f · entregar max %.1f ms · tarjeta %.2f media / %.1f max "
                     "ms (%ld cuadros) · cola %s\n",
                     tc.vallaMax, tc.adquirirMax, tc.presentarMax, tc.gpuMedia, tc.gpuMax, tc.gpuN,

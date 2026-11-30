@@ -25,7 +25,19 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.24
+## New in 1.25
+
+- **ShaderBeam goes up to the monitor's Hz**: the *CRT Hz* slider no longer stops at 120 (with a video at 96 fps from
+  frame generation, or a game above 120, the CRT can run at the frames that arrive). *Simple BFI* always runs at a whole
+  divisor of the monitor's Hz (at 165 Hz: 82.5, 55, 41…): no stray flashes.
+- **ShaderBeam's debug view, redone**: turning it on from the panel leaves the panel as a column with ShaderBeam's
+  settings and the rest is the real image; the divider can be dragged, and the box says in large type whether it works,
+  how much blur remains, how many refreshes are lost per second (and whether the viewer or the compositor loses them)
+  and what it costs the GPU.
+- **Video upscaling no longer stutters while measuring**, and also takes a video that already arrives at the screen's
+  resolution up to 6K or 8K.
+
+### New in 1.24
 
 - **Upscaling follows resolution changes** of the video mid-playback (the player's automatic quality) within a few
   seconds, and starts sooner on soft videos.
