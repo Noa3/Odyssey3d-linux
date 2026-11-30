@@ -26,7 +26,22 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.18
+## Lo nuevo de la 1.19
+
+- **Los vídeos se reescalan solos.** El reproductor estira el vídeo hasta la pantalla; el visor mide en la imagen a qué
+  resolución va de verdad, recupera sus puntos y lo vuelve a subir con FSR 1 (por shader, en la tarjeta). Va encendido
+  de fábrica y solo actúa sobre lo que venga estirado al doble o más (un 1080p o menos en 4K): lo demás no se toca.
+  Con el panel sobre un vídeo, la pestaña *Reescalado* (en el sitio de Integraciones) lo apaga, elige la resolución
+  final y la nitidez, y tiene su vista previa, con el vídeo partido por una raya.
+- **ShaderBeam también en los vídeos, y con vista de depuración**: media pantalla sin él y media con él, unas barras en
+  movimiento y un cuadro que dice si está funcionando con ese monitor.
+- **La generación de cuadros, más sencilla.** Sobre un vídeo, el menú del cuadrito de los FPS enciende la de los vídeos.
+  En un juego se elige solo el multiplicador: el flujo y el modo rendimiento los prueba el visor, quedándose con la
+  mayor calidad que no cueste cuadros. LSFG solo sale si Lossless Scaling está instalado.
+- **ShaderHub para los vídeos** en cualquier pantalla sin 3D, con sus efectos y sus perfiles.
+- **«Movie Mode»** reparte los cuadros de una película a paso fijo y puede poner el monitor a 119,88 Hz.
+
+### Lo nuevo de la 1.18
 
 - **Vigila más que los FPS.** La flechita de la tesela *Cuadrito de FPS* abre una lista, como MangoHud: cada tarjeta
   en su fila (el uso y, si se marcan, su temperatura, memoria y consumo), el uso y la temperatura del procesador, la

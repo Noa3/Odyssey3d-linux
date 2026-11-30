@@ -25,7 +25,22 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.18
+## New in 1.19
+
+- **Videos are upscaled automatically.** The player stretches the video to the screen; the viewer measures from the
+  picture what resolution it really is, recovers its pixels and upscales it again with FSR 1 (a shader, on the GPU).
+  It is on by default and only acts on what was stretched to double or more (1080p or less on 4K): everything else is
+  left untouched. With the panel over a video, the *Upscaling* tab (in place of Integrations) turns it off, picks the
+  final resolution and the sharpness, and has its own preview, with the video split by a line.
+- **ShaderBeam on videos too, with a debug view**: half the screen without it and half with it, moving bars and a box
+  that says whether it is working with that monitor.
+- **Simpler frame generation.** Over a video, the FPS box menu turns on the video one. In a game you only pick the
+  multiplier: the viewer tests flow and performance mode by itself, keeping the highest quality that costs no frames.
+  LSFG only shows up if Lossless Scaling is installed.
+- **ShaderHub for videos** on any screen without 3D, with their own effects and profiles.
+- **«Movie Mode»** paces a film's frames evenly and can switch the monitor to 119.88 Hz.
+
+### New in 1.18
 
 - **Monitor more than FPS.** The arrow on the *FPS box* tile opens a list, MangoHud-style: each GPU on its own row
   (usage, plus temperature, memory and power if ticked), CPU usage and temperature, system memory and the game's

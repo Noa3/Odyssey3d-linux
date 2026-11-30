@@ -3,6 +3,21 @@
 Las copias de cada versión están en `../Versiones/` (guardadas con `tools/versionar.sh ETIQUETA`).
 Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son historia.
 
+## Versión 1.19: el reescalado de los vídeos, la depuración de ShaderBeam y la generación de cuadros que se ajusta sola (v1.19)
+
+- Rodolfo, con el arreglo del parpadeo ya en GitHub y su panel diciendo «al día»: «la version es 1.18?, en la pc me sale
+  al dia», y «Sí, sube a 1.19». `VERSION` seguía en 1.18 con todo lo de después ya subido: el panel compara ese número
+  con el de GitHub, y a quien tenía la 1.18 no le ofrecía nada. Con 1.19 sale la tarjeta de actualización.
+- **Lo que trae** (cada cosa en su entrada, abajo, marcadas todavía «v1.18»):
+  - **El reescalado de los vídeos, por shader**: encendido de fábrica, mide solo la resolución del vídeo y lo sube a la
+    de la pantalla con FSR 1; su pestaña en el sitio de Integraciones sobre un vídeo, con vista previa;
+  - **ShaderBeam**: en los vídeos, y con su vista de depuración (media pantalla sin él y media con él, y un veredicto);
+  - **La generación de cuadros**: en los vídeos desde el menú del cuadrito; en los juegos se elige el multiplicador y el
+    flujo se prueba solo; LSFG solo si Lossless Scaling está instalado;
+  - **ShaderHub** para los vídeos en cualquier pantalla sin 3D, y arreglado al entrar y salir en el segundo monitor;
+  - **Efectos**: en los vídeos (con los suyos), perfiles, quitar una fuente bajada, vista de profundidad;
+  - **«Movie Mode»** a paso fijo y a 119,88 Hz; el monitor de FPS de los vídeos; la red FP32 de fábrica.
+
 ## Versión 1.17: la red que quieras con la vista de depuración en vivo, una red solo para vídeos, AMD y la ventanita de 3D o 2D (v1.17)
 
 - Rodolfo: «haz el anuncio», «brinda mediciones», «usa las medidas fáciles y en tablita». `VERSION` seguía en 1.16
