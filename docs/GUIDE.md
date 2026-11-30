@@ -20,8 +20,9 @@ odysseyvk ctl windows                # list windows and the fullscreen candidate
 odysseyvk ctl ajuste clave=valor     # send a live number or order to the open viewer
 odysseyvk ctl barra guardar [N]      # keep N small frames to tune the player-bar detector
 odysseyvk mapa frame.png --sueltas   # depth maps of still images, to inspect
-odysseyvk actualizar                 # download, build, install the latest version, restart
-odysseyvk desinstalar                # remove program, service and network (config stays)
+odysseyvk update                     # download, build, install the latest version, restart
+odysseyvk uninstall                  # remove program, service and network (config stays)
+                                     # (up to 1.22 these are `actualizar` and `desinstalar`, which still work)
 ```
 
 Service: `systemctl --user start|stop|restart odysseyvk-serve`, log with
@@ -256,8 +257,8 @@ gamescope -w 2048 -h 1536 -W 3840 -H 2160 -S stretch -f --force-grab-cursor -- e
 - **Browser video freezes under the viewer** → Firefox/Zen: `about:config` →
   `gfx.vsync.compositor.unobserve-count = 0`; Chrome: `--disable-gpu-vsync`.
 - **Monitor stays rotated / scaled after a crash** → `odysseyvk ctl panel restore`.
-- **A new version works worse than the one before** → `odysseyvk volver` lists the last two installed versions
-  (kept automatically on each install) and `odysseyvk volver 1` brings one back; the panel's "Report a problem" page
+- **A new version works worse than the one before** → `odysseyvk rollback` lists the last two installed versions
+  (kept automatically on each install) and `odysseyvk rollback 1` brings one back (`volver` up to 1.22); the panel's "Report a problem" page
   has the same buttons.
 - **No depth, video stays flat** → the network is missing: `odysseyvk ctl net download`.
 - Logs: `journalctl --user -u odysseyvk-serve -f`; the update log is

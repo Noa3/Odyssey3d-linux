@@ -26,7 +26,12 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.22
+## Lo nuevo de la 1.23
+
+- **Las órdenes de la terminal, en inglés**: `odysseyvk update`, `rollback`, `uninstall`, `settings`… Las de antes
+  (`actualizar`, `volver`, `desinstalar`) siguen valiendo.
+
+### Lo nuevo de la 1.22
 
 - **El botón de actualizar del panel vuelve a actualizar.** Desde la 1.16 no hacía nada; si vienes de una de esas
   versiones, actualiza una vez con `odysseyvk actualizar` en una terminal.

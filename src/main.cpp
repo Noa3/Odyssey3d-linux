@@ -84,13 +84,16 @@ static const char *kUsage =
     "  odysseyvk play ARCHIVO        reproducir un video side-by-side en 3D sin gafas\n"
     "  odysseyvk test                patron de calibracion (disparidades, barras RGB) sobre el panel\n"
     "  odysseyvk doctor              diagnostico: lente, scaler, camara IR, panel, permisos\n"
-    "  odysseyvk entorno             que ofrece este escritorio (KDE, GNOME, Sway...) y que funciona en el\n"
+    "  odysseyvk environment         que ofrece este escritorio (KDE, GNOME, Sway...) y que funciona en el\n"
     "  odysseyvk weave               escribe un PNG con la trama calculada (sin tocar el panel)\n"
     "  odysseyvk attrs               atributos de trama calculados (para validar el modelo)\n"
     "  odysseyvk texto-detect PPM    que considera texto el apoyo de los rotulos (foto del --volcado)\n"
     "  odysseyvk barra-detect PNG..  en un video dividido, que filas tapa la barra del reproductor\n"
-    "  odysseyvk ajustes [--juegos]  el panel flotante de ajustes y juegos (otra vez lo cierra)\n"
-    "  odysseyvk integraciones [ver|escribir]  las opciones de lanzamiento de Steam de cada juego (pestana\n"
+    "  odysseyvk update              baja, compila e instala la ultima version, y reinicia el servicio\n"
+    "  odysseyvk rollback [N]        las dos versiones anteriores guardadas, y volver a una\n"
+    "  odysseyvk uninstall           quita el programa, el servicio y las redes (los ajustes se quedan)\n"
+    "  odysseyvk settings [--juegos] el panel flotante de ajustes y juegos (otra vez lo cierra)\n"
+    "  odysseyvk integrations [ver|escribir]  las opciones de lanzamiento de Steam de cada juego (pestana\n"
     "                                Integraciones): ver lo que hay y lo que falta; escribir, con Steam cerrado\n"
     "  odysseyvk mako [estado|instalar|quitar|desinstalar]  MAKO FG, el generador de cuadros propio de MAKO: instalar lo baja\n"
     "                                (19 MB, V1.24 de Hugging Face, SHA-256 comprobado) a ~/.local/share/odysseyvk/mako-fg\n"
@@ -2423,7 +2426,7 @@ static int cmdVolver(int argc, char **argv) {
     for (size_t k = 0; k < v.size(); k++)
       std::printf("  %zu  OdysseyVK %s · guardada el %s · %s\n", k + 1, v[k].version.c_str(), v[k].fecha.c_str(),
                   v[k].funcionaba ? "funcionaba" : "no llego a usarse un minuto en 3D");
-    std::printf("para volver a una:  odysseyvk volver 1\n");
+    std::printf("para volver a una:  odysseyvk rollback 1\n");
     return 0;
   }
   if ((size_t)cual > v.size()) {
@@ -7610,6 +7613,17 @@ int main(int argc, char **argv) {
   const std::string waylandSocket = ensureWaylandEnv();
 
   std::string cmd = argv[1];
+  /* (v1.23) las ordenes de quien usa el programa, en ingles (Rodolfo, tras tener que escribir `odysseyvk actualizar`: «en
+     siguientes versiones debe ser comando en ingles»). Las de antes siguen valiendo: el panel y la tarjeta de versiones
+     anteriores lanzan `actualizar`, `desinstalar` y `volver`, y hay lineas de Steam y guiones que las llevan */
+  {
+    static const std::pair<const char *, const char *> kEnIngles[] = {
+        {"update", "actualizar"},     {"uninstall", "desinstalar"},       {"rollback", "volver"},
+        {"settings", "ajustes"},      {"integrations", "integraciones"},  {"effects", "efectos"},
+        {"displays", "pantallas"},    {"environment", "entorno"},         {"depthmap", "mapa"}};
+    for (const auto &par : kEnIngles)
+      if (cmd == par.first) cmd = par.second;
+  }
   if (cmd == "-h" || cmd == "--help" || cmd == "help") {
     std::fputs(kUsage, stdout);
     return 0;

@@ -586,8 +586,9 @@ automáticamente» (apagado de fábrica) y **Desinstalar**.
 
 Actualizar baja la rama main a `~/.local/share/odysseyvk/fuente`, compila, instala (polkit pide tu
 clave en una ventana: es lo único que no puede hacer solo) y reinicia el servicio; el vídeo o juego
-que estuviera en 3D se reabre. Desde la terminal: `odysseyvk actualizar` (registro en
-`~/.local/state/odysseyvk/actualizar.log`) y `odysseyvk desinstalar`. En `serve.conf`:
+que estuviera en 3D se reabre. Desde la terminal: `odysseyvk update` (registro en
+`~/.local/state/odysseyvk/actualizar.log`) y `odysseyvk uninstall` (hasta la 1.22, `actualizar` y `desinstalar`, que
+siguen valiendo). En `serve.conf`:
 `actualizaciones = no` apaga la tarjeta, `actualizar_auto = si` instala sin preguntar.
 
 ## Cuál es el indicador de la esquina

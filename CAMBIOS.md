@@ -18,6 +18,17 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   - **Efectos**: en los vídeos (con los suyos), perfiles, quitar una fuente bajada, vista de profundidad;
   - **«Movie Mode»** a paso fijo y a 119,88 Hz; el monitor de FPS de los vídeos; la red FP32 de fábrica.
 
+## Versión 1.23: las órdenes de la terminal, en inglés (v1.23)
+
+- Rodolfo, tras tener que escribir `odysseyvk actualizar` para salir de la 1.18: «en siguientes versiones debe ser comando
+  en ingles». Las órdenes de quien usa el programa tienen ahora su nombre en inglés: `update`, `rollback`, `uninstall`,
+  `settings`, `integrations`, `effects`, `displays`, `environment` y `depthmap`. Las de antes (`actualizar`, `volver`,
+  `desinstalar`, `ajustes`…) siguen valiendo: las lanzan el panel y la tarjeta de las versiones anteriores, y hay líneas
+  de Steam y guiones que las llevan. La ayuda y las guías nombran las nuevas. Las subórdenes (`mako instalar`,
+  `efectos bajar`) y las de taller (`ctl`, `test`) no se han tocado. PROBADO con las que no cambian nada: `rollback`,
+  `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
+  no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
+
 ## Versión 1.22: el botón de actualizar del panel, que no actualizaba (v1.22)
 
 - Rodolfo: «presionar el boton a 1.21 no me actualiza en la interfaz». Su registro: «Started [systemd-run]
