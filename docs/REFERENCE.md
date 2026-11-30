@@ -25,7 +25,12 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.20
+## New in 1.21
+
+- **Effects and FG are grayed out on the desktop**: they belong to what is on screen; they open with the panel over a
+  game or a video.
+
+### New in 1.20
 
 - **Game covers**: the cover of a game set to 3D grows a bit more on hover; covers of games set to 2D stay still.
 

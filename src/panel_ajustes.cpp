@@ -242,6 +242,15 @@ int cmdAjustes(int argc, char **argv) {
           if (st.items[k].gris || st.items[k].ayudas.size() < 2) st.items[k].ayudas.clear();
           else st.items[k].ayudas[0].clear();
         }
+    } else {
+      /* (v1.21) en el escritorio (ni un juego delante ni una sesion), Efectos y FG en gris: son de lo que se esta viendo,
+         un juego o un video (Rodolfo: «que efectos y fg esten grises en el escritorio, no toques su modo juego o video»).
+         Y las caratulas, sin el icono que lleva a los efectos de ese juego: se ajustan con el juego delante */
+      for (size_t p : {(size_t)4, (size_t)5})
+        if (st.pestanaGris.size() > p) st.pestanaGris[p] = true;
+      if (st.pestana == 4 || st.pestana == 5) st.pestana = 1;
+      for (Hud::ItemPanel &it : st.items)
+        if (it.tipo == Hud::ItemPanel::Juego && it.ayudas.size() > 1) it.ayudas.resize(1);
     }
   };
   /* al abrirse, una mirada a GitHub (v0.99): asi la pestana Programa y el boton junto al aspa estan

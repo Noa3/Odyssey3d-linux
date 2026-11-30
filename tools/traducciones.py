@@ -952,6 +952,7 @@ T = {
 "como llega": ("as it arrives", "telle qu'elle arrive", "wie es ankommt", "原始画面", "届いたまま"),
 "reescalado": ("upscaled", "mise à l'échelle", "hochskaliert", "缩放后", "アップスケール後"),
 "vista previa: a la izquierda el vídeo como llega, a la derecha reescalado": ("preview: the video as it arrives on the left, upscaled on the right", "aperçu : à gauche la vidéo telle qu'elle arrive, à droite mise à l'échelle", "Vorschau: links das Video, wie es ankommt, rechts hochskaliert", "预览：左侧为原始视频，右侧为缩放后的画面", "プレビュー：左が届いたままの動画、右がアップスケール後"),
+"Con un juego o un vídeo": ("With a game or a video", "Avec un jeu ou une vidéo", "Mit einem Spiel oder Video", "需有游戏或视频", "ゲームか動画の上で"),
 }
 
 from traducciones_ru import RU

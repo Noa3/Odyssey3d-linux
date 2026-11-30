@@ -26,7 +26,12 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.20
+## Lo nuevo de la 1.21
+
+- **Efectos y FG, en gris en el escritorio**: son de lo que se está viendo; se abren con el panel sobre un juego o un
+  vídeo.
+
+### Lo nuevo de la 1.20
 
 - **Las carátulas de Juegos**: la de un juego puesto en 3D crece un poco más al pasar el ratón; las de los juegos en
   2D se quedan quietas.

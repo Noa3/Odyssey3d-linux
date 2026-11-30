@@ -18,6 +18,15 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   - **Efectos**: en los vídeos (con los suyos), perfiles, quitar una fuente bajada, vista de profundidad;
   - **«Movie Mode»** a paso fijo y a 119,88 Hz; el monitor de FPS de los vídeos; la red FP32 de fábrica.
 
+## Versión 1.21: Efectos y FG, en gris en el escritorio (v1.21)
+
+- Rodolfo: «que efectos y fg esten grises en el escritorio, no toques su modo juego o video», y «marcas version 1.21».
+  Con el panel abierto en el escritorio (ni un juego delante ni una sesión), las teselas de Efectos y de FG salen en gris
+  con «Con un juego o un vídeo» y no se abren; si el pin de inicio estaba en una de ellas, se abre Juegos. Las carátulas
+  pierden ahí el icono que llevaba a los efectos de ese juego (se ajustan con el juego delante); el engranaje de sus
+  Integraciones sigue. Sobre un juego o un vídeo, todo como estaba. PROBADO en el KWin aparte, en el escritorio y con
+  una sesión de vídeo simulada.
+
 ## Versión 1.20: las carátulas de Juegos (v1.20)
 
 - Rodolfo, con las carátulas ya en GitHub y la versión todavía en 1.19 (su panel diría «al día»): «sube el numero». Con

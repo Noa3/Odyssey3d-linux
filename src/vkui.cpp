@@ -2798,7 +2798,8 @@ void Hud::dibujaPanel(int vw, int vh) {
       /* en gris, la nota dice por que: solo se abre en el escritorio */
       /* (v1.18) y la del 3D en una pantalla que no lo tiene: que es un monitor 2D (Rodolfo: «en lo de 3d pon 2D monitor
          abajo») */
-      const std::string nota = gris ? std::string(idioma::tr(st_.sin3D && i == 0 ? "Monitor 2D" : "En el escritorio"))
+      /* (v1.21) Efectos (5) y FG (4), en gris en el escritorio: son de lo que se esta viendo */
+      const std::string nota = gris ? std::string(idioma::tr(st_.sin3D && i == 0 ? "Monitor 2D" : (i == 4 || i == 5) ? "Con un juego o un vídeo" : "En el escritorio"))
                                     : ((size_t)i < st_.pestanasNota.size() ? st_.pestanasNota[(size_t)i] : std::string());
       if (!nota.empty()) {
         const float w = std::min(t.w - 12.0f * s, textWidth(nota, 13.0f * s));
