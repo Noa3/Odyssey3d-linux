@@ -29,6 +29,23 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## El menú de los vídeos con su resolución final, el clic que oculta la pastilla, y el README (v1.23)
+
+- **La resolución final, en el menú del cuadrito.** Rodolfo, con el menú sobre un vídeo: «mete la opcion de reescalado a
+  otras resoluciones aqui tambien en los videos». Con el reescalado encendido, el menú lleva la fila «Resolución final»
+  (Pantalla, 1080p, 1440p, 4K, 6K, 8K), la misma de la pestaña Reescalado; el menú de los vídeos es más ancho para que
+  quepa. PROBADO en el volcado de la interfaz.
+- **Un clic en el vídeo o en el juego oculta la pastilla.** Rodolfo: «que dar click directo al juego o video esconda
+  directamente el pill». Sobre un juego con el cursor quitado ya pasaba; sobre un vídeo, no: fuera de la pastilla el ratón
+  atraviesa el visor y el clic no le llega. Ahora, con la pastilla a la vista (y sin la tarjeta de la pregunta ni un menú
+  del cuadrito abierto), el visor oye toda la ventana y un clic fuera de ella la oculta; oculta, el ratón vuelve a
+  atravesarlo como siempre (y vuelve por su rincón de arriba a la derecha). Lo que se pierde: con la pastilla a la vista
+  el ratón no llega al reproductor (su barra) hasta ese clic, y ese clic no le llega al vídeo. PROBADO en el compositor
+  aparte: «la pastilla ocultada (clic fuera de la pastilla)» y la región de entrada vuelve a su rincón.
+- **El README.** Rodolfo: «actualiza el readme un poco solo con lo llamativo y que destaque mucho». Arriba del todo, una
+  ilustración nueva (`videos.svg`, del guion `tools/graficos-readme.py`, en inglés y en español) con lo de los vídeos en
+  cuatro fichas: reescalado con FSR 1, generación de cuadros hasta x4, ShaderBeam y Movie Mode.
+
 ## El reescalado: todo lo que llegue a menos que la pantalla, y finales de 6K y 8K (v1.23)
 
 - Rodolfo: «toda resolucion menor a un monitor se debe reescalar, y tambien quiero poder hacer resoluciones superiores,

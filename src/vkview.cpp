@@ -178,6 +178,7 @@ struct VkUi {
   int esJuego = -1;
   std::string appJuego;   /* (v1.18) el appid de Steam del juego de debajo (de su ventana steam_app_N), o vacio */
   bool robando = false;
+  bool oyeClicFuera = false;   /* (v1.23) con la pastilla a la vista, el visor oye toda la ventana: un clic fuera de ella la oculta */
   std::string devolverA;
   double robadoMirar = -1.0;
 #ifdef HAVE_WAYLAND_WM
@@ -1023,11 +1024,14 @@ static void devolverCursor(VkUi &ui, const char *fuente) {
 static void cerrarPanelDeAjustes();
 static void cambioCapa(VkUi &ui, bool puesta, const char *fuente);
 static bool clicFuera(VkUi &ui, Hud::Hit hit, double x, double y) {
-  if (!ui.robando || hit != Hud::HitNone) return false;
+  /* (v1.23) y sin haberle quitado el cursor (un video, o la pastilla de la presentacion sobre un juego): con la pastilla
+     a la vista el visor oye los clics de toda la ventana (oyeClicFuera) y uno fuera de ella la oculta. Rodolfo: «que dar
+     click directo al juego o video esconda directamente el pill» */
+  if ((!ui.robando && !ui.oyeClicFuera) || hit != Hud::HitNone) return false;
   float px = 0, py = 0, pw = 0, ph = 0;
   if (ui.hud.pillBounds(&px, &py, &pw, &ph) && x >= px && x <= px + pw && y >= py && y <= py + ph) return false;
-  if (!panelFijado()) cerrarPanelDeAjustes();   /* fijado encima (el pin del panel), se queda */
-  cambioCapa(ui, false, "clic en el juego");
+  if (ui.robando && !panelFijado()) cerrarPanelDeAjustes();   /* fijado encima (el pin del panel), se queda */
+  cambioCapa(ui, false, ui.robando ? "clic en el juego" : "clic fuera de la pastilla");
   return true;
 }
 
@@ -1292,12 +1296,18 @@ static void aplicarFg(VkUi &ui, int fila, int k) {
     } else if (fila == 3 && k <= 1) {   /* (v1.18) el reescalado de los videos */
       bien = ajuste::fijarEnServeConf("reescalado", k == 1 ? "si" : "no", &err);
       if (bien) g.reescala = k == 1, g.aviso = idioma::tr(k == 1 ? "Reescalado encendido" : "Reescalado apagado"), g_reescala.tAjustes = -10.0;
+    } else if (fila == 4 && k <= 5) {   /* (v1.23) y su resolucion final */
+      static const char *kFinal[6] = {"pantalla", "1080", "1440", "2160", "3240", "4320"}, *kDicho[6] = {"", "1080p", "1440p", "4K", "6K", "8K"};
+      bien = ajuste::fijarEnServeConf("reescalado_final", kFinal[k], &err);
+      if (bien)
+        g.reescalaFinal = k, g_reescala.tAjustes = -10.0,
+        g.aviso = idioma::trf("Resolución final: {}", {k == 0 ? std::string(idioma::tr("Pantalla")) : std::string(kDicho[k])});
     } else {
       return;
     }
     if (!bien) g.aviso = idioma::trf("no se pudo guardar: {}", {err});
     std::printf("[fg-video] menu del cuadrito: %s%s\n",
-                fila == 3 ? (k == 1 ? "reescalado encendido" : "reescalado apagado") : fila == 0 ? (k == 1 ? "encendida" : "apagada") : ("x" + std::to_string(k + 2)).c_str(),
+                fila == 4 ? "resolucion final del reescalado" : fila == 3 ? (k == 1 ? "reescalado encendido" : "reescalado apagado") : fila == 0 ? (k == 1 ? "encendida" : "apagada") : ("x" + std::to_string(k + 2)).c_str(),
                 bien ? "" : (" · no se pudo guardar: " + err).c_str());
     std::fflush(stdout);
     g_fgVideoMirarYa = true;
@@ -2074,6 +2084,7 @@ void aplicarRegionEntrada(GLFWwindow *win, RegionEntrada *re, VkUi *ui, bool dej
   std::printf("[raton] %s · region de entrada:%s\n",
               pleno ? (dejarPasar ? "arrastrando: el raton se queda en el visor"
                                   : ui->robando ? "la pastilla le quito el cursor al juego: el raton entero es del visor"
+                                  : ui->oyeClicFuera ? "la pastilla esta a la vista: un clic fuera de ella la oculta"
                                                 : "el visor se queda todos los clics (--sin-pasar-raton)")
                     : (re->hayHogar ? "pastilla oculta: solo se pica su rincon de arriba a la derecha"
                                     : (n ? "el raton atraviesa el visor fuera de la pastilla"
@@ -3820,7 +3831,9 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           } else if (puesto) {
             dicho = idioma::tr("midiendo el vídeo…");
           }
-          if (fgR.reescala != puesto || fgR.reescalaDicho != dicho) fgR.reescala = puesto, fgR.reescalaDicho = dicho, ui.inputChanged = true;
+          const int finalK = R.aj.final == 1080 ? 1 : R.aj.final == 1440 ? 2 : R.aj.final == 2160 ? 3 : R.aj.final == 3240 ? 4 : R.aj.final == 4320 ? 5 : 0;
+          if (fgR.reescala != puesto || fgR.reescalaDicho != dicho || fgR.reescalaFinal != finalK)
+            fgR.reescala = puesto, fgR.reescalaDicho = dicho, fgR.reescalaFinal = finalK, ui.inputChanged = true;
           if (dicho != R.dicho) {
             R.dicho = dicho;
             /* y en el estado, para la pestana Reescalado del panel */
@@ -6726,7 +6739,10 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
     ui.hud.begin(fbW, fbH);   /* escala por pixeles fisicos: ver el comentario del lienzo arriba */
     /* la pastilla cambio de sitio o se oculto: la caja que deja pasar el raton se actualiza aqui */
     /* quitandole el cursor a un juego, el visor se queda con todo el raton */
-    aplicarRegionEntrada(win, &ui.region, &ui, !opts.noPassthrough && !ui.robando);
+    /* (v1.23) con la pastilla a la vista, el visor oye los clics de toda la ventana: uno fuera de ella la oculta (clicFuera).
+       Oculta, el raton vuelve a atravesarlo como siempre. No con la tarjeta de la pregunta ni con un menu del cuadrito abierto */
+    ui.oyeClicFuera = !opts.noPassthrough && !ui.robando && ui.hud.overlayVisible() && !ui.hud.state().ask && !ui.hud.state().menuFg;
+    aplicarRegionEntrada(win, &ui.region, &ui, !opts.noPassthrough && !ui.robando && !ui.oyeClicFuera);
     /* (v1.17) con la pastilla oculta tambien, si esta el cuadrito de los FPS (se queda en la esquina) */
     wv.setHud(ui.hud.overlayVisible() || ui.hud.cuadroFps() ? ui.hud.vertices() : std::vector<HudVertex>{});
     wv.setHudState(rig.hud());

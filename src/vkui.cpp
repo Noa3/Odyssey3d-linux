@@ -1426,6 +1426,9 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
     filas.push_back({2, idioma::tr("Multiplicador"), {"x2", "x3", "x4"}, g.videoMult - 2});
     /* (v1.18) y su reescalado (reescala.h; Rodolfo: «si se puede que tambien se puedan reescalar los videos desde aqui») */
     filas.push_back({3, idioma::tr("Reescalado"), {idioma::tr("Apagado"), idioma::tr("Encendido")}, g.reescala ? 1 : 0});
+    /* (v1.23) y a que resolucion (Rodolfo, con este menu delante: «mete la opcion de reescalado a otras resoluciones
+       aqui tambien en los videos»): la de la pestana Reescalado. Solo con el reescalado encendido */
+    if (g.reescala) filas.push_back({4, idioma::tr("Resolución final"), {idioma::tr("Pantalla"), "1080p", "1440p", "4K", "6K", "8K"}, g.reescalaFinal});
   } else {
     filas.push_back({0, idioma::tr("Generación"), {idioma::tr("Apagada"), idioma::tr("Encendida")}, g.puesta ? 1 : 0});
     if (g.lsfg) filas.push_back({1, idioma::tr("Modelo"), {"LSFG", "MAKO FG"}, g.modelo});
@@ -1435,7 +1438,8 @@ void Hud::dibujaMenuFg(const float accent[3], const float ink[4], const float di
   /* el renglon de debajo de las filas: con un juego, lo que se ajusto solo; con un video, lo que hace su reescalado */
   const std::string renglon = deVideo ? (g.reescala ? g.reescalaDicho : std::string()) : g.automatico;
   const bool renglonAuto = vale && !renglon.empty();
-  const float mw = 440.0f, pad = 16.0f, filaAlto = 38.0f, rotW = 150.0f, tam = 12.0f;
+  /* (v1.23) sobre un video, mas ancho: su fila de la resolucion final lleva seis botones */
+  const float mw = deVideo ? 560.0f : 440.0f, pad = 16.0f, filaAlto = 38.0f, rotW = 150.0f, tam = 12.0f;
   /* (v1.18) sin MAKO FG, su boton debajo de las opciones (Rodolfo: «offer an install button»): lo baja y lo instala sin root
      (ver mako.h); mientras baja, el mismo boton es la barra de lo que lleva */
   const bool botonInstalar = !deVideo && g.mako && (!g.generador || g.instalando);

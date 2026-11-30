@@ -376,6 +376,7 @@ public:
          se puedan reescalar los videos desde aqui»): encendido o no, y lo que esta haciendo («1080p → 2160p») */
       bool reescala = false;
       std::string reescalaDicho;
+      int reescalaFinal = 0;      /* (v1.23) su resolucion final: 0 pantalla, 1 1080p, 2 1440p, 3 4K, 4 6K, 5 8K */
       float enPantalla = 0.0f;    /* los cuadros que llegan al visor por segundo, generados incluidos */
       /* (v1.18) lo que cuenta el contador, debajo de MAKO (Rodolfo: «you can see what are the generating frames»): por
          segundo, los cuadros del juego y los generados; 0 = sin contador */

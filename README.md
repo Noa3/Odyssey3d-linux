@@ -7,6 +7,10 @@
 Samsung only ships software for Windows. This is a from-scratch C++/Vulkan program for **Linux** that drives the
 Odyssey 3D (G90XF) without glasses and, on any other display, puts shaders and frame generation over your games.
 
+<p align="center"><img src="docs/img/readme/videos.svg" width="960" alt="New: videos get FSR 1 upscaling, frame generation up to x4, ShaderBeam and Movie Mode"></p>
+
+Any fullscreen video, in the browser or a player: nothing to set up, and each piece has its own switch.
+
 ## How it works
 
 <p align="center"><img src="docs/img/readme/how.svg" width="960" alt="Game or video, depth, two views, woven for the lens, your eyes"></p>

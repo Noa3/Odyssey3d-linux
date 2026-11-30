@@ -54,6 +54,11 @@ TEXTO = {
         "Side-by-side and top-bottom video", "The picture shifts as you move your head"],
   "h": ["On any other display", "ReShade effects over any game", "Frame generation", "Performance mode: no depth, no model",
         "Its own settings for every game"],
+  "nuevo": "NEW", "videos": "Videos get the full treatment", "videos2": "on the 3D monitor and on any other display",
+  "v": [("FSR 1", "Upscaling", "144p to 1440p, brought up to", "your screen. It measures the", "video by itself. On by default."),
+        ("×4", "Frame generation", "A 24 fps film at up to 96,", "generated between frames", "inside the viewer."),
+        ("CRT", "ShaderBeam", "The Blur Busters beam simulator", "for motion clarity, with a view", "that tells you if it is working."),
+        ("24p", "Movie Mode", "Film frames paced evenly,", "and the monitor switched", "to 119.88 Hz.")],
  },
  "es": {
   "lema1": "3D sin gafas en Linux", "lema1b": "para el Samsung Odyssey 3D",
@@ -73,6 +78,11 @@ TEXTO = {
         "Vídeo lado a lado y arriba-abajo", "La imagen se mueve cuando mueves la cabeza"],
   "h": ["En cualquier otra pantalla", "Efectos de ReShade sobre cualquier juego", "Generación de cuadros",
         "Modo rendimiento: sin profundidad ni modelo", "Ajustes propios para cada juego"],
+  "nuevo": "NUEVO", "videos": "Los vídeos, con todo", "videos2": "en el monitor 3D y en cualquier otra pantalla",
+  "v": [("FSR 1", "Reescalado", "De 144p a 1440p, subidos a", "tu pantalla. Mide el vídeo", "solo. Encendido de fábrica."),
+        ("×4", "Generación de cuadros", "Una película de 24 cuadros", "hasta a 96, generados entre", "cuadro y cuadro en el visor."),
+        ("CRT", "ShaderBeam", "El simulador del haz de Blur", "Busters para la nitidez al moverse,", "con una vista que dice si funciona."),
+        ("24p", "Movie Mode", "Los cuadros de la película", "a paso fijo, y el monitor", "a 119,88 Hz.")],
  },
 }
 
@@ -146,11 +156,26 @@ def caras(L):
             c += f'<circle cx="{x + 30}" cy="{y - 5}" r="4" fill="{col}"/>\n' + t(x + 46, y, f, 14.5, TINTA)
     return svg(960, 306, c)
 
+def videos(L):
+    """(v1.23) lo nuevo de los videos, para que se vea: cuatro fichas con su cifra grande (Rodolfo: «actualiza el readme un
+    poco solo con lo llamativo y que destaque mucho»)"""
+    c = caja(40, 26, 76, 30, AMBAR, AMBAR, 8, 0) + t(78, 47, L["nuevo"], 15, FONDO, 800, "middle")
+    c += t(132, 50, L["videos"], 28, TINTA, 800) + t(920, 50, L["videos2"], 14, TENUE, 400, "end")
+    for k, ((cifra, titulo, l1, l2, l3), col) in enumerate(zip(L["v"], (AZUL, VERDE, AMBAR, ROJO))):
+        x = 40 + k * 224
+        c += caja(x, 78, 208, 212, col, TARJETA, 14, 2.2)
+        c += f'<rect x="{x}" y="78" width="208" height="6" rx="3" fill="{col}"/>\n'
+        c += t(x + 104, 150, cifra, 52, col, 800, "middle")
+        c += t(x + 104, 184, titulo, 17, TINTA, 700, "middle")
+        for i, l in enumerate((l1, l2, l3)):
+            c += t(x + 104, 214 + i * 20, l, 12.5, TENUE, 400, "middle")
+    return svg(960, 314, c)
+
 def dibujos():
     for lengua, dest in (("en", "docs/img/readme"), ("es", "docs/img/readme/es")):
         L = TEXTO[lengua]
         os.makedirs(os.path.join(RAIZ, dest), exist_ok=True)
-        for nombre, f in (("banner", cabecera), ("how", como), ("depth", profundidad), ("faces", caras)):
+        for nombre, f in (("banner", cabecera), ("how", como), ("depth", profundidad), ("faces", caras), ("videos", videos)):
             ruta = os.path.join(RAIZ, dest, nombre + ".svg")
             open(ruta, "w", encoding="utf-8").write(f(L))
             print("  ", os.path.relpath(ruta, RAIZ))

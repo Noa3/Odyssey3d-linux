@@ -3759,7 +3759,7 @@ static int cmdHudSelfTest(int argc, char **argv) {
     if (caso == 1 || caso == 8) g.automatico = "Flujo 85 % · sin modo rendimiento · probado solo";
     if (caso == 8 || caso == 9) g.lsfg = false, g.enJuego = true, g.puesta = true;
     if (caso == 9) g.automatico = "probando Flujo 75 % · sin modo rendimiento (3 de 4)…";
-    if (caso == 10) g.video = true, g.videoPuesta = true, g.videoMult = 3, g.exe.clear(), g.lsfg = false, g.reescala = true, g.reescalaDicho = "1080p → 3840×2160 · FSR 1";
+    if (caso == 10) g.video = true, g.videoPuesta = true, g.videoMult = 3, g.exe.clear(), g.lsfg = false, g.reescala = true, g.reescalaDicho = "1080p → 3840×2160 · FSR 1", g.reescalaFinal = 0;
   }
   /* (v1.18) ODYSSEYVK_HUD_FG_CUENTA=reales,generados: lo del contador de MAKO en el cuadrito de los FPS */
   if (const char *fc = std::getenv("ODYSSEYVK_HUD_FG_CUENTA")) {
