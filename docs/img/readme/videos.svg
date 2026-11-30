@@ -27,9 +27,9 @@
 <text x="592" y="254" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">that tells you if it is working.</text>
 <rect x="712" y="78" width="208" height="212" rx="14" fill="#151a23" stroke="#F2666E" stroke-width="2.2"/>
 <rect x="712" y="78" width="208" height="6" rx="3" fill="#F2666E"/>
-<text x="816" y="150" font-size="52" fill="#F2666E" font-weight="800" text-anchor="middle">24p</text>
-<text x="816" y="184" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Movie Mode</text>
-<text x="816" y="214" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">Film frames paced evenly,</text>
-<text x="816" y="234" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">and the monitor switched</text>
-<text x="816" y="254" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">to 119.88 Hz.</text>
+<text x="816" y="150" font-size="52" fill="#F2666E" font-weight="800" text-anchor="middle">FX</text>
+<text x="816" y="184" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">ReShade effects</text>
+<text x="816" y="214" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">Your effects on videos too,</text>
+<text x="816" y="234" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">with their own profiles and</text>
+<text x="816" y="254" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">a split preview you can drag.</text>
 </svg>

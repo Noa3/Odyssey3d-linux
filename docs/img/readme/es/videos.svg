@@ -27,9 +27,9 @@
 <text x="592" y="254" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">con una vista que dice si funciona.</text>
 <rect x="712" y="78" width="208" height="212" rx="14" fill="#151a23" stroke="#F2666E" stroke-width="2.2"/>
 <rect x="712" y="78" width="208" height="6" rx="3" fill="#F2666E"/>
-<text x="816" y="150" font-size="52" fill="#F2666E" font-weight="800" text-anchor="middle">24p</text>
-<text x="816" y="184" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Movie Mode</text>
-<text x="816" y="214" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">Los cuadros de la película</text>
-<text x="816" y="234" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">a paso fijo, y el monitor</text>
-<text x="816" y="254" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">a 119,88 Hz.</text>
+<text x="816" y="150" font-size="52" fill="#F2666E" font-weight="800" text-anchor="middle">FX</text>
+<text x="816" y="184" font-size="17" fill="#e8ebf0" font-weight="700" text-anchor="middle">Efectos de ReShade</text>
+<text x="816" y="214" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">Tus efectos también en los</text>
+<text x="816" y="234" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">vídeos, con sus perfiles y una</text>
+<text x="816" y="254" font-size="12.5" fill="#9aa3b2" font-weight="400" text-anchor="middle">vista previa partida que se arrastra.</text>
 </svg>

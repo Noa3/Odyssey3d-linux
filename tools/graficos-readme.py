@@ -58,7 +58,7 @@ TEXTO = {
   "v": [("FSR 1", "Upscaling", "144p to 1440p, brought up to", "your screen. It measures the", "video by itself. On by default."),
         ("×4", "Frame generation", "A 24 fps film at up to 96,", "generated between frames", "inside the viewer."),
         ("CRT", "ShaderBeam", "The Blur Busters beam simulator", "for motion clarity, with a view", "that tells you if it is working."),
-        ("24p", "Movie Mode", "Film frames paced evenly,", "and the monitor switched", "to 119.88 Hz.")],
+        ("FX", "ReShade effects", "Your effects on videos too,", "with their own profiles and", "a split preview you can drag.")],
  },
  "es": {
   "lema1": "3D sin gafas en Linux", "lema1b": "para el Samsung Odyssey 3D",
@@ -82,7 +82,7 @@ TEXTO = {
   "v": [("FSR 1", "Reescalado", "De 144p a 1440p, subidos a", "tu pantalla. Mide el vídeo", "solo. Encendido de fábrica."),
         ("×4", "Generación de cuadros", "Una película de 24 cuadros", "hasta a 96, generados entre", "cuadro y cuadro en el visor."),
         ("CRT", "ShaderBeam", "El simulador del haz de Blur", "Busters para la nitidez al moverse,", "con una vista que dice si funciona."),
-        ("24p", "Movie Mode", "Los cuadros de la película", "a paso fijo, y el monitor", "a 119,88 Hz.")],
+        ("FX", "Efectos de ReShade", "Tus efectos también en los", "vídeos, con sus perfiles y una", "vista previa partida que se arrastra.")],
  },
 }
 
@@ -158,7 +158,8 @@ def caras(L):
 
 def videos(L):
     """(v1.23) lo nuevo de los videos, para que se vea: cuatro fichas con su cifra grande (Rodolfo: «actualiza el readme un
-    poco solo con lo llamativo y que destaque mucho»)"""
+    poco solo con lo llamativo y que destaque mucho»). Sin «Movie Mode»: «no me gusta lo del movie mode porque no me parece
+    util aun»"""
     c = caja(40, 26, 76, 30, AMBAR, AMBAR, 8, 0) + t(78, 47, L["nuevo"], 15, FONDO, 800, "middle")
     c += t(132, 50, L["videos"], 28, TINTA, 800) + t(920, 50, L["videos2"], 14, TENUE, 400, "end")
     for k, ((cifra, titulo, l1, l2, l3), col) in enumerate(zip(L["v"], (AZUL, VERDE, AMBAR, ROJO))):

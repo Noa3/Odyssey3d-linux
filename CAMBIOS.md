@@ -44,7 +44,8 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   aparte: «la pastilla ocultada (clic fuera de la pastilla)» y la región de entrada vuelve a su rincón.
 - **El README.** Rodolfo: «actualiza el readme un poco solo con lo llamativo y que destaque mucho». Arriba del todo, una
   ilustración nueva (`videos.svg`, del guion `tools/graficos-readme.py`, en inglés y en español) con lo de los vídeos en
-  cuatro fichas: reescalado con FSR 1, generación de cuadros hasta x4, ShaderBeam y Movie Mode.
+  cuatro fichas: reescalado con FSR 1, generación de cuadros hasta x4, ShaderBeam y los efectos de ReShade. (La cuarta
+  era «Movie Mode»; Rodolfo: «no me gusta lo del movie mode porque no me parece util aun». Fuera del README.)
 
 ## El reescalado: todo lo que llegue a menos que la pantalla, y finales de 6K y 8K (v1.23)
 

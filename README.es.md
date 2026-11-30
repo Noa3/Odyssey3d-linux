@@ -8,7 +8,7 @@ Samsung solo publica su programa para Windows. Este es un programa hecho desde c
 maneja el Odyssey 3D (G90XF) sin gafas y, en cualquier otra pantalla, pone sombreadores y generación de cuadros sobre
 tus juegos.
 
-<p align="center"><img src="docs/img/readme/es/videos.svg" width="960" alt="Nuevo: los vídeos llevan reescalado con FSR 1, generación de cuadros hasta x4, ShaderBeam y Movie Mode"></p>
+<p align="center"><img src="docs/img/readme/es/videos.svg" width="960" alt="Nuevo: los vídeos llevan reescalado con FSR 1, generación de cuadros hasta x4, ShaderBeam y efectos de ReShade"></p>
 
 Cualquier vídeo a pantalla completa, en el navegador o en un reproductor: sin configurar nada, y cada cosa con su interruptor.
 
