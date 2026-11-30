@@ -732,7 +732,14 @@ int cmdAjustes(int argc, char **argv) {
         /* (v1.18) la vista previa de los efectos: como la de depuracion, el panel queda en una columna a la izquierda, sin
            velo y con el teclado a pedido, y el visor pinta el juego en la pantalla con la raya (lo publica el bloque de
            la vista, abajo). Quitada, vuelve todo y el visor deja de correr nada para ella */
-        if (st.vistaEfectos || st.vistaEnVivo) {
+        if (st.vistaProfundidad) {   /* (v1.18) estaba la de profundidad: se pasa a la de los efectos */
+          st.vistaProfundidad = false;
+          std::string e;
+          ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_profundidad", "0"}}, &e);
+          st.pie = idioma::tr("vista previa: el juego con sus efectos, a pantalla completa");
+          rellenar();
+          repintar = true;
+        } else if (st.vistaEfectos || st.vistaEnVivo) {
           st.vistaEfectos = !st.vistaEfectos;
           st.desplegado = -1;
           st.corrida = 0.0f;
@@ -740,6 +747,26 @@ int cmdAjustes(int argc, char **argv) {
           else if (quiereVelo && !st.fijado) ov.showPanel(grande, true);
           st.pie = idioma::tr(st.vistaEfectos ? "vista previa: el juego con sus efectos, a pantalla completa" : "vista previa quitada");
           std::printf("[ajustes] vista previa de los efectos %s\n", st.vistaEfectos ? "puesta" : "quitada");
+          std::fflush(stdout);
+          rellenar();
+          repintar = true;
+        }
+      } else if (g.tipo == (int)Hud::HitPanelItem && g.item >= 0 && (size_t)g.item < ids.size() && ids[(size_t)g.item] == "vista_profundidad") {
+        /* (v1.18) la vista de profundidad de Efectos (ShaderHub): el panel en su columna, como con la vista previa, y el
+           visor ensena su mapa de profundidad (la orden `ver_profundidad`) en vez del juego con sus efectos */
+        if (st.vistaEfectos || st.vistaEnVivo) {
+          const bool poner = !st.vistaProfundidad;
+          const bool habiaColumna = st.vistaEfectos;
+          st.vistaProfundidad = poner, st.vistaEfectos = poner;
+          st.desplegado = -1;
+          st.corrida = 0.0f;
+          std::string e;
+          if (!ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_profundidad", poner ? "1" : "0"}}, &e))
+            std::fprintf(stderr, "[ajustes] vista de profundidad: %s\n", e.c_str());
+          if (poner && !habiaColumna) ov.quitarVelo();
+          else if (!poner && quiereVelo && !st.fijado) ov.showPanel(grande, true);
+          st.pie = idioma::tr(poner ? "vista de profundidad: el mapa que leen los efectos, a pantalla completa" : "vista de profundidad quitada");
+          std::printf("[ajustes] vista de profundidad (efectos) %s\n", poner ? "puesta" : "quitada");
           std::fflush(stdout);
           rellenar();
           repintar = true;
@@ -801,6 +828,11 @@ int cmdAjustes(int argc, char **argv) {
           st.pestana = p;
           st.corrida = 0.0f;
           /* (v1.18) fuera de Efectos (el Atras de los de un juego que se abrio desde Juegos) no hay vista previa */
+          if (p != 5 && st.vistaProfundidad) {   /* (v1.18) y la de profundidad */
+            st.vistaProfundidad = false;
+            std::string e2;
+            ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_profundidad", "0"}}, &e2);
+          }
           if (p != 5 && st.vistaEfectos) {
             st.vistaEfectos = false;
             if (quiereVelo && !st.fijado) ov.showPanel(grande, true);
@@ -890,7 +922,7 @@ int cmdAjustes(int argc, char **argv) {
       static std::string publicado;
       static double cuando = -10.0;
       float x = 0, y = 0, w = 0, h = 0, c = 0;
-      const bool hay = st.pestana == 5 && st.vistaEfectos && ov.hud().vistaPantalla(&x, &y, &w, &h, &c);
+      const bool hay = st.pestana == 5 && st.vistaEfectos && !st.vistaProfundidad && ov.hud().vistaPantalla(&x, &y, &w, &h, &c);   /* (v1.18) con la de profundidad, la pantalla es del mapa */
       char b[128] = "";
       if (hay) std::snprintf(b, sizeof b, "%.4f %.4f %.4f %.4f %.4f", x, y, w, h, c);
       if (b != publicado || (hay && reloj() - cuando >= 1.0)) {
@@ -1017,6 +1049,10 @@ int cmdAjustes(int argc, char **argv) {
   ::unlink(rutaPid.c_str());
   /* (v1.16) lo que tarda en cerrarse, como lo de abrirse */
   efectos::soltarVista();   /* (v1.18) el visor deja de pintar la vista de los efectos */
+  if (st.vistaProfundidad) {   /* y la de profundidad no se queda puesta al cerrar el panel */
+    std::string e2;
+    ajuste::escribir(std::map<std::string, double>(), std::string(), {{"ver_profundidad", "0"}}, &e2);
+  }
   std::printf("[ajustes] cerrado en %.0f ms: animacion %.0f ms (%d cuadros), lo demas %.0f ms\n", (reloj() - t0Cierre) * 1000.0,
               (tFinAnim - t0Cierre) * 1000.0, cuadrosCierre, (reloj() - tFinAnim) * 1000.0);
   std::fflush(stdout);

@@ -50,6 +50,64 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
 - **El README**: «Lo nuevo de la 1.18» arriba con su tablita, y lo de la 1.17 debajo; una captura nueva,
   `monitor.png` (el menú de la tesela y el cuadrito con lo vigilado).
 
+## Efectos: perfiles para juegos y para vídeos, quitar una fuente bajada, y un monitor de FPS para los vídeos (v1.18)
+
+- **Perfiles de efectos.** Rodolfo: «crea un sistema de guardado de perfiles, con perfiles en juegos y perfiles en
+  vídeos, que se puedan borrar y crear». En la pestaña Efectos, plegada, «Perfiles de juegos» (o «de vídeos», según de
+  quién sean los ajustes que se están viendo): un campo para guardar lo de ahora con un nombre, y cada perfil con su
+  botón «Cargar» y su aspa (dos picadas lo borran). Un perfil guarda la lista, cada valor y el interruptor general, en
+  `~/.config/odysseyvk/effects/perfiles/juegos/` o `.../videos/`. Los de los juegos se cargan en los de todos los
+  juegos o en los de uno; los de los vídeos, en los de los vídeos.
+  - «Que los slider de los efectos en vídeos también tengan valores distintos que en los juegos»: ya lo eran desde que
+    los vídeos llevan su `video.conf`; no ha hecho falta tocar nada.
+  - PROBADO en un KWin aparte: guardar «Cine» desde los de los vídeos, cargarlo sobre otros ajustes (vuelven la lista y
+    `Vibrance = 0.42`) y borrarlo con dos picadas.
+- **Quitar una fuente de efectos.** Rodolfo: «que en los efectos descargados de reshade junto a ya la tienes haya
+  forma de eliminar». Junto a «Ya la tienes» hay un aspa: la primera picada la arma y la segunda quita lo de esa
+  fuente. Se quitan los archivos de `Shaders/` y `Textures/` con el MISMO contenido que uno de su repositorio (los que
+  hayas cambiado se quedan, y `ReShade.fxh` y `ReShadeUI.fxh` también: los usan todos). No se borran: pasan a
+  `Quitadas/ID/` dentro de la carpeta de efectos, y la fuente vuelve a salir con su botón de descargar. También
+  `odysseyvk efectos quitar ID`.
+  - PROBADO sobre una copia de su carpeta: 8 archivos de qUINT y 37 de SweetFX a `Quitadas/`, `ReShade.fxh` intacto, y
+    las dos fuentes con «Descargar · N archivos» otra vez. SIN PROBAR volver a bajarlas después.
+- **Monitor de FPS para los vídeos.** Rodolfo: «que haya monitor básico de fps en vídeos, y que se pueda activar y
+  desactivar separado del de juegos, no opciones en el de vídeo, solo los de cuadros normales y generados si se activa
+  el botón». Interruptor «Monitor de FPS en vídeos» en la pestaña FG (`fps_video = si`; de fábrica, apagado). Sobre
+  un vídeo sale el cuadrito básico, sin título ni lo vigilado: «Vídeo» (sus cuadros por segundo) y, con la generación
+  puesta, «Generados» y «En pantalla» (la suma; después: «recuerda los cuadros totales en pantalla también»). El de
+  los juegos sigue con su interruptor y sus estilos.
+  - PROBADO: el interruptor escribe el ajuste y el cuadrito se pinta bien (volcado por CPU). SIN VER sobre un vídeo.
+- **ShaderBeam, también en los vídeos.** Rodolfo: «no noto diferencia encendiendo shaderbeam aunque no haya framegen,
+  asegúrate de que sirva». Su registro: lo encendía en los efectos de los vídeos (`shaderbeam = si` en su
+  `video.conf`), y el visor solo leía el ShaderBeam de los juegos: sobre un vídeo no hacía nada, sin decirlo. Ahora
+  se lee también el de los vídeos, y el registro dice cuándo se pone y con qué («[haz] ShaderBeam puesto (los de los
+  videos): haz del CRT a 60 Hz…»). PROBADO en el compositor aparte con un vídeo: con él, un cuadro del panel lleva
+  solo la franja que pinta el haz en ese refresco; sin él, la imagen entera.
+- **ShaderBeam y la generación de cuadros.** Rodolfo: «si shaderbeam no sirve con generación de cuadros, que se
+  desactive la generación al encenderlo y se reactive al apagarlo, y que salga una notificación que mencione que no se
+  pueden usar a la vez»; y después, de los vídeos: «si funciona la generación en el vídeo con shaderbeam que siga ahí,
+  pero solo si funciona».
+  - En un **juego**, el haz toma un cuadro por cada refresco de su CRT y los generados por MAKO de más no llegan a
+    salir: con ShaderBeam puesto y la generación encendida en el perfil de MAKO del juego, el visor la apaga, lo avisa
+    bajo la pastilla y lo apunta (`fg-por-haz`, por si la sesión acaba antes); al quitar ShaderBeam, la vuelve a
+    encender y lo avisa. SIN PROBAR con un juego (solo compila).
+  - En un **vídeo** la generación la hace el visor, así que puede ir con el haz: el cuadro generado que toca se elige
+    solo al empezar un refresco del CRT (como el de la captura), para que el haz no pinte medio cuadro de uno y medio
+    de otro. SIN MEDIR todavía los dos juntos (había una sesión 3D abierta al ir a probarlo).
+- **Vista de profundidad en Efectos (ShaderHub).** Rodolfo: «que en la solapa de efectos en el modo shaderhub haya
+  también un previewer de profundidad». En una pantalla sin 3D el mapa de profundidad solo lo leen los efectos y no
+  había dónde verlo: la vista de depuración está en la pestaña 3D (en gris ahí), el sombreador no la enseñaba sin trama
+  y la red no corría si ningún efecto la leía. Ahora, junto a «Vista previa», hay «Vista de profundidad»: el panel queda
+  en su columna y la pantalla enseña el mapa en gris (blanco = cerca); la red corre mientras esté puesta (en el modo
+  rendimiento de ShaderHub no hay red y no se ve nada). Al salir de Efectos o cerrar el panel, se quita. SIN PROBAR
+  (había una sesión 3D abierta): compila, con su sombreador.
+- **Los desinstaladores, al fondo y plegados.** Rodolfo: «que los desinstaladores en FG vayan al fondo y con un
+  dropdown, como el desinstalador del programa», «que todos los desinstaladores sean así». «Desinstalar MAKO» (era lo
+  primero de la pestaña FG) y «Quitar MAKO FG» van ahora al final, en una sección «Desinstalar» plegada, como la del
+  programa en Ajustes. No hay más desinstaladores en el panel. SIN VER (había una sesión 3D abierta).
+- **El pin de las pestañas** que no están fijadas solo sale al acercar el ratón a su esquina (Rodolfo: «que el icono
+  de pin de las pestañas que no estén fijadas solo se muestre al acercarse a la orilla»). PROBADO en el KWin aparte.
+
 ## La red FP32, recomendada y descarga de fábrica (v1.18)
 
 - Rodolfo: «make fp32 the reccommended and default download unless you find a way for fp16 to work best, in the case

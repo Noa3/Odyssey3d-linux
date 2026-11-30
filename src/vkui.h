@@ -190,6 +190,9 @@ public:
        con `vistaEnVivo` (el panel sobre el 3D de un juego); sin palomearla no corre nada de mas */
     bool vistaEfectos = false;
     bool vistaEnVivo = false;
+    /* (v1.18) en ShaderHub, la casilla «Vista de profundidad» de Efectos: el panel en su columna (con `vistaEfectos`) y, en
+       la pantalla, el mapa de profundidad en vez del juego con sus efectos */
+    bool vistaProfundidad = false;
     /* (v1.18) el interruptor general de los efectos que se ven: apagado, la vista previa lo dice */
     bool efectosPuestos = true;
     /* (v1.18) la pastilla de una pantalla sin 3D (Rodolfo: «ya sin el modo 3d tambien escrube un pill hub para operar

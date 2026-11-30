@@ -3282,6 +3282,16 @@ static int cmdEfectos(int argc, char **argv) {
     std::printf("%d duplicados borrados de lo bajado\n", efectos::limpiarDuplicados(true));
     return 0;
   }
+  if (que == "quitar" && argc > 1) {   /* (v1.18) lo de una fuente publica, a Quitadas/ID */
+    std::string err;
+    int n = 0;
+    if (!efectos::quitarFuente(argv[1], &n, &err)) {
+      std::fprintf(stderr, "no se pudo: %s\n", err.c_str());
+      return 1;
+    }
+    std::printf("%d archivos de %s quitados (estan en %s/Quitadas/%s)\n", n, argv[1], efectos::carpeta().c_str(), argv[1]);
+    return 0;
+  }
   if (que == "bajar" && argc > 1) {
     std::string err;
     if (!efectos::bajarFuente(argv[1], &err)) {
@@ -3290,7 +3300,7 @@ static int cmdEfectos(int argc, char **argv) {
     }
     return 0;
   }
-  std::fprintf(stderr, "uso: odysseyvk efectos [lista | describir NOMBRE | compilar NOMBRE | ajustes [APPID] | fuentes [ID...] | bajar ID | limpiar]\n");
+  std::fprintf(stderr, "uso: odysseyvk efectos [lista | describir NOMBRE | compilar NOMBRE | ajustes [APPID] | fuentes [ID...] | bajar ID | quitar ID | limpiar]\n");
   return 2;
 }
 

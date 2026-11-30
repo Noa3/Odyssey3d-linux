@@ -442,6 +442,87 @@ int comprobarFuentes(const std::vector<std::string> &ids, bool decir) {
   return fallos ? 1 : 0;
 }
 
+bool quitarFuente(const std::string &id, int *cuantos, std::string *err) {
+  if (cuantos) *cuantos = 0;
+  const Fuente *f = buscarFuente(id);
+  const std::string carpeta = efectos::carpeta();
+  auto falla = [&](const std::string &e) {
+    if (err) *err = e;
+    return false;
+  };
+  if (!f) return falla("no hay fuente " + id);
+  if (carpeta.empty()) return falla("no hay carpeta de ReShade");
+  if (const Bajada b = leerBajada(); b.enMarcha) return falla("hay una bajada en marcha (" + b.id + ")");
+  /* mientras tanto el panel dice que se esta mirando (y no deja picar otra cosa) */
+  escribirEstado("efectos-comprobando", "estado = comprobando\npid = " + std::to_string((long)::getpid()) + "\nhora = " +
+                                            std::to_string(horaComprobacion()) + "\n");
+  auto hecho = [&] { escribirEstado("efectos-comprobando", "estado = hecho\nhora = " + std::to_string(horaComprobacion()) + "\n"); };
+  /* lo que tiene su repositorio */
+  const std::string tmp = carpetaTmp();
+  const std::string arbol = tmp + "/arbol-" + f->id + ".json";
+  std::string e = bajarUrl(urlArbol(*f), arbol), json;
+  std::vector<Remoto> rs;
+  if (e.empty() && (!leer(arbol, json) || !leerArbol(json, rs, &e)) && e.empty()) e = "arbol ilegible";
+  std::error_code ec;
+  fs::remove(arbol, ec);
+  if (!e.empty() && esMako(*f) && !carpetaMakoLocal().empty()) {   /* los de MAKO, sin GitHub: lo de su paquete */
+    rs.clear();
+    for (const auto &en : fs::directory_iterator(carpetaMakoLocal(), ec)) {
+      std::string contenido;
+      if (!en.is_regular_file(ec) || !leer(en.path().string(), contenido)) continue;
+      rs.push_back({std::string(kMakoBase) + en.path().filename().string(), blobDe(contenido), (long long)contenido.size()});
+    }
+    if (!rs.empty()) e.clear();
+  }
+  if (!e.empty()) {
+    hecho();
+    return falla(e);
+  }
+  /* lo que hay aqui con ese mismo contenido */
+  const Local l = indexar(carpeta);
+  std::set<std::string> rutas;
+  for (const Remoto &r : rs) {
+    if (rutaLocal(*f, r.ruta).empty()) continue;   /* lo que esa fuente no pone aqui no cuenta */
+    const auto it = l.porSha.find(r.sha);
+    if (it == l.porSha.end()) continue;
+    for (const std::string &rel : it->second) {
+      const std::string nb = minusculas(nombreBase(rel));
+      if (nb == "reshade.fxh" || nb == "reshadeui.fxh") continue;   /* las cabeceras de todos se quedan */
+      rutas.insert(rel);
+    }
+  }
+  int n = 0;
+  const fs::path destino = fs::path(carpeta) / "Quitadas" / f->id;
+  for (const std::string &rel : rutas) {
+    const fs::path de = fs::path(carpeta) / rel, a = destino / rel;
+    fs::create_directories(a.parent_path(), ec);
+    fs::remove(a, ec);
+    fs::rename(de, a, ec);
+    if (ec) {   /* otra particion: copiar y borrar */
+      ec.clear();
+      fs::copy_file(de, a, fs::copy_options::overwrite_existing, ec);
+      if (!ec) fs::remove(de, ec);
+    }
+    if (!ec) n++;
+    /* la subcarpeta que se quede vacia, fuera (sin tocar Shaders ni Textures) */
+    for (fs::path p = de.parent_path(); p.filename() != "Shaders" && p.filename() != "Textures" && p != fs::path(carpeta); p = p.parent_path()) {
+      std::error_code e2;
+      if (!fs::is_empty(p, e2) || e2) break;
+      fs::remove(p, e2);
+    }
+  }
+  if (cuantos) *cuantos = n;
+  /* y su estado, de nuevo: ahora le faltan */
+  {
+    const Local l2 = indexar(carpeta);
+    const Plan p = planear(*f, l2, tmp);
+    anotarFuente(f->id, p);
+    fs::remove(tmp + "/arbol-" + f->id + ".json", ec);
+  }
+  hecho();
+  return true;
+}
+
 bool bajarFuente(const std::string &id, std::string *err) {
   const Fuente *f = buscarFuente(id);
   const std::string carpeta = efectos::carpeta();

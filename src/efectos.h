@@ -76,6 +76,15 @@ inline const char *const kVideos = "video";
 bool guardar(const std::string &appid, const Ajustes &a, std::string *err = nullptr);
 /* el juego vuelve a los de todos */
 bool quitarPropios(const std::string &appid);
+/* (v1.18) PERFILES. Rodolfo: «crea un sistema de guardado de perfiles, con perfiles en juegos y perfiles en videos, que se
+   puedan borrar y crear». Un perfil es una copia con nombre de unos ajustes (la lista, cada valor, el interruptor
+   general): ~/.config/odysseyvk/effects/perfiles/juegos/NOMBRE.conf o .../videos/NOMBRE.conf, con el formato de siempre.
+   Los de los juegos se cargan en los de todos los juegos o en los de uno; los de los videos, en los de los videos */
+std::string nombrePerfil(const std::string &escrito);   /* el nombre limpio, o vacio si no vale (sin / \ : ni puntos; hasta 40) */
+std::vector<std::string> perfiles(bool videos);         /* los que hay, por orden */
+bool guardarPerfil(bool videos, const std::string &nombre, const Ajustes &a, std::string *err = nullptr);
+bool cargarPerfil(bool videos, const std::string &nombre, Ajustes &a);
+bool borrarPerfil(bool videos, const std::string &nombre);
 /* para vigilar cambios: la hora de cambio de los dos archivos que pueden valer para ese juego, juntas */
 long long firma(const std::string &appid);
 
@@ -175,5 +184,11 @@ int comprobarFuentes(const std::vector<std::string> &ids, bool decir);
 /* (v1.18) borra lo bajado por OdysseyVK que haya quedado duplicado (mismo contenido o mismo nombre que otro); cuantos */
 int limpiarDuplicados(bool decir);
 bool bajarFuente(const std::string &id, std::string *err);
+/* (v1.18) Rodolfo: «que en los efectos descargados de reshade junto a ya la tienes haya forma de eliminar». Quita de la
+   carpeta lo que hay de esa fuente: cada archivo de Shaders/ y Textures/ con el MISMO contenido que uno de su repositorio
+   (los que hayas cambiado tu se quedan, y ReShade.fxh y ReShadeUI.fxh tambien: los usan todos). No se borran: pasan a
+   `carpeta()/Quitadas/ID/`, fuera de lo que se mira, asi que la fuente vuelve a salir con su boton de descargar. En
+   *cuantos, los que movio. `odysseyvk efectos quitar ID` */
+bool quitarFuente(const std::string &id, int *cuantos = nullptr, std::string *err = nullptr);
 
 }  // namespace efectos

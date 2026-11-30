@@ -1179,7 +1179,9 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
   }
   /* (v1.18) los estilos (State::fpsEstilo). La pastilla, el cuadrado y el compacto son solo de los FPS: una cifra principal
      (lo que llega a la pantalla) y, al lado, de donde sale (reales + generados, o los de la capa con DLSS) */
-  const int estilo = st_.fpsEstilo;
+  /* (v1.18) el de los videos (fpsModo 3) es siempre el basico y sin lo vigilado: sus dos filas, abajo */
+  const bool deVideo = st_.fpsModo == 3;
+  const int estilo = deVideo ? 4 : st_.fpsEstilo;
   const bool generando = cuenta && cGenerados > 0.5f;
   if (estilo >= 1 && estilo <= 3) {
     if (st_.fpsModo == 0 && !cuenta) return;
@@ -1250,7 +1252,17 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
   }
   const bool basico = estilo == 4;
   /* (v1.18) el basico: con cuadros generados, las tres cifras; sin ellos, solo los del juego */
-  if (basico && cuenta && !generando) {
+  if (deVideo) {
+    /* los cuadros del video (en `fpsJuego`) y, con la generacion puesta, los generados que se ensenan (en `fpsCapa`) */
+    filas.push_back({idioma::tr("Vídeo"), {{nj, "fps"}}});
+    if (st_.fpsCapa > 0.5f) {
+      filas.push_back({idioma::tr("Generados"), {{nc, "fps"}}});
+      /* (Rodolfo: «recuerda los cuadros totales en pantalla tambien, no solo video y generados») */
+      char nt[16];
+      std::snprintf(nt, sizeof nt, "%d", (int)std::lround(st_.fpsJuego + st_.fpsCapa));
+      filas.push_back({idioma::tr("En pantalla"), {{nt, "fps"}}});
+    }
+  } else if (basico && cuenta && !generando) {
     char nb[16];
     std::snprintf(nb, sizeof nb, "%d", (int)std::lround(cReales));
     filas.push_back({idioma::tr("Juego"), {{nb, "fps"}}});
@@ -1268,7 +1280,7 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
   }
   /* (v1.18) con el contador de MAKO (la capa encima de MAKO y el contador debajo, como el de vkDaedalus): los cuadros del
      juego y los que MAKO genera, cada segundo */
-  if (cuenta && !(basico && !generando)) {
+  if (!deVideo && cuenta && !(basico && !generando)) {
     char nr[16], ng[16];
     std::snprintf(nr, sizeof nr, "%d", (int)std::lround(cReales));
     std::snprintf(ng, sizeof ng, "%d", (int)std::lround(cGenerados));
@@ -2680,8 +2692,11 @@ void Hud::dibujaPanel(int vw, int vh) {
               mezcla(hex(0xC9D0D7u, 1), accent[1], rp), mezcla(hex(0xC9D0D7u, 2), accent[2], rp), (0.85f + 0.15f * std::max(rh, rp)) * tenueT);
       /* (v1.18) el pin de la pestana de entrada, arriba a la derecha de la tesela: encendido en la que lo tiene, y tenue
          en la que lleva el raton encima, para ponerselo (Rodolfo: «un pequeño pin en la pestaña que quieres por defecto») */
-      if (!gris && (i == st_.pestanaInicio || t.inside(mx_, my_))) {
-        const Rect pin{t.x + t.w - 30.0f * s, t.y + 8.0f * s, 22.0f * s, 22.0f * s};
+      /* (Rodolfo, despues: «que el icono de pin de las pestañas que no esten fijadas solo se muestre al acercarse a la
+         orilla»: ya no con el raton en cualquier sitio de la tesela, solo junto a esa esquina) */
+      const Rect pin{t.x + t.w - 30.0f * s, t.y + 8.0f * s, 22.0f * s, 22.0f * s};
+      const bool juntoAlPin = mx_ >= pin.x - 22.0f * s && mx_ <= t.x + t.w && my_ >= t.y && my_ <= pin.y + pin.h + 18.0f * s;
+      if (!gris && (i == st_.pestanaInicio || juntoAlPin)) {
         const bool esInicio = i == st_.pestanaInicio, hp = pin.inside(mx_, my_);
         panelPinPestana_[(size_t)i] = pin;
         if (hp) mask9(pin, 0, 11.0f * s, 1.0f, 1.0f, 1.0f, 0.12f), pinPestanaHov_ = i;
@@ -3046,11 +3061,19 @@ void Hud::dibujaPanel(int vw, int vh) {
       }
       case ItemPanel::Boton: {
         const float wb = textWidth(it.valorTexto, 13.5f) + 30.0f;
-        textoCabe(it.rotulo, izq, yr, 15.0f, der - wb - 16.0f - izq, ink[0], ink[1], ink[2], 1.0f);
-        if (!it.nota.empty()) textoCabe(it.nota, izq, y + 34.0f, 11.5f, der - wb - 16.0f - izq, dim[0], dim[1], dim[2], 0.85f);
+        const float huecoAspa = it.borrable ? 32.0f : 0.0f;   /* (v1.18) el aspita de quitar, a la izquierda del boton */
+        textoCabe(it.rotulo, izq, yr, 15.0f, der - wb - 16.0f - izq - huecoAspa, ink[0], ink[1], ink[2], 1.0f);
+        if (!it.nota.empty()) textoCabe(it.nota, izq, y + 34.0f, 11.5f, der - wb - 16.0f - izq - huecoAspa, dim[0], dim[1], dim[2], 0.85f);
         const Rect b{der - wb, y + (h - 30.0f) * 0.5f, wb, 30.0f};
         z.subs.push_back(b);
         const bool hb = dentro && b.inside(mx_, my_);
+        /* (v1.18) `borrable`: un aspita a la izquierda del boton (quitar lo de una fuente de efectos); `peligro`, ya armada */
+        if (it.borrable) {
+          z.aspa = {b.x - 8.0f - 24.0f, y + (h - 24.0f) * 0.5f, 24.0f, 24.0f};
+          const bool hx = (dentro && z.aspa.inside(mx_, my_)) || it.peligro;
+          if (hx) mask9(z.aspa, 0, R(12.0f), 0.86f, 0.33f, 0.33f, it.peligro ? 0.45f : 0.22f);
+          icono({z.aspa.x + 6.0f, z.aspa.y + 6.0f, 12.0f, 12.0f}, icoCerrar_, hx ? 1.0f : ink[0], hx ? 0.55f : ink[1], hx ? 0.55f : ink[2], hx ? 1.0f : 0.55f);
+        }
         /* `valor` apagado = boton que no se puede picar ahora (una descarga en marcha): sale gris */
         if (!it.valor) mask9(b, 0, R(15.0f), 0.28f, 0.29f, 0.33f, 0.98f);
         else if (it.peligro) mask9(b, 0, R(15.0f), 0.82f, 0.33f, 0.36f, hb ? 1.0f : 0.90f);
@@ -4017,6 +4040,10 @@ Hud::Hit Hud::hitDetalle(float mxa, float mya, int *item, int *sub, float *frac)
         if (sub) *sub = (z.subs.size() > 1 && z.subs[1].inside(mx, my)) ? 1 : 0;
         return HitPanelItem;
       case ItemPanel::Boton:
+        if (it.borrable && z.aspa.inside(mx, my)) {   /* (v1.18) su aspita, aunque el boton este en gris */
+          if (sub) *sub = 3;
+          return HitPanelItem;
+        }
         if (it.valor && !z.subs.empty() && z.subs[0].inside(mx, my)) {
           if (sub) *sub = 0;
           return HitPanelItem;

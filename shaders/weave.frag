@@ -839,6 +839,21 @@ void tramar()
        imagen ENTERA: si se usara srcHalf se veria solo media pantalla ampliada al doble, que es
        exactamente el "se ve enorme y cortado" con un video que no tiene dos vistas. */
     if (P.tun2.z == 0.0) {
+        /* (v1.18) la vista de la profundidad tambien sin trama: en ShaderHub (una pantalla sin 3D) el mapa solo lo leen
+           los efectos y no habia donde verlo (Rodolfo: «que en la solapa de efectos en el modo shaderhub haya tambien
+           un previewer de profundidad»). Solo el mapa, en gris (blanco = cerca): ahi no hay plano de pantalla ni
+           saliencia que ensenar */
+        if (P.tun11.y == 1.0 && P.tun4.x == 1.0) {
+            float d2 = texture(uDepth, fuv).r;
+            vec3 c2 = vec3(d2);
+            if (P.tun11.z > 0.0) {
+                vec2 qf = fuv;
+                if (P.tun3.z == 1.0) qf.y = 1.0 - qf.y;
+                c2 = mix(c2, texture(uSrc, qf).rgb, clamp(P.tun11.z, 0.0, 1.0));
+            }
+            o = vec4(c2, 1.0);
+            return;
+        }
         vec2 q2 = fuv;
         if (P.tun3.z == 1.0)
             q2.y = 1.0 - q2.y;          /* la fuente puede venir con la primera fila abajo */

@@ -262,13 +262,15 @@ Ajustes cargar(const std::string &appid) {
   return deFabrica();
 }
 
+static bool guardarEn(const std::string &ruta, const std::string &deQuien, const Ajustes &a, std::string *err);
 bool guardar(const std::string &appid, const Ajustes &a, std::string *err) {
-  const std::string ruta = rutaAjustes(appid);
+  return guardarEn(rutaAjustes(appid), appid.empty() ? std::string("de todos los juegos") : appid == kVideos ? std::string("de los videos") : "del juego " + appid, a, err);
+}
+static bool guardarEn(const std::string &ruta, const std::string &deQuien, const Ajustes &a, std::string *err) {
   std::error_code ec;
   fs::create_directories(fs::path(ruta).parent_path(), ec);
   std::ostringstream o;
-  o << "# OdysseyVK: los efectos de ReShade " << (appid.empty() ? std::string("de todos los juegos") : "del juego " + appid)
-    << " (los escribe el panel; como los de vkBasalt)\n";
+  o << "# OdysseyVK: los efectos de ReShade " << deQuien << " (los escribe el panel; como los de vkBasalt)\n";
   o << "puestos = " << (a.puestos ? "si" : "no") << "\n";
   /* (v1.18) ShaderBeam (haz.h) */
   {
@@ -304,6 +306,43 @@ bool guardar(const std::string &appid, const Ajustes &a, std::string *err) {
     return false;
   }
   return true;
+}
+
+/* ---- (v1.18) los perfiles ---- */
+static std::string carpetaPerfiles(bool videos) { return rutaConfigOdyssey("effects") + "/perfiles/" + (videos ? "videos" : "juegos"); }
+std::string nombrePerfil(const std::string &escrito) {
+  std::string n = strTrim(escrito);
+  if (n.empty() || n.size() > 40 || n[0] == '.') return {};
+  for (unsigned char c : n)
+    if (c < 0x20 || c == '/' || c == '\\' || c == ':' || c == '.' || c == '"' || c == 0x7f) return {};
+  return n;
+}
+std::vector<std::string> perfiles(bool videos) {
+  std::vector<std::string> v;
+  std::error_code ec;
+  for (const auto &en : fs::directory_iterator(carpetaPerfiles(videos), ec)) {
+    const std::string f = en.path().filename().string();
+    if (en.is_regular_file(ec) && f.size() > 5 && f.compare(f.size() - 5, 5, ".conf") == 0 && !nombrePerfil(f.substr(0, f.size() - 5)).empty())
+      v.push_back(f.substr(0, f.size() - 5));
+  }
+  std::sort(v.begin(), v.end());
+  return v;
+}
+bool guardarPerfil(bool videos, const std::string &nombre, const Ajustes &a, std::string *err) {
+  const std::string n = nombrePerfil(nombre);
+  if (n.empty()) {
+    if (err) *err = "ese nombre no vale";
+    return false;
+  }
+  return guardarEn(carpetaPerfiles(videos) + "/" + n + ".conf", "del perfil «" + n + "»", a, err);
+}
+bool cargarPerfil(bool videos, const std::string &nombre, Ajustes &a) {
+  const std::string n = nombrePerfil(nombre);
+  return !n.empty() && leerArchivo(carpetaPerfiles(videos) + "/" + n + ".conf", a);
+}
+bool borrarPerfil(bool videos, const std::string &nombre) {
+  const std::string n = nombrePerfil(nombre);
+  return !n.empty() && ::unlink((carpetaPerfiles(videos) + "/" + n + ".conf").c_str()) == 0;
 }
 
 bool quitarPropios(const std::string &appid) {

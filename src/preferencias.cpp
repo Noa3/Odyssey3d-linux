@@ -2083,6 +2083,12 @@ bool aplicarIntegracion(const std::string &que, int sub, const std::vector<Juego
                           : std::string(idioma::tr("No encontré ninguno que no esté ya en la lista"));
     return true;
   }
+  if (que == "perfil") {   /* (v1.18) el nombre de un perfil de efectos nuevo */
+    g_edit = Edicion{};
+    g_edit.id = "integ:perfil";
+    if (aviso) *aviso = idioma::tr("escribe y pulsa Intro para guardarlo (Esc lo deja como estaba)");
+    return true;
+  }
   if (que == "pnuevo") {
     g_edit = Edicion{};
     g_edit.id = "integ:pnuevo";
@@ -2306,6 +2312,9 @@ bool editandoTexto() { return !g_edit.id.empty(); }
 const std::string &idEditando() { return g_edit.id; }
 void cancelarTexto() { g_edit = Edicion{}; }
 
+namespace {
+std::string efectosDeQuien();   /* (v1.18) de quien son los efectos que ensena la pestana (definida mas abajo) */
+}
 bool terminarTexto(const std::vector<Juego> &juegos, std::string *aviso) {
   if (g_edit.id.empty()) return false;
   const Edicion ed = g_edit;
@@ -2314,6 +2323,22 @@ bool terminarTexto(const std::vector<Juego> &juegos, std::string *aviso) {
   if (clave.rfind("bug_", 0) == 0) {   /* (v1.18) un campo del informe de un error */
     std::string &dst = clave == "bug_que" ? g_informeDatos.que : clave == "bug_esperaba" ? g_informeDatos.esperaba : g_informeDatos.pasos;
     dst = strTrim(ed.texto);
+    return true;
+  }
+  if (clave == "perfil") {   /* (v1.18) lo de ahora (los de todos los juegos, los de un juego o los de los videos), como perfil */
+    if (strTrim(ed.texto).empty()) return true;
+    const std::string n = efectos::nombrePerfil(ed.texto);
+    if (n.empty()) {
+      if (aviso) *aviso = idioma::tr("ese nombre no vale: hasta 40 letras, sin / : ni puntos");
+      return true;
+    }
+    const std::string appP = efectosDeQuien();
+    std::string err;
+    if (efectos::guardarPerfil(appP == efectos::kVideos, n, efectos::cargar(appP), &err)) {
+      if (aviso) *aviso = idioma::trf("perfil «{}» guardado", {n});
+    } else if (aviso) {
+      *aviso = idioma::trf("no se pudo guardar: {}", {err});
+    }
     return true;
   }
   if (clave == "pnuevo") {   /* (v1.18) un parametro escrito a mano: a la lista del usuario, si vale */
@@ -2510,7 +2535,45 @@ void filasPerfilMako(Hud::State &st, std::vector<std::string> &ids, const std::s
 /* (v1.18) una fila del perfil de MAKO de `exe`: la de la pestana FG o la de las Integraciones de un juego */
 static bool aplicarPerfilMako(const std::string &exe, const std::string &que, int sub, std::string *aviso);
 
+static void filasFgCuerpo(Hud::State &st, std::vector<std::string> &ids);
+/* (v1.18) la pestana FG: lo suyo y, AL FONDO y plegados, sus desinstaladores. Rodolfo: «que los desinstaladores en FG vayan
+   al fondo y con un dropdown, como el desinstalador del programa», «que todos los desinstaladores sean asi». Antes
+   «Desinstalar MAKO» era lo primero de la pestana y «Quitar» MAKO FG iba a mitad, los dos a un clic */
 static void filasFg(Hud::State &st, std::vector<std::string> &ids) {
+  filasFgCuerpo(st, ids);
+  auto pon = [&](Hud::ItemPanel it, const std::string &id) {
+    st.items.push_back(std::move(it));
+    ids.push_back(id);
+  };
+  const mako::Instalacion in = mako::leerInstalacion();
+  const bool hayMako = mako::instalado();
+  const bool hayPropio = !in.enMarcha && mako::hostSistema().empty() && !mako::hostPropio().empty();
+  if (!hayMako && !hayPropio) return;
+  const long ahora = (long)::time(nullptr);
+  Hud::ItemPanel sp;
+  sp.tipo = Hud::ItemPanel::Seccion, sp.rotulo = idioma::tr("DESINSTALAR"), sp.plegable = true;
+  sp.valor = seccionesAbiertas().count("fg-desinstalar") > 0 || g_confirmarMako > ahora || g_confirmarMakoFg > ahora;
+  pon(sp, "plegar:fg-desinstalar");
+  if (!sp.valor) return;
+  if (hayPropio) {   /* el MAKO FG que instalo OdysseyVK: se puede quitar solo el */
+    Hud::ItemPanel b;
+    b.tipo = Hud::ItemPanel::Boton, b.rotulo = idioma::tr("Quitar MAKO FG");
+    b.nota = idioma::tr("El modelo que instaló OdysseyVK; MAKO se queda.");
+    b.valorTexto = idioma::tr(g_confirmarMakoFg > ahora ? "¿Seguro? Pica otra vez" : "Quitar");
+    b.valor = true, b.peligro = true;
+    pon(b, "fg:quitar_fg");
+  }
+  if (hayMako) {   /* (Rodolfo: «tambien añade desinstalador de mako»): dos clics, como el de OdysseyVK */
+    Hud::ItemPanel b;
+    b.tipo = Hud::ItemPanel::Boton, b.rotulo = idioma::tr("Desinstalar MAKO");
+    b.nota = idioma::tr("La capa y su MAKO FG; pide tu clave para su paquete. Su configuración se queda.");
+    b.valorTexto = idioma::tr(g_confirmarMako > ahora ? "¿Seguro? Pica otra vez" : "Desinstalar");
+    b.valor = true, b.peligro = true;
+    pon(b, "fg:desinstalar");
+  }
+}
+
+static void filasFgCuerpo(Hud::State &st, std::vector<std::string> &ids) {
   auto pon = [&](Hud::ItemPanel it, const std::string &id) {
     st.items.push_back(std::move(it));
     ids.push_back(id);
@@ -2523,15 +2586,7 @@ static void filasFg(Hud::State &st, std::vector<std::string> &ids) {
     n.tipo = Hud::ItemPanel::Nota;
     n.rotulo = idioma::tr("MAKO no está instalado: la generación de cuadros es su capa de Vulkan (mako-render).");
     pon(n, "");
-  } else {
-    /* (v1.18) su desinstalador (Rodolfo: «tambien añade desinstalador de mako»): dos clics, como el de OdysseyVK */
-    Hud::ItemPanel b;
-    b.tipo = Hud::ItemPanel::Boton, b.rotulo = idioma::tr("Desinstalar MAKO");
-    b.nota = idioma::tr("La capa y su MAKO FG; pide tu clave para su paquete. Su configuración se queda.");
-    b.valorTexto = idioma::tr(g_confirmarMako > (long)::time(nullptr) ? "¿Seguro? Pica otra vez" : "Desinstalar");
-    b.valor = true, b.peligro = true;
-    pon(b, "fg:desinstalar");
-  }
+  }   /* (su desinstalador, al fondo: filasFg) */
   /* su generador propio: el de MAKO, el de OdysseyVK, bajando, o su boton */
   {
     const mako::Instalacion in = mako::leerInstalacion();
@@ -2547,13 +2602,11 @@ static void filasFg(Hud::State &st, std::vector<std::string> &ids) {
       b.rotulo = idioma::tr("MAKO FG: el de MAKO, junto a su biblioteca");
       pon(b, "");
     } else if (!propio.empty()) {
-      /* el que instalo OdysseyVK: se puede quitar solo el */
-      b.tipo = Hud::ItemPanel::Boton, b.rotulo = "MAKO FG";
-      b.nota = idioma::trf("MAKO FG {} instalado: los juegos con MAKO lo reciben con MAKO_FG_HOST (uso no comercial, CC BY-NC 4.0)",
-                           {mako::kVersionGenerador});
-      b.valorTexto = idioma::tr(g_confirmarMakoFg > (long)::time(nullptr) ? "¿Seguro? Pica otra vez" : "Quitar");
-      b.valor = true, b.peligro = true;
-      pon(b, "fg:quitar_fg");
+      /* el que instalo OdysseyVK (su boton de quitar, al fondo: filasFg) */
+      b.tipo = Hud::ItemPanel::Nota;
+      b.rotulo = idioma::trf("MAKO FG {} instalado: los juegos con MAKO lo reciben con MAKO_FG_HOST (uso no comercial, CC BY-NC 4.0)",
+                             {mako::kVersionGenerador});
+      pon(b, "");
     } else {
       b.tipo = Hud::ItemPanel::Boton, b.rotulo = "MAKO FG";
       b.nota = !in.error.empty() ? idioma::trf("No se pudo instalar MAKO FG: {}", {in.error})
@@ -2583,6 +2636,16 @@ static void filasFg(Hud::State &st, std::vector<std::string> &ids) {
     /* (v1.18) solo con «Activar en vídeos» puesto (Rodolfo: «opciones que dependan una de otra y se deban mostrar solo si
        la otra esta activa») */
     if (sw.valor) pon(o, "fg:video");
+    /* (v1.18) el monitor basico de los videos, con su interruptor (aparte del de los juegos) */
+    {
+      Hud::ItemPanel fv;
+      fv.tipo = Hud::ItemPanel::Interruptor, fv.rotulo = idioma::tr("Monitor de FPS en vídeos");
+      const auto scv = ajuste::leerServeConf();
+      const auto ifv = scv.find("fps_video");
+      fv.valor = ifv != scv.end() && ifv->second == "si";
+      fv.ayuda = idioma::tr("Un cuadrito básico sobre los vídeos: los cuadros del vídeo y, con la generación puesta, los generados. Va aparte del de los juegos.");
+      pon(fv, "fg:fps_video");
+    }
     Hud::ItemPanel n;
     n.tipo = Hud::ItemPanel::Nota;
     n.rotulo = hay ? idioma::tr("Vale en un par de segundos con el 3D abierto sobre un vídeo; con un juego debajo no hace nada.")
@@ -2639,6 +2702,18 @@ static bool aplicarFg(const std::string &que, int sub, std::string *aviso) {
     std::string err;
     const bool bien = mako::lanzarInstalacion(&err);
     if (aviso) *aviso = bien ? idioma::tr("instalando MAKO FG…") : idioma::trf("No se pudo instalar MAKO FG: {}", {err});
+    return true;
+  }
+  if (que == "fps_video") {   /* (v1.18) el monitor basico de los videos (el visor lo mira cada 2 s) */
+    std::string e;
+    const auto scv = ajuste::leerServeConf();
+    const auto ifv = scv.find("fps_video");
+    const bool poner = !(ifv != scv.end() && ifv->second == "si");
+    if (!ajuste::fijarEnServeConf("fps_video", poner ? "si" : "no", &e)) {
+      if (aviso) *aviso = idioma::trf("no se pudo guardar: {}", {e});
+      return true;
+    }
+    if (aviso) *aviso = idioma::tr(poner ? "monitor de FPS en vídeos: encendido" : "monitor de FPS en vídeos: apagado");
     return true;
   }
   /* (v1.18) los videos: el interruptor y el multiplicador (el visor los mira cada 2 s) */
@@ -2713,6 +2788,7 @@ static bool aplicarPerfilMako(const std::string &exe, const std::string &que, in
    Rodolfo); debajo, añadir uno de la carpeta. Lo que se toca se escribe al momento y el visor lo recoge en medio segundo */
 namespace {
 std::string g_efectosDe;               /* los efectos que ensena la pestana: vacio o "*" = los de todos los juegos, o un appid */
+std::string efectosDeQuien() { return g_efectosDe == "*" ? std::string() : g_efectosDe; }   /* (v1.18) vacio: los de todos los juegos */
 bool g_efectosDesdeJuegos = false;     /* se abrio desde una caratula: Volver lleva a Juegos */
 /* (v1.18) la pestana en dos paginas (Rodolfo: «separa las opciones de shader de otros efectos»): 0 = los shaders de
    ReShade (la lista, añadir y las fuentes publicas) · 1 = los otros efectos, que no son shaders (ShaderBeam). Antes
@@ -2736,6 +2812,10 @@ bool hayQuitado(const std::string &app) {
   return !g_efxQuitado.nombre.empty() && g_efxQuitado.app == app && relojEfx() - g_efxQuitado.cuando < 20.0;
 }
 std::string g_juegoDelPanel;           /* el juego sobre el que se abrio el panel (un boton a sus efectos) */
+std::string g_perfilBorrar;            /* (v1.18) el perfil de efectos con el aspa de borrar armada, y hasta cuando */
+long g_perfilBorrarHasta = 0;
+std::string g_fuenteQuitar;            /* (v1.18) la fuente publica con el aspa de quitar armada, y hasta cuando */
+long g_fuenteQuitarHasta = 0;
 bool g_fuentesSolas = false;           /* (v1.18) el panel de verdad mira las fuentes solo (la prueba del HUD, no: sin red) */
 
 std::string numeroEfecto(float v, const efectos::Control &c) {
@@ -2898,13 +2978,27 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     Hud::ItemPanel d;
     d.tipo = Hud::ItemPanel::Interruptor;
     d.rotulo = idioma::tr("Vista previa");
-    d.valor = previa;
+    d.valor = previa && !st.vistaProfundidad;
     d.centrado = !previa;
     d.apagado = !st.vistaEnVivo && !previa;
-    if (previa) d.nota = idioma::tr("El juego con sus efectos, a pantalla completa");
+    if (previa && !st.vistaProfundidad) d.nota = idioma::tr("El juego con sus efectos, a pantalla completa");
     d.ayuda = idioma::tr(st.vistaEnVivo ? "El juego a pantalla completa con sus efectos, y la lista a un lado para ajustarlos."
                                         : "Hace falta un juego en 3D abierto: enseña el juego con sus efectos.");
     pon(d, "vista_efectos");
+    /* (v1.18) y, en una pantalla sin 3D, la de la profundidad: alli el mapa solo lo leen los efectos y no habia donde
+       verlo (Rodolfo: «que en la solapa de efectos en el modo shaderhub haya tambien un previewer de profundidad») */
+    if (st.sin3D) {
+      Hud::ItemPanel dp;
+      dp.tipo = Hud::ItemPanel::Interruptor;
+      dp.rotulo = idioma::tr("Vista de profundidad");
+      dp.valor = previa && st.vistaProfundidad;
+      dp.centrado = !previa;
+      dp.apagado = !st.vistaEnVivo && !previa;
+      if (dp.valor) dp.nota = idioma::tr("El mapa de profundidad que leen los efectos (blanco = cerca)");
+      dp.ayuda = idioma::tr(st.vistaEnVivo ? "El mapa de profundidad que leen los efectos, a pantalla completa, con la lista a un lado. La red de profundidad corre mientras esté puesta."
+                                           : "Hace falta un juego o un vídeo abierto con ShaderHub: enseña su mapa de profundidad.");
+      pon(dp, "vista_profundidad");
+    }
   }
   const std::string app = g_efectosDe == "*" ? std::string() : g_efectosDe;   /* vacio: los de todos */
   const std::string nombre = app.empty() ? std::string() : nombreDeJuego(juegos, app);
@@ -2951,6 +3045,33 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
     t.nota = idioma::tr("Se borran los de este juego");
     t.valorTexto = idioma::tr("Como todos");
     pon(t, "efx:como_todos");
+  }
+  /* (v1.18) PERFILES (efectos.h): los de los juegos o los de los videos, segun de quien sean estos ajustes. Plegados;
+     dentro, cada uno con su boton de cargar y su aspa (dos picadas lo borran), y un campo para guardar lo de ahora */
+  {
+    const bool deVideos = app == efectos::kVideos;
+    const std::vector<std::string> nombres = efectos::perfiles(deVideos);
+    Hud::ItemPanel sp;
+    sp.tipo = Hud::ItemPanel::Seccion, sp.rotulo = idioma::tr(deVideos ? "PERFILES DE VÍDEOS" : "PERFILES DE JUEGOS"), sp.plegable = true;
+    sp.nota = nombres.empty() ? std::string(idioma::tr("ninguno guardado")) : std::to_string(nombres.size());
+    sp.valor = seccionesAbiertas().count("efx-perfiles") > 0 || g_edit.id == "integ:perfil";
+    pon(sp, "plegar:efx-perfiles");
+    if (sp.valor) {
+      for (const std::string &n : nombres) {
+        Hud::ItemPanel b;
+        b.tipo = Hud::ItemPanel::Boton, b.rotulo = n;
+        b.nota = idioma::tr("Pone aquí sus efectos, con sus valores");
+        b.valorTexto = idioma::tr("Cargar"), b.valor = true;
+        b.borrable = true, b.peligro = false;
+        if (g_perfilBorrar == (deVideos ? "v:" : "j:") + n && (long)std::time(nullptr) < g_perfilBorrarHasta) b.valorTexto = idioma::tr("¿Borrar? Pica el aspa otra vez");
+        pon(b, "efx:perfil:" + n);
+      }
+      Hud::ItemPanel tx;
+      tx.tipo = Hud::ItemPanel::Texto, tx.rotulo = idioma::tr("Guardar lo de ahora como perfil"), tx.nota = idioma::tr("Nombre del perfil");
+      tx.ayuda = idioma::tr("Escribe un nombre y pulsa Intro: guarda la lista de efectos y sus valores tal como están");
+      if (g_edit.id == "integ:perfil") tx.valorTexto = g_edit.texto, tx.cursor = (int)g_edit.cursor, tx.seleccion = g_edit.todo;
+      pon(tx, "integ:perfil");
+    }
   }
   if (carpeta.empty()) {
     Hud::ItemPanel in;
@@ -3178,6 +3299,12 @@ static void filasEfectos(Hud::State &st, std::vector<std::string> &ids, const st
       r.valorTexto = idioma::tr("Reintentar"), r.valor = !mirando && !baj.enMarcha;
     } else if (it->second.nuevos == 0) {
       r.valorTexto = idioma::tr("Ya la tienes"), r.valor = false;   /* en gris: nada que bajar (nunca se pisa lo que hay) */
+      /* (v1.18) y un aspa para quitar lo de esa fuente (Rodolfo: «junto a ya la tienes haya forma de eliminar»): la
+         primera picada la arma (en rojo, 12 s) y la segunda lo hace */
+      if (it->second.total > 0 && !mirando && !baj.enMarcha) {
+        r.borrable = true;
+        r.peligro = g_fuenteQuitar == f.id && (long)std::time(nullptr) < g_fuenteQuitarHasta;
+      }
     } else {
       const int n = it->second.nuevos;
       r.valorTexto = idioma::trf("Descargar · {} · {}", {n == 1 ? std::string(idioma::tr("1 archivo")) : idioma::trf("{} archivos", {std::to_string(n)}),
@@ -3245,12 +3372,54 @@ static bool aplicarEfectos(const std::string &que, int sub, float frac, std::str
     const std::string id = que.substr(7);
     const auto est = efectos::leerFuentes();
     const auto it = est.find(id);
+    if (sub == 3) {   /* (v1.18) su aspa: quitar lo de esa fuente, en dos picadas */
+      const long ahoraQ = (long)std::time(nullptr);
+      if (g_fuenteQuitar != id || ahoraQ >= g_fuenteQuitarHasta) {
+        g_fuenteQuitar = id, g_fuenteQuitarHasta = ahoraQ + 12;
+        if (aviso) *aviso = idioma::tr("¿Quitar los efectos de esta fuente? Pica otra vez: pasan a la carpeta Quitadas y podrás volver a descargarla");
+        return true;
+      }
+      g_fuenteQuitar.clear(), g_fuenteQuitarHasta = 0;
+      if (!efectos::lanzarOrden({"quitar", id}, &err)) {
+        if (aviso) *aviso = idioma::trf("no se pudo: {}", {err});
+        return false;
+      }
+      if (aviso) *aviso = idioma::tr("quitando los efectos de esa fuente…");
+      return true;
+    }
     const bool remirar = it != est.end() && !it->second.error.empty();
     if (!efectos::lanzarOrden(remirar ? std::vector<std::string>{"fuentes", id} : std::vector<std::string>{"bajar", id}, &err)) {
       if (aviso) *aviso = idioma::trf("no se pudo: {}", {err});
       return false;
     }
     if (aviso) *aviso = idioma::tr(remirar ? "mirándola otra vez…" : "bajando solo lo que falta…");
+    return true;
+  }
+  if (que.rfind("perfil:", 0) == 0) {   /* (v1.18) un perfil: cargarlo aqui, o (su aspa, dos picadas) borrarlo */
+    const std::string n = que.substr(7);
+    const std::string appP = g_efectosDe == "*" ? std::string() : g_efectosDe;
+    const bool deVideos = appP == efectos::kVideos;
+    const std::string marca = (deVideos ? "v:" : "j:") + n;
+    if (sub == 3) {
+      const long ahoraB = (long)std::time(nullptr);
+      if (g_perfilBorrar != marca || ahoraB >= g_perfilBorrarHasta) {
+        g_perfilBorrar = marca, g_perfilBorrarHasta = ahoraB + 12;
+        if (aviso) *aviso = idioma::trf("¿Borrar el perfil «{}»? Pica el aspa otra vez", {n});
+        return true;
+      }
+      g_perfilBorrar.clear(), g_perfilBorrarHasta = 0;
+      const bool hecho = efectos::borrarPerfil(deVideos, n);
+      if (aviso) *aviso = hecho ? idioma::trf("perfil «{}» borrado", {n}) : std::string(idioma::tr("no se pudo borrar"));
+      return true;
+    }
+    efectos::Ajustes pf;
+    std::string err;
+    if (!efectos::cargarPerfil(deVideos, n, pf) || !efectos::guardar(appP, pf, &err)) {
+      if (aviso) *aviso = idioma::trf("no se pudo: {}", {err.empty() ? n : err});
+      return false;
+    }
+    g_perfilBorrar.clear();
+    if (aviso) *aviso = idioma::trf("perfil «{}» puesto", {n});
     return true;
   }
   if (que == "pagina") {   /* (v1.18) shaders de ReShade u otros efectos */

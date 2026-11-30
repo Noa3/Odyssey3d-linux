@@ -338,6 +338,19 @@ static bool g_fpsCuadro = [] {
   const char *e = std::getenv("ODYSSEYVK_FPS_JUEGO");
   return !(e && e[0] == '0');
 }();
+/* (v1.18) y el de los videos, aparte. Rodolfo: «que haya monitor basico de fps en videos, y que se pueda activar y desactivar
+   separado del de juegos, no opciones en el de video, solo los de cuadros normales y generados si se activa el boton».
+   `fps_video = si` en serve.conf (el interruptor de la pestana FG; ODYSSEYVK_FPS_VIDEO=1 para las pruebas): de fabrica,
+   apagado (antes habia pedido que sobre los videos no saliera ninguno). `g_genVideoPorSeg`: los cuadros generados del
+   video que se ensenan por segundo (0 sin la generacion) */
+static bool g_fpsVideo = [] {
+  const char *e = std::getenv("ODYSSEYVK_FPS_VIDEO");
+  return e && e[0] == '1';
+}();
+static float g_genVideoPorSeg = 0.0f;
+/* (v1.18) ShaderBeam, pedido en los ajustes del juego de debajo: -1 aun no se sabe · 0 no · 1 si (ver el bucle, donde se
+   lee, y donde se apaga la generacion de cuadros del juego mientras este puesto) */
+static int g_hazPedido = -1;
 /* (v1.18) el estilo del FPS monitor (Hud::State::fpsEstilo): `fps_estilo = completo|pastilla|cuadrado|compacto|basico` en
    serve.conf y la orden `fps_estilo` del panel */
 static int estiloFpsDe(const std::string &t) {
@@ -4527,21 +4540,38 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       }
     }
 
-    /* (v1.18) ShaderBeam (haz.h): sus ajustes van con los de los efectos del juego de debajo (los suyos o los de todos),
-       mirados cada medio segundo como los efectos. Sobre lo que no es un juego, apagado */
+    /* (v1.18) ShaderBeam (haz.h): sus ajustes van con los de los efectos de lo de debajo, mirados cada medio segundo como
+       los efectos: los del juego (los suyos o los de todos) o, sobre un video, los de los videos. Antes, sobre lo que no
+       era un juego, apagado: con los efectos ya en los videos, su ShaderBeam se podia encender en el panel y aqui no
+       hacia nada (Rodolfo, con `shaderbeam = si` en su video.conf: «no noto diferencia encendiendo shaderbeam aunque
+       no haya framegen, asegurate de que sirva») */
     {
       static double tHaz = -1.0;
       if (glfwGetTime() - tHaz >= 0.5) {
         tHaz = glfwGetTime();
         static const char *forzado = entornoOdyssey("ODYSSEYVK_EFECTOS_JUEGO");
-        const bool esJuego = forzado || ui.esJuego == 1;
-        const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado)) : ui.appJuego;
+        const bool esVideoHaz = !forzado && ui.esJuego == 0;
+        const bool esJuego = forzado || ui.esJuego == 1 || esVideoHaz;   /* «hay de quien leer el haz» */
+        const std::string app = forzado ? (std::string(forzado) == "todos" ? std::string() : std::string(forzado))
+                                        : (esVideoHaz ? std::string(efectos::kVideos) : ui.appJuego);
         static long long firmaHaz = -2;
         static haz::Ajustes hazLeido;
         const long long f = esJuego ? efectos::firma(app) : -1;
         if (f != firmaHaz) {
           firmaHaz = f;
           hazLeido = esJuego ? efectos::cargar(app).haz : haz::Ajustes{};
+        }
+        {
+          const int antesHaz = g_hazPedido;
+          g_hazPedido = esJuego ? (hazLeido.puesto ? 1 : 0) : (ui.esJuego < 0 ? -1 : 0);
+          if (g_hazPedido != antesHaz) {
+            fgVideoMirado = -10.0;   /* que la generacion de cuadros de los videos se entere ya (no va con el haz) */
+            if (esJuego)
+              std::printf("[haz] ShaderBeam %s (%s): %s a %.0f Hz, ganancia %.2f, gamma %.2f\n", hazLeido.puesto ? "puesto" : "apagado",
+                          esVideoHaz ? "los de los videos" : "los del juego", hazLeido.modo == haz::BfiSimple ? "BFI simple" : "haz del CRT",
+                          (double)hazLeido.hz, (double)hazLeido.ganancia, (double)hazLeido.gamma);
+            std::fflush(stdout);
+          }
         }
         /* ODYSSEYVK_SHADERBEAM_HZ_PANEL=165 (taller): los Hz del panel para el haz, para medirlo en el compositor aparte
            (que va a los suyos) con las cuentas del G90XF */
@@ -4890,10 +4920,17 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
            (2 si no esta); sin el interruptor, un `fg_video` de 2 a 4 tambien la enciende (lo de antes) */
         const auto it = sc.find("fg_video");
         const auto ia = sc.find("fg_video_activo");
+        if (!std::getenv("ODYSSEYVK_FPS_VIDEO")) {   /* (v1.18) el monitor basico de los videos, con su propio interruptor */
+          const auto iv = sc.find("fps_video");
+          g_fpsVideo = iv != sc.end() && iv->second == "si";
+        }
         const int m0 = it == sc.end() ? 0 : std::atoi(it->second.c_str());
         const int m = m0 >= 2 && m0 <= 4 ? m0 : 2;
         const bool activa = ia != sc.end() ? ia->second == "si" : (m0 >= 2 && m0 <= 4);
         /* (v1.18) con «Movie Mode» no se genera ningun cuadro: el video, a sus 24, como la pelicula */
+        /* (v1.18) con ShaderBeam puesto en los videos la generacion sigue (Rodolfo: «si funciona la generacion en el video
+           con shaderbeam que siga ahi, pero solo si funciona»): lo que hace falta es que el cuadro generado, como el de
+           verdad, solo cambie al empezar un refresco del CRT (abajo, donde se elige la vista) */
         const int quiere = activa && seguroNoJuego(ui) && !ui.peli ? m : 0;
         if (quiere != fgVideoMult) {
           std::printf("[fg-video] %s\n", quiere ? ("x" + std::to_string(quiere)).c_str() : "apagada");
@@ -4903,12 +4940,24 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           if (!quiere) fgVideo.cerrar(), wv.setFuenteGenerada(VK_NULL_HANDLE);
         }
       }
+      if (!fgVideo.abierto()) g_genVideoPorSeg = 0.0f;
       if (fgVideo.abierto()) {
         bool cambio = false;
         /* (v1.18) con su imagen: los efectos pasan tambien por los generados (ver setFuenteGenerada) */
-        const VkImageView vg = fgVideo.vista(now, &cambio);
+        /* con ShaderBeam, el generado que toca se elige solo al empezar un refresco del CRT: si cambiara a media pasada,
+           el haz pintaria arriba un cuadro y abajo otro (lo mismo que se hace con el cuadro de la captura). Entre medias
+           se queda el que habia */
+        static VkImageView vistaFg = VK_NULL_HANDLE;
+        if (!wv.hazPuesto() || wv.hazTomaCuadro()) vistaFg = fgVideo.vista(now, &cambio);
+        const VkImageView vg = vistaFg;
         wv.setFuenteGenerada(vg, fgVideo.imagenDe(vg), fgVideo.ancho(), fgVideo.alto());
         if (cambio) algoNuevo = true;
+        {   /* (v1.18) para el monitor de los videos: los generados que se ensenan, cada segundo */
+          static double tGen = 0.0;
+          static long gen0 = 0;
+          if (tGen <= 0.0 || now - tGen > 5.0) tGen = now, gen0 = fgVideo.generados();
+          else if (now - tGen >= 1.0) g_genVideoPorSeg = (float)((double)(fgVideo.generados() - gen0) / (now - tGen)), tGen = now, gen0 = fgVideo.generados();
+        }
         static double tCuenta = 0.0;
         static long r0 = 0, g0 = 0, e0 = 0;
         if (now - tCuenta >= 5.0) {
@@ -5380,7 +5429,7 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
        hay dos vistas que sacar) y la tarjeta se queda para el juego. Se dice al parar y al volver */
     bool redHaceFalta = true;
     if (ui.hud.state().pastilla2D) {
-      redHaceFalta = !shRend && wv.efectosConProfundidad();
+      redHaceFalta = !shRend && (wv.efectosConProfundidad() || ui.verProfundidad);   /* (v1.18) o para verla: la vista de profundidad de Efectos */
       if (redHaceFalta && convPendiente) {   /* la primera vez que hace falta: se carga ahora */
         convPendiente = false;
         std::string e;
@@ -5902,6 +5951,52 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           fg.exe = e.exe;
           fg.enJuego = e.mako;
           if (otro || ahoraA - tPerfil >= 2.0) tPerfil = ahoraA, leerFg(fg);
+          /* (v1.18) ShaderBeam y la generacion de cuadros del juego no van a la vez. Rodolfo: «si shaderbeam no sirve con
+             generacion de cuadros, que se desactive la generacion al encenderlo y se reactive al apagarlo, y que salga una
+             notificacion que mencione que no se pueden usar a la vez». El haz toma un cuadro del juego por cada refresco
+             de su CRT (60 por segundo, pongamos): los generados de mas no llegan a salir, y los que salen van a destiempo.
+             Con ShaderBeam puesto y la generacion encendida en el perfil de MAKO del juego, se apaga y se apunta (en
+             ~/.local/state/odysseyvk/fg-por-haz, por si la sesion acaba antes); al quitar ShaderBeam, vuelve */
+          {
+            static std::string apagadaPorHaz = [] {
+              std::string t;
+              readSmallFile(rutaEstadoOdyssey("fg-por-haz"), t);
+              return strTrim(t);
+            }();
+            auto apunta = [&](const std::string &exe) {
+              apagadaPorHaz = exe;
+              if (exe.empty()) {
+                ::unlink(rutaEstadoOdyssey("fg-por-haz").c_str());
+              } else if (FILE *f = std::fopen(rutaEstadoOdyssey("fg-por-haz").c_str(), "we")) {
+                std::fputs((exe + "\n").c_str(), f);
+                std::fclose(f);
+              }
+            };
+            std::string errH;
+            if (g_hazPedido == 1 && fg.mako && !fg.exe.empty() && fg.puesta) {
+              if (mako::fijar(fg.exe, {{"frame_generation_enabled", "false"}}, &errH)) {
+                fg.puesta = false;
+                apunta(fg.exe);
+                ui.extraInfo = idioma::tr("ShaderBeam y la generación de cuadros no se pueden usar a la vez: la generación queda apagada mientras ShaderBeam esté puesto");
+                ui.extraHasta = glfwGetTime() + 9.0;
+                ui.inputChanged = true;
+                std::printf("[haz] ShaderBeam puesto con la generacion de cuadros encendida (%s): no van a la vez, se apaga la generacion hasta quitarlo\n", fg.exe.c_str());
+              } else {
+                std::printf("[haz] ShaderBeam puesto con la generacion de cuadros encendida, y MAKO no dejo apagarla: %s\n", errH.c_str());
+              }
+              std::fflush(stdout);
+            } else if (g_hazPedido == 0 && !apagadaPorHaz.empty() && fg.mako && fg.exe == apagadaPorHaz) {
+              const bool vuelve = mako::fijar(fg.exe, {{"frame_generation_enabled", "true"}}, &errH);
+              if (vuelve) fg.puesta = true;
+              apunta(std::string());
+              ui.extraInfo = vuelve ? idioma::tr("ShaderBeam quitado: la generación de cuadros vuelve a estar encendida")
+                                    : idioma::trf("no se pudo: {}", {errH});
+              ui.extraHasta = glfwGetTime() + 7.0;
+              ui.inputChanged = true;
+              std::printf("[haz] ShaderBeam quitado: la generacion de cuadros de %s %s\n", fg.exe.c_str(), vuelve ? "vuelve a estar encendida" : ("no se pudo volver a encender: " + errH).c_str());
+              std::fflush(stdout);
+            }
+          }
           if (otro) {
             ui.inputChanged = true;
             /* (v1.18) su ejecutable, para su perfil de MAKO en las Integraciones del juego */
@@ -5938,12 +6033,17 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
          corriendose el depth de ahi»): la marca de la red se pone en cada mapa, asi que con el conversor parado o el 3D
          apagado se quedaba con lo ultimo */
       const bool dlss = red.usandoJuego() && wv.converterOn() && ui.hud.state().weaveOn;
-      const int modo = g_ajenas.hayFpsAjeno() || g_ajenas.menuVkd ? 0 : (dlss ? 1 : (sobreJuego(ui) && wv.converterOn() ? 2 : 0));
-      const float vj = dlss ? fj : fuenteFps, vs = dlss ? fc : 0.0f;
+      const int modoJ = g_ajenas.hayFpsAjeno() || g_ajenas.menuVkd ? 0 : (dlss ? 1 : (sobreJuego(ui) && wv.converterOn() ? 2 : 0));
+      /* (v1.18) sobre un video, el basico de los videos (modo 3), con su propio interruptor: los cuadros del video y, con
+         la generacion puesta, los generados que se ensenan */
+      const bool deVideo = modoJ == 0 && g_fpsVideo && ui.esJuego == 0 && !g_ajenas.hayFpsAjeno();
+      const int modo = deVideo ? 3 : modoJ;
+      const float vj = deVideo ? fuenteFps : (dlss ? fj : fuenteFps), vs = deVideo ? g_genVideoPorSeg : (dlss ? fc : 0.0f);
+      const bool cuadroPuesto = deVideo ? true : g_fpsCuadro;
       if ((int)std::lround(vj) != (int)std::lround(hs.fpsJuego) || (int)std::lround(vs) != (int)std::lround(hs.fpsCapa) ||
-          hs.fpsCuadro != g_fpsCuadro || hs.fpsModo != modo)
+          hs.fpsCuadro != cuadroPuesto || hs.fpsModo != modo)
         ui.inputChanged = true;
-      hs.fpsJuego = vj, hs.fpsCapa = vs, hs.fpsModo = modo, hs.fpsCuadro = g_fpsCuadro;
+      hs.fpsJuego = vj, hs.fpsCapa = vs, hs.fpsModo = modo, hs.fpsCuadro = cuadroPuesto;
       if (hs.fpsEstilo != g_fpsEstilo) hs.fpsEstilo = g_fpsEstilo, ui.inputChanged = true;
       hs.fg.enPantalla = fuenteFps;   /* (v1.18) con la generacion de cuadros, los que llegan (los generados tambien) */
       g_fpsJuego = fj, g_fpsCapa = fc, g_hudJuego = red.hudFrac();
@@ -6486,8 +6586,6 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
       /* (v1.18) el monitor a un multiplo del ritmo de la pelicula: se pone al pedirlo y se devuelve al quitarlo */
       if (ui.peliHz && ui.peli && !g_peliHz.puesto) {
         std::string dicho;
-        static int hzDeSiempre = 0;
-        hzDeSiempre = hz;
         if (peliHzPoner(opts.output.empty() ? rig.output : opts.output, g_cadencia.fps > 1.0 ? g_cadencia.fps : 23.976, dicho)) {
           hz = (int)std::lround(g_peliHz.hz);
           std::printf("[pelicula] el monitor, al ritmo de la pelicula: %s\n", dicho.c_str());
