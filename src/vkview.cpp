@@ -3782,8 +3782,8 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
           std::string firma, dicho;
           if (puesto && fw >= 640 && fh >= 360) {
             if (fw != R.w || fh != R.h) R.w = fw, R.h = fh, R.historia.nueva(), R.tMedida = -10.0;
-            /* cada segundo hasta que las medidas coinciden (cinco o mas, y la ultima con lo que vale), y otra vez en cuanto una no (el video cambio de resolucion) */
-            if (R.aj.origen == 0 && tAhora - R.tMedida >= (R.historia.estable() ? 5.0 : 1.0)) {
+            /* cada segundo mientras no vale ninguno o la ultima medida no cuadra con lo que vale (el video cambio de resolucion); si no, cada tres */
+            if (R.aj.origen == 0 && tAhora - R.tMedida >= (R.historia.estable() ? 3.0 : 1.0)) {
               R.tMedida = tAhora;
               int x0[reescala::kRecortes], y0[reescala::kRecortes];
               reescala::sitios(fw, fh, R.vuelta++, x0, y0);
@@ -3793,11 +3793,15 @@ int runViewerVk(const ViewerOpts &opts, SourceKind kind) {
               if (wv.leerRecortes(rec, x0, y0, reescala::kRecortes, reescala::kLado, &eR)) {
                 const double tL = glfwGetTime();
                 std::string cuenta;
-                R.historia.apunta(reescala::medir(rec.data(), x0, y0, fw, fh, &cuenta));
-                /* la primera y las que tarden: lo que cuesta medir (parar la tarjeta, traer los recortes y las cuentas) */
+                R.historia.apunta(reescala::votar(rec.data(), x0, y0, fw, fh, &cuenta));
+                /* las primeras, las que tarden y, cada 5 s, las que no cuadran con lo que vale (para ver en el registro como
+                   va un cambio de resolucion): lo que voto y lo que cuesta medir */
                 static int dichas = 0;
+                static double tDichaRara = -10.0;
                 const double msL = (tL - tM) * 1000.0, msC = (glfwGetTime() - tL) * 1000.0;
-                if (dichas < 3 || msL + msC > 12.0)
+                const bool rara = !R.historia.estable() && tAhora - tDichaRara >= 5.0;
+                if (rara) tDichaRara = tAhora;
+                if (dichas < 3 || msL + msC > 12.0 || rara)
                   dichas++, std::printf("[reescalado] medida %d: %s · leer %.1f ms, cuentas %.1f ms\n", R.vuelta, cuenta.c_str(), msL, msC), std::fflush(stdout);
               } else if (R.vuelta == 1) {
                 std::printf("[reescalado] no se pudo leer la fuente para medirla: %s\n", eR.c_str()), std::fflush(stdout);

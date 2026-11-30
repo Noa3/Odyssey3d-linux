@@ -26,7 +26,13 @@ Lo que tienes:
 
 ![La pastilla y su menú del relieve](img/es/pill.png)
 
-## Lo nuevo de la 1.23
+## Lo nuevo de la 1.24
+
+- **El reescalado sigue los cambios de resolución** del vídeo a medias (la calidad automática del reproductor) en unos
+  segundos, y arranca antes con vídeos suaves.
+- **El cuadrito de los FPS lleva una flecha**: se pica y abre su menú.
+
+### Lo nuevo de la 1.23
 
 - **Las órdenes de la terminal, en inglés**: `odysseyvk update`, `rollback`, `uninstall`, `settings`… Las de antes
   (`actualizar`, `volver`, `desinstalar`) siguen valiendo.

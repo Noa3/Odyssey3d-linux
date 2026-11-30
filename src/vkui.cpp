@@ -1153,6 +1153,20 @@ void Hud::dibujaPastilla2D(int vw, const float accent[3], const float ink[4], co
   }
 }
 
+/* (v1.23) la flechita del cuadrito de los FPS: una lengueta debajo de su esquina derecha, para que se vea que se pica y
+   abre su menu (Rodolfo: «en el fps viewer muestra una flecha para indicar que se puede dar click para los otros
+   menus»). Entra en la zona que se pica (cuadroFps_) y el menu cuelga de debajo de ella */
+void Hud::flechaDelCuadroFps(bool orilla, const float ink[4]) {
+  Rect &c = cuadroFps_;
+  if (c.w <= 0.0f) return;
+  const float tw = 30.0f, th = 14.0f, der = c.x + c.w - (orilla ? 8.0f : 0.0f);
+  const Rect leng{der - tw - 8.0f, c.y + c.h - 3.0f, tw, th};
+  const bool hov = c.inside(mx_, my_) || leng.inside(mx_, my_) || st_.menuFg;
+  mask9(leng, 1, 6.0f, Hud::canal(pal_.barra, 0), Hud::canal(pal_.barra, 1), Hud::canal(pal_.barra, 2), 0.94f);
+  icono({leng.x + (tw - 11.0f) * 0.5f, leng.y + 2.0f, 11.0f, 11.0f}, icoBajar_, ink[0], ink[1], ink[2], hov ? 1.0f : 0.65f);
+  c.h += th - 3.0f;
+}
+
 void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, const float accent[3], const float ink[4],
                           const float dim[4]) {
   const float y0 = 0.0f;
@@ -1205,6 +1219,7 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
       text("fps", x, y0 + 8.5f, chico, dim[0], dim[1], dim[2], dim[3]);
       x += textWidth("fps", chico) + 10.0f;
       if (!det.empty()) text(det, x, y0 + 8.5f, chico, accent[0] + 0.22f, accent[1] + 0.25f, 1.0f, 0.95f);
+      flechaDelCuadroFps(orilla, ink);
       return;
     }
     if (estilo == 2) {   /* cuadrado: la cifra grande, «fps» debajo y, si se generan cuadros, de donde salen */
@@ -1216,6 +1231,7 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
       text(nP, cx, y0 + (det.empty() ? 16.0f : 9.0f), 28.0f, ink[0], ink[1], ink[2], ink[3], true);
       text("fps", cx, y0 + (det.empty() ? 50.0f : 42.0f), 11.0f, dim[0], dim[1], dim[2], dim[3], true);
       if (!det.empty()) text(det, cx, y0 + 59.0f, 10.5f, accent[0] + 0.22f, accent[1] + 0.25f, 1.0f, 0.95f, true);
+      flechaDelCuadroFps(orilla, ink);
       return;
     }
     /* como la pastilla: una barra de su alto, la cifra principal en una tesela del azul del acento (como la del modo) y
@@ -1248,6 +1264,7 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
            t.acento ? 0.12f : dim[2], t.acento ? 0.85f : dim[3]);
       x += anchos[k] + entre;
     }
+    flechaDelCuadroFps(orilla, ink);
     return;
   }
   const bool basico = estilo == 4;
@@ -1339,6 +1356,7 @@ void Hud::dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, cons
       x += wNum[j] + 4.0f + wUni[j] + hueco;
     }
   }
+  flechaDelCuadroFps(orilla, ink);
 }
 
 /* (v1.18) la vista de depuracion de ShaderBeam: abajo a la izquierda, el cuadro con las cuentas y el veredicto (en verde,

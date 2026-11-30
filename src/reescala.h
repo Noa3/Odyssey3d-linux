@@ -215,7 +215,6 @@ constexpr double kDetalleMinimo = 4.0;
    suave sobra 0,35 · 0,32 · 0,28 · … · 0,18 de la rejilla mas gruesa a la mas fina, sin escalon; en uno con detalle de un
    720p estirado, 2,15 · 0,17 · 1,56 (el escalon en su rejilla, y la de despues vuelve a no caber) */
 constexpr double kEscalon = 0.55;
-constexpr int kVotosMinimos = 2;      /* con menos recortes que delaten una rejilla no se dice nada */
 constexpr double kMayoria = 0.7;      /* de los que votan, los que tienen que coincidir */
 constexpr double kNitido = 1.0;       /* un recorte nitido: con la rejilla mas gruesa le sobra mas de esto */
 
@@ -230,12 +229,20 @@ inline void sitios(int w, int h, int vuelta, int *x0, int *y0) {
   }
 }
 
-/* una medida: de los recortes (RGBA8, uno tras otro, kLado x kLado cada uno) de una fuente de w x h, el paso de la rejilla
-   que delatan. Cada recorte vota por la rejilla mas gruesa en la que cabe, y solo si hay escalon (ver kEscalon); si
-   coinciden kMayoria de los que votan (y son kVotosMinimos o mas), ese es el paso. 0 = sin estirar: los recortes nitidos
-   no caben en ninguna (el video ya va a la resolucion de la pantalla, o no lo estiro un filtro bilineal). -1 = no se
-   puede decir (poco detalle, o cada uno dice una cosa): vale lo de antes. En *dicho, por paso, cuantos votos */
-inline double medir(const uint8_t *rgba, const int *x0, const int *y0, int w, int h, std::string *dicho = nullptr) {
+/* los votos de una medida: por paso, cuantos recortes lo delatan; y los recortes nitidos que no caben en ninguna rejilla */
+struct Votos {
+  std::vector<std::pair<double, int>> porPaso;
+  int sinRejilla = 0, nitidos = 0, conDetalle = 0;
+  int total() const {
+    int n = 0;
+    for (const auto &v : porPaso) n += v.second;
+    return n;
+  }
+};
+
+/* una medida: de los recortes (RGBA8, uno tras otro, kLado x kLado cada uno) de una fuente de w x h, los votos. Cada recorte
+   vota por la rejilla mas gruesa en la que cabe, y solo si hay escalon (ver kEscalon). En *dicho, lo mismo en texto */
+inline Votos votar(const uint8_t *rgba, const int *x0, const int *y0, int w, int h, std::string *dicho = nullptr) {
   const std::vector<double> pasos = pasosPosibles(w, h);
   const size_t px = (size_t)kLado * kLado, np = pasos.size();
   std::vector<float> g(px);
@@ -277,49 +284,67 @@ inline double medir(const uint8_t *rgba, const int *x0, const int *y0, int w, in
     for (size_t c = 0; c < np; c++)
       if (votos[c]) std::snprintf(t, sizeof t, " %.2f:%d", pasos[c], votos[c]), *dicho += t;
   }
-  /* sin estirar: los nitidos no caben en ninguna rejilla */
-  if (nitidos >= 3 && nitidosSinRejilla >= (int)std::ceil(0.6 * nitidos) && nitidosSinRejilla > votan) return 0.0;
-  if (votan < kVotosMinimos) return -1.0;
-  size_t mejor = 0;
-  for (size_t c = 1; c < np; c++)
-    if (votos[c] > votos[mejor]) mejor = c;
-  /* con dos casi iguales, sus votos son de la misma rejilla */
-  int suyos = votos[mejor];
+  Votos v;
+  v.sinRejilla = nitidosSinRejilla, v.nitidos = nitidos, v.conDetalle = conDetalle;
   for (size_t c = 0; c < np; c++)
-    if (c != mejor && std::fabs(pasos[c] / pasos[mejor] - 1.0) < 0.005) suyos += votos[c];
-  return suyos >= (int)std::ceil(kMayoria * votan) ? pasos[mejor] : -1.0;
+    if (votos[c]) v.porPaso.push_back({pasos[c], votos[c]});
+  return v;
 }
 
-/* de medida en medida: el paso que vale es el que mas veces salio en las ultimas (con empate, el mas fino); las que no
-   dicen nada no cuentan. Mientras no hay ninguna, -1.
-   Y si el video cambia de resolucion a medias (Rodolfo: «que detecte cambios de resolucion automaticamente tambien»: el
-   reproductor baja o sube la calidad solo, o se pasa a otro video): con tres medidas seguidas iguales entre si y
-   distintas de lo que valia, vale lo nuevo desde ya y lo de antes se olvida. `estable()` dice si la ultima coincide con
-   lo que vale: mientras no, el visor mide cada segundo */
+/* De medida en medida (v1.23, segunda vuelta). Rodolfo: «cambios de resolucion no son detectados hasta que se reabre el
+   video». Su registro: con un video de verdad votan 0, 1 o 2 recortes por medida («votan 1 · 3.00:1»), y la regla de
+   antes pedia en CADA medida dos votos y mayoria: casi todas se tiraban (un 720p tardo 65 s en salir) y un cambio a medias
+   no llegaba a juntar tres medidas buenas seguidas. Ahora los votos se SUMAN: vale el paso que lleve kVotosParaValer o mas
+   y kMayoria de los votos de las ultimas kMedidas medidas. Y un cambio se nota antes: si en las dos ultimas los votos (los
+   mismos kVotosParaValer y la misma mayoria) son de otro paso, vale ese desde ya y lo anterior se olvida. Sin estirar (0):
+   los recortes nitidos que no caben en ninguna rejilla pasan de esa cuenta y doblan a los votos */
+constexpr int kMedidas = 6, kVotosParaValer = 3;
 struct Historia {
-  std::vector<double> ultimas;
-  void nueva() { ultimas.clear(); }
-  void apunta(double paso) {
-    if (paso < 0.0) return;
-    ultimas.push_back(paso);
-    if (ultimas.size() > 9) ultimas.erase(ultimas.begin());
-    const size_t n = ultimas.size();
-    if (n > 3 && igual(ultimas[n - 1], ultimas[n - 2]) && igual(ultimas[n - 2], ultimas[n - 3]) && !igual(ultimas[n - 4], ultimas[n - 1]))
-      ultimas.erase(ultimas.begin(), ultimas.end() - 3);
-  }
-  static bool igual(double a, double b) { return std::fabs(a - b) < 1e-6; }
-  bool estable() const { return ultimas.size() >= 5 && igual(ultimas.back(), paso()); }
-  double paso() const {
-    double mejor = -1.0;
-    int veces = 0;
-    for (double a : ultimas) {
-      int n = 0;
-      for (double b : ultimas) n += std::fabs(a - b) < 1e-6 ? 1 : 0;
-      /* con empate, el mas fino: el 0 (sin estirar) es el mas fino de todos */
-      if (n > veces || (n == veces && a < mejor)) mejor = a, veces = n;
+  std::vector<Votos> ultimas;
+  double vale = -1.0;
+  void nueva() { ultimas.clear(), vale = -1.0; }
+  /* el paso que sale de sumar las ultimas `n` medidas: -1 si no llega */
+  double recuento(size_t n) const {
+    std::vector<std::pair<double, int>> suma;
+    int votos = 0, sinRejilla = 0;
+    for (size_t k = ultimas.size() > n ? ultimas.size() - n : 0; k < ultimas.size(); k++) {
+      sinRejilla += ultimas[k].sinRejilla;
+      for (const auto &v : ultimas[k].porPaso) {
+        votos += v.second;
+        bool puesto = false;
+        for (auto &q : suma)
+          if (std::fabs(q.first / v.first - 1.0) < 0.005) q.second += v.second, puesto = true;   /* dos casi iguales: la misma */
+        if (!puesto) suma.push_back(v);
+      }
     }
-    /* con una sola medida no se da ninguno: hacen falta dos iguales (una suelta puede fallar, y cambiar de rejilla se ve) */
-    return veces >= 2 ? mejor : -1.0;
+    if (sinRejilla >= kVotosParaValer + 1 && sinRejilla >= 2 * votos) return 0.0;
+    if (votos < kVotosParaValer) return -1.0;
+    const auto mejor = std::max_element(suma.begin(), suma.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+    return mejor->second >= (int)std::ceil(kMayoria * votos) ? mejor->first : -1.0;
+  }
+  void apunta(const Votos &v) {
+    ultimas.push_back(v);
+    if (ultimas.size() > (size_t)kMedidas) ultimas.erase(ultimas.begin());
+    /* lo reciente manda si dice otra cosa: el video cambio */
+    const double reciente = recuento(2);
+    if (reciente >= 0.0 && vale >= 0.0 && std::fabs(reciente - vale) > 1e-6) {
+      ultimas.erase(ultimas.begin(), ultimas.end() - (long)std::min<size_t>(2, ultimas.size()));
+      vale = reciente;
+      return;
+    }
+    const double todo = recuento((size_t)kMedidas);
+    if (todo >= 0.0) vale = todo;
+  }
+  double paso() const { return vale; }
+  /* la ultima medida no contradice lo que vale (sin votos para otro paso, o con mas para el suyo): mientras no, o
+     mientras no vale ninguno, el visor mide cada segundo */
+  bool estable() const {
+    if (vale < 0.0 || ultimas.empty()) return false;
+    const Votos &u = ultimas.back();
+    int suyos = 0, otros = 0;
+    for (const auto &v : u.porPaso) (vale > 0.0 && std::fabs(v.first / vale - 1.0) < 0.005 ? suyos : otros) += v.second;
+    if (vale == 0.0) return otros == 0;
+    return otros <= suyos && !(u.sinRejilla >= 3 && suyos == 0);
   }
 };
 

@@ -786,6 +786,7 @@ public:
   float panelAltoVisto() const { return panelCaja_.h; }
 private:
   void dibujaDepuraHaz(int vw, int vh, const float ink[4], const float dim[4]);   /* (v1.18) */
+  void flechaDelCuadroFps(bool orilla, const float ink[4]);                       /* (v1.23) */
   void dibujaCuadroFps(float xDer, float ph, bool compacta, bool orilla, const float accent[3], const float ink[4],
                        const float dim[4]);
   std::vector<Rect> panelIdiomaOpc_;   /* las filas de la lista de idiomas, si esta abierta */

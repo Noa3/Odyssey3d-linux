@@ -25,7 +25,13 @@ What you get:
 
 ![The pill and its relief menu](img/pill.png)
 
-## New in 1.23
+## New in 1.24
+
+- **Upscaling follows resolution changes** of the video mid-playback (the player's automatic quality) within a few
+  seconds, and starts sooner on soft videos.
+- **The FPS box has an arrow**: click it to open its menu.
+
+### New in 1.23
 
 - **Terminal commands in English**: `odysseyvk update`, `rollback`, `uninstall`, `settings`… The old ones
   (`actualizar`, `volver`, `desinstalar`) still work.

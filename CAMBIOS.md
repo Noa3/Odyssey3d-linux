@@ -29,6 +29,30 @@ Los textos viejos se dejan con el nombre que tenía el proyecto entonces: son hi
   `environment` y `displays` dan lo mismo, línea a línea, que `volver`, `entorno` y `pantallas`. `update` y `uninstall`
   no se ejecutaron aquí (instalan y quitan del sistema): pasan por la misma tabla.
 
+## Versión 1.24: el reescalado sigue los cambios de resolución (v1.24)
+
+- Lo que trae sobre la 1.23 (cada cosa en su entrada, abajo): el reescalado de los vídeos nota los cambios de resolución
+  a medias (y arranca antes con vídeos suaves), y el cuadrito de los FPS lleva una flecha que dice que se pica.
+
+## El reescalado sigue los cambios de resolución, y la flecha del cuadrito de los FPS (v1.24)
+
+- **Los cambios de resolución a medias.** Rodolfo, ya con la 1.23: «cambios de resolucion no son detectados hasta que se
+  reabre el video». Su registro: con un vídeo de verdad votan 0, 1 o 2 recortes por medida («votan 1 · 3.00:1»,
+  «votan 0»), y la regla pedía en CADA medida dos votos y mayoría: casi todas se tiraban. Un 720p tardó 65 s en salir
+  (21:10:46 a 21:11:51), y un cambio de calidad a medias no llegaba a juntar tres medidas buenas seguidas antes de que
+  cerrara el vídeo; al reabrirlo, con detalle a la vista, salía a la segunda. En el compositor aparte, con un cuadro
+  nítido, el cambio sí se veía (1080p → 720p → 1080p cada 12 s): no era la lógica del cambio, eran los pocos votos.
+  Ahora los votos se SUMAN de medida en medida (`reescala::Historia`): vale el paso con 3 votos o más y siete de cada
+  diez de las últimas seis medidas; si en las dos últimas los votos son de otro paso, vale ese ya y lo anterior se
+  olvida. Se mide cada segundo mientras no vale ninguno o la última no cuadra, y si no cada tres (antes cinco). En el
+  registro, cada 5 s, las medidas que no cuadran con lo que vale. La historia, con las secuencias de su registro:
+  `tools/prueba_reescala.cpp` (tres votos sueltos en cuatro medidas dan el 720p; dos más uno a 360p lo cambian;
+  «9.00:2 6.00:3» no decide solo y con «6.00:3» más, sí). Los casos de antes, igual: 12 de 12, 14 de 15 y 8 de 8.
+- **La flecha del cuadrito de los FPS.** Rodolfo: «en el fps viewer muestra una flecha para indicar que se puede dar click
+  para los otros menus». Una lengüeta con su flechita debajo de la esquina derecha del cuadrito, en todos sus estilos;
+  se pica como el cuadrito y el menú cuelga de debajo. PROBADO en el volcado de la interfaz (completo, básico, pastilla y
+  el de los vídeos).
+
 ## El menú de los vídeos con su resolución final, el clic que oculta la pastilla, y el README (v1.23)
 
 - **La resolución final, en el menú del cuadrito.** Rodolfo, con el menú sobre un vídeo: «mete la opcion de reescalado a
