@@ -13969,14 +13969,16 @@ static int cmdServe(int argc, char **argv) {
         refreshDisplayInventory(now);
         const auto &pv = knownDisplays;
         if (pv.empty()) {
-          /* Without a display inventory, only the configured 3D output may get 3D (the old behaviour for a fresh boot). */
+          /* (3.2.7) Without an inventory, only the configured 3D output may get 3D; any other output is treated as 2D,
+             like one the kernel listed as non-3D. It keeps the session on its own connector: without `salidaSin3D` the
+             window was marked as asked and neither the 3D viewer nor ShaderHub started. */
           sin3D = !viewerOutput.empty() && viewerOutput != cfg.pantalla;
         } else {
           /* (3.2.7) An output that is not confirmed 3D is left out, even when it is not in the kernel's list: before,
              an unknown output was assumed to be the 3D one, which started 3D on a 2D monitor or twice on the Samsung. */
           sin3D = !pantallas::is3D(viewerOutput, pv);
-          if (sin3D) salidaSin3D = !candidateOutput.empty() ? candidateOutput : viewerOutput;
         }
+        if (sin3D) salidaSin3D = !candidateOutput.empty() ? candidateOutput : viewerOutput;
       }
       const bool gameReady = !overGame || gameReadyToStart(w, candidateOutput, sin3D, now);
       if (waitingForOutput) {
